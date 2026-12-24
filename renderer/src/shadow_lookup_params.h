@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "engine/math/mat4.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shadow_map.h"
 
@@ -30,10 +31,12 @@ struct ShadowLookupParams final {
   ShaderParam atlas{};
   ShaderParam matrices{};      // mat4[kShadowCascadeCount]
   ShaderParam cascadeSplits{}; // vec4: split distance per cascade
+  ShaderParam texelWidths{};   // vec4: shadow_texel_width per cascade
   ShaderParam spotEnabled{};
   ShaderParam spotAtlas{};
   ShaderParam spotMatrices{};     // mat4[kMaxSpotShadowLights]
   ShaderParam spotLightIndices{}; // vec4: light index per slot
+  ShaderParam spotTexelWidths{};  // vec4: shadow_texel_width per slot
   ShaderParam pointEnabled{};
   std::array<ShaderParam, kMaxPointShadowLights> pointMaps{};
   ShaderParam pointPlaces{};       // vec4[N]: xyz position, w far plane
@@ -46,6 +49,14 @@ struct ShadowLightIndices final {
   std::array<float, kMaxSpotShadowLights> spot{-1.0F, -1.0F, -1.0F, -1.0F};
   std::array<float, kMaxPointShadowLights> point{-1.0F, -1.0F, -1.0F, -1.0F};
 };
+
+/// How many metres of the scene one texel of a shadow map covers across the
+/// light, for a map of `resolution` texels a side drawn with
+/// `lightViewProjection`: everywhere under the sun's parallel light, and at
+/// a metre along the axis under a spot light's, where it grows with that
+/// distance. 0 for a matrix of zeros.
+float shadow_texel_width(const math::Mat4 &lightViewProjection,
+                         int resolution) noexcept;
 
 /// Reads the shadow parameters of `program`. `dev` must not be null.
 void resolve_shadow_lookup(ShadowLookupParams &params, const RenderDevice *dev,

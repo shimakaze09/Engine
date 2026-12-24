@@ -260,6 +260,9 @@ void main() {
     vec4 normalRoughness = texture2D(uGBufferNormal, v_texcoord0);
     vec4 emissiveAO = texture2D(uGBufferEmissive, v_texcoord0);
     float depth = texture2D(uGBufferDepth, v_texcoord0).r;
+    vec3 worldPos = reconstruct_world_pos(v_texcoord0, depth);
+    vec3 N = gbuffer_decode_normal(normalRoughness.rg);
+    vec3 face = shadow_face(worldPos, N); // ahead of the sky's way out
 
     if (depth >= 1.0) {
         gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
@@ -268,7 +271,6 @@ void main() {
 
     vec3 albedo = albedoMetallic.rgb;
     float metallic = albedoMetallic.a;
-    vec3 N = gbuffer_decode_normal(normalRoughness.rg);
     // A surface that receives no shadow takes every shadow term as 1.
     float receives =
         gbuffer_has_flag(normalRoughness.b, GBUFFER_FLAG_RECEIVES_SHADOWS)
@@ -283,7 +285,6 @@ void main() {
     uint layers =
         render_layers_from_unorm8(texture2D(uGBufferLayers, v_texcoord0));
 
-    vec3 worldPos = reconstruct_world_pos(v_texcoord0, depth);
     vec3 V = mix(normalize(uCameraPos.xyz - worldPos),
                  -uCameraForwardOrtho.xyz, uCameraForwardOrtho.w);
 
@@ -302,7 +303,8 @@ void main() {
         vec3 L_dir = normalize(-uDirLightDirection[i].xyz);
         float shadowFactor = ((i == 0) && (receives != 0.0))
                                  ? compute_directional_shadow(
-                                       worldPos, linearize_depth(depth))
+                                       worldPos, N, face, L_dir,
+                                       linearize_depth(depth))
                                  : 1.0;
         Lo += cook_torrance(N, V, L_dir, albedo, metallic, roughness,
                             uDirLightColor[i].xyz, 1.0) * shadowFactor;
@@ -360,8 +362,9 @@ void main() {
         Lo += cook_torrance(N, V, L, albedo, metallic, roughness,
                             light_data3(3, lightIdx),
                             light_data(6, lightIdx) * attenuation) *
-              ((receives != 0.0) ? compute_point_shadow(worldPos, lightIdx)
-                                 : 1.0);
+              ((receives != 0.0)
+                   ? compute_point_shadow(worldPos, N, face, L, lightIdx)
+                   : 1.0);
     }
 
     int spotLightCount = int(uSpotLightCount.x);
@@ -403,8 +406,10 @@ void main() {
         Lo += cook_torrance(N, V, L, albedo, metallic, roughness,
                             light_data3(6, row),
                             light_data(9, row) * attenuation * spotFactor) *
-              ((receives != 0.0) ? compute_spot_shadow(worldPos, lightIdx)
-                                 : 1.0);
+              ((receives != 0.0)
+                   ? compute_spot_shadow(worldPos, N, face, L, spotDir,
+                                         lightIdx)
+                   : 1.0);
     }
 
     float ssaoFactor =

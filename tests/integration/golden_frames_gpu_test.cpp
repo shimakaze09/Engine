@@ -16,15 +16,17 @@
 //   held in a pose of its idle animation, on a floor under a sun; the
 //   skinning palette, the toon bands on a skinned mesh and its shadow.
 //
-// The references are Mesa lavapipe frames on Vulkan, the CI lane's
-// software rasterizer (recorded on Ubuntu 24.04's Mesa 25.2.8), reduced to
-// 160 x 90. They are not a hardware
-// observation, and a frame from any other device is not compared: the
-// test reports a stated skip there. ENGINE_UPDATE_GOLDENS=1 (or
-// --update-goldens) rewrites the references instead of comparing; the
-// verify skill says when that is allowed. A failed comparison writes the
-// reduced frame and an amplified difference image under ENGINE_GOLDEN_OUT,
-// which CI uploads.
+// The references are frames of software rasterizers, reduced to 160 x 90;
+// none is a hardware observation. shading_models, shadow and sky are Mesa
+// lavapipe's on Vulkan, the CI lane's (recorded on Ubuntu 24.04's Mesa
+// 25.2.8). toon_character is Microsoft WARP's on Direct3D 11, which draws the
+// other three within 0.2 of a level of lavapipe on average and within 7
+// levels of luma at every pixel. Only a frame of lavapipe's is compared: the
+// test reports a stated skip on any other device. ENGINE_UPDATE_GOLDENS=1 (or
+// --update-goldens) rewrites the references instead of comparing; the verify
+// skill says when that is allowed. A failed comparison writes the reduced
+// frame and an amplified difference image under ENGINE_GOLDEN_OUT, which CI
+// uploads.
 
 #include "../golden_image.h"
 #include "../gpu_scene_fixture.h"
@@ -205,17 +207,17 @@ constexpr GoldenScene kScenes[] = {
     {"toon_character", &author_toon_character},
 };
 
-/// Why this device's frames are not compared, or null when they are: the
-/// references are Mesa lavapipe frames on Vulkan.
+/// Why this device's frames are not compared, or null when they are: only
+/// Mesa lavapipe's on Vulkan are.
 const char *unsupported_device() noexcept {
 #if !defined(__linux__)
-  return "the references are lavapipe frames, a Linux rasterizer";
+  return "only frames of lavapipe, a Linux rasterizer, are compared";
 #else
   char icd[4096] = {};
   if (!engine::core::non_empty_env("VK_ICD_FILENAMES", icd, sizeof(icd)) ||
       (std::strstr(icd, "lvp_icd") == nullptr)) {
     return "VK_ICD_FILENAMES does not name Mesa lavapipe (lvp_icd), the "
-           "rasterizer the references were made on";
+           "rasterizer whose frames are compared";
   }
   const char *renderer =
       engine::core::cvar_get_string("r_bgfx_renderer", "auto");

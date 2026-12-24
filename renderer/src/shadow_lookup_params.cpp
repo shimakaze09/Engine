@@ -56,14 +56,20 @@ void upload_cascades(const ShadowLookupParams &params,
                   on ? backend.cascade_atlas() : backend.fallbackTexture2D);
   std::array<math::Mat4, kShadowCascadeCount> matrices{};
   std::array<float, kShadowCascadeCount> splits{};
+  std::array<float, kShadowCascadeCount> widths{};
   for (std::size_t c = 0U; c < kShadowCascadeCount; ++c) {
     const CascadeData &cascade = backend.shadowState.cascades[c];
     matrices[c] = cascade.lightViewProjection;
     splits[c] = cascade.splitDistance;
+    widths[c] =
+        shadow_texel_width(cascade.lightViewProjection, kShadowMapResolution);
   }
   set_matrices(dev, params.matrices, matrices);
   if (params.cascadeSplits.valid()) {
     dev->set_param_vec4(params.cascadeSplits, splits.data());
+  }
+  if (params.texelWidths.valid()) {
+    dev->set_param_vec4(params.texelWidths, widths.data());
   }
   set_switch(dev, params.enabled, on);
 }
@@ -74,10 +80,15 @@ void upload_spots(const ShadowLookupParams &params, const BackendState &backend,
                   on ? backend.spotShadowState.depthAtlasTexture
                      : backend.fallbackTexture2D);
   std::array<math::Mat4, kMaxSpotShadowLights> matrices{};
+  std::array<float, kMaxSpotShadowLights> widths{};
   for (std::size_t s = 0U; s < kMaxSpotShadowLights; ++s) {
     matrices[s] = backend.spotShadowState.slots[s].lightViewProjection;
+    widths[s] = shadow_texel_width(matrices[s], kSpotShadowMapResolution);
   }
   set_matrices(dev, params.spotMatrices, matrices);
+  if (params.spotTexelWidths.valid()) {
+    dev->set_param_vec4(params.spotTexelWidths, widths.data());
+  }
   set_switch(dev, params.spotEnabled, on);
 }
 
@@ -103,17 +114,30 @@ void upload_points(const ShadowLookupParams &params,
 
 } // namespace
 
+float shadow_texel_width(const math::Mat4 &lightViewProjection,
+                         int resolution) noexcept {
+  // The matrix's first row says how far across the map a place lies, from -1
+  // at one edge to 1 at the other, so its length is what a metre comes to.
+  const float metre = math::length(math::Vec3(lightViewProjection.columns[0].x,
+                                              lightViewProjection.columns[1].x,
+                                              lightViewProjection.columns[2].x));
+  return (metre > 0.0F) ? (2.0F / (metre * static_cast<float>(resolution)))
+                        : 0.0F;
+}
+
 void resolve_shadow_lookup(ShadowLookupParams &params, const RenderDevice *dev,
                            DeviceProgramHandle program) noexcept {
   params.enabled = dev->shader_param(program, "uShadowEnabled");
   params.atlas = dev->shader_param(program, "uShadowAtlas");
   params.matrices = dev->shader_param(program, "uShadowMatrix");
   params.cascadeSplits = dev->shader_param(program, "uCascadeSplits");
+  params.texelWidths = dev->shader_param(program, "uShadowTexel");
   params.spotEnabled = dev->shader_param(program, "uSpotShadowEnabled");
   params.spotAtlas = dev->shader_param(program, "uSpotShadowAtlas");
   params.spotMatrices = dev->shader_param(program, "uSpotShadowMatrix");
   params.spotLightIndices =
       dev->shader_param(program, "uSpotShadowLightIdxVec");
+  params.spotTexelWidths = dev->shader_param(program, "uSpotShadowTexel");
   params.pointEnabled = dev->shader_param(program, "uPointShadowEnabled");
   for (std::size_t i = 0U; i < params.pointMaps.size(); ++i) {
     char name[32] = {};

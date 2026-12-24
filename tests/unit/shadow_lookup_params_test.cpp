@@ -3,14 +3,16 @@
 // shader that reads it (shadow_lookup.sh): every parameter the shader
 // declares is set, each map sits on the texture unit its sampler names, the
 // matrices, splits, places and light indices go up in the order of the
-// slots, a family that is switched off leaves a stand-in on its units, and
-// the sizes the shader writes out are the maps' own.
+// slots, a family that is switched off leaves a stand-in on its units, the
+// sizes the shader writes out are the maps' own, and the width it is given for
+// a texel is what a texel of the map covers in the scene.
 
 #include "command_buffer_context.h"
 #include "shadow_lookup_params.h"
 #include "texture_units.h"
 
 #include "engine/math/mat4.h"
+#include "engine/math/transform.h"
 #include "engine/math/vec3.h"
 #include "engine/math/vec4.h"
 #include "engine/renderer/render_device.h"
@@ -21,11 +23,13 @@
 #include "../test_harness.h"
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -151,9 +155,10 @@ constexpr std::uint32_t kFirstCube = 80U;
 /// What each unit holds before an upload, to tell a unit left alone.
 constexpr std::uint32_t kUntouched = 1000U;
 
-/// A matrix no other slot has.
+/// A matrix no other slot has, for a map 2 / (`number` + 1) metres across.
 Mat4 numbered_matrix(float number) noexcept {
   Mat4 matrix{};
+  matrix.columns[0].x = number + 1.0F;
   matrix.columns[3] = Vec4(number, number + 0.25F, number + 0.5F, 1.0F);
   return matrix;
 }
@@ -285,9 +290,17 @@ void test_maps_go_up_in_slot_order(engine::tests::TestContext &t) {
           "the cascades' matrices go up in order");
   t.check(given("uCascadeSplits", {10.0F, 20.0F, 30.0F, 40.0F}),
           "the cascades' ends go up in order");
+  constexpr float kCascade = 2.0F / static_cast<float>(kShadowMapResolution);
+  t.check(given("uShadowTexel",
+                {kCascade, kCascade / 2.0F, kCascade / 3.0F, kCascade / 4.0F}),
+          "the widths of the cascades' texels go up in order");
   t.check(given("uSpotShadowMatrix",
                 matrix_values(g_backend.spotShadowState.slots)),
           "the spot lights' matrices go up in order");
+  constexpr float kSpot = 2.0F / static_cast<float>(kSpotShadowMapResolution);
+  t.check(given("uSpotShadowTexel", {kSpot / 101.0F, kSpot / 102.0F,
+                                     kSpot / 103.0F, kSpot / 104.0F}),
+          "the widths of the spot maps' texels go up in order");
   t.check(given("uPointShadowPosFar", places),
           "the point lights' places and reaches go up in order");
   t.check(switched("uShadowEnabled", true) &&
@@ -393,6 +406,103 @@ void test_sizes_agree(engine::tests::TestContext &t) {
   t.check(number_after(text, "#define SPOT_SHADOW_TEXEL (1.0 / ") ==
               static_cast<double>(kSpotShadowMapResolution),
           "a spot map's texel is that of the map drawn");
+  t.check(number_after(text, "#define POINT_SHADOW_TEXEL (2.0 / ") ==
+              static_cast<double>(kPointShadowMapResolution),
+          "a cube face's texel is that of the map drawn");
+}
+
+/// How many texels apart a map of `resolution` texels a side, drawn with
+/// `matrix`, has two points of the scene.
+float texels_between(const Mat4 &matrix, int resolution, const Vec3 &one,
+                     const Vec3 &other) noexcept {
+  const Vec4 a = engine::math::mul(matrix, Vec4(one.x, one.y, one.z, 1.0F));
+  const Vec4 b =
+      engine::math::mul(matrix, Vec4(other.x, other.y, other.z, 1.0F));
+  return 0.5F * static_cast<float>(resolution) *
+         std::hypot((a.x / a.w) - (b.x / b.w), (a.y / a.w) - (b.y / b.w));
+}
+
+/// Whether two points `width` metres apart across `along`, one of them
+/// `point`, lie a texel apart on the map, whichever way across they lie. The
+/// hundredth of a texel is for single precision a hundred metres off.
+bool width_is_a_texel(const Mat4 &matrix, int resolution, const Vec3 &point,
+                      const Vec3 &along, float width) noexcept {
+  const Vec3 side = engine::math::normalize(
+      engine::math::cross(along, Vec3(0.3F, 0.2F, 0.9F)));
+  const Vec3 other = engine::math::cross(along, side);
+  for (const float turn : {0.0F, 0.7F, 1.5F, 2.6F, 4.0F}) {
+    const Vec3 step = engine::math::mul(
+        engine::math::add(engine::math::mul(side, std::cos(turn)),
+                          engine::math::mul(other, std::sin(turn))),
+        width);
+    const float texels = texels_between(matrix, resolution, point,
+                                        engine::math::add(point, step));
+    if (std::fabs(texels - 1.0F) > 0.01F) {
+      std::fprintf(stderr, "%.5f m come to %.3f texels\n",
+                   static_cast<double>(width), static_cast<double>(texels));
+      return false;
+    }
+  }
+  return true;
+}
+
+void test_width_of_a_cascade_texel(engine::tests::TestContext &t) {
+  prepare();
+  constexpr float kNear = 0.1F;
+  constexpr float kFar = 100.0F;
+  const Vec3 eye(3.0F, 2.0F, -1.0F);
+  const Vec3 forward = engine::math::normalize(Vec3(1.0F, -0.3F, 0.4F));
+  const Vec3 sun = engine::math::normalize(Vec3(-0.6F, -0.5F, 0.3F));
+  const Mat4 view = engine::math::look_at(eye, engine::math::add(eye, forward),
+                                          Vec3(0.0F, 1.0F, 0.0F));
+  const Mat4 projection =
+      engine::math::perspective(1.0F, 16.0F / 9.0F, kNear, kFar);
+  const CascadeSplits splits = compute_cascade_splits(kNear, kFar, 0.75F);
+  float narrower = 0.0F;
+  for (std::size_t c = 0U; c < kShadowCascadeCount; ++c) {
+    const float from = splits.distances[c];
+    const float to = splits.distances[c + 1U];
+    const Mat4 matrix = compute_cascade_matrix(
+        view, projection, kNear, kFar, sun, from, to, kShadowMapResolution);
+    const float width = shadow_texel_width(matrix, kShadowMapResolution);
+    const Vec3 inside =
+        engine::math::add(eye, engine::math::mul(forward, 0.5F * (from + to)));
+    t.check(width_is_a_texel(matrix, kShadowMapResolution, inside, sun, width),
+            "a cascade's texel is as wide as it is said to be");
+    t.check(width > narrower, "a farther cascade's texel is wider");
+    narrower = width;
+  }
+}
+
+void test_width_of_a_spot_texel(engine::tests::TestContext &t) {
+  prepare();
+  const Vec3 lamp(4.0F, 9.0F, -2.0F);
+  const Vec3 along = engine::math::normalize(Vec3(0.2F, -1.0F, 0.5F));
+  const Vec3 aside = engine::math::normalize(
+      engine::math::cross(along, Vec3(0.0F, 0.0F, 1.0F)));
+  // The widest cone's map stops short of it.
+  for (const float cone : {0.2F, 0.8F, 1.55F}) {
+    const Mat4 matrix = compute_spot_shadow_matrix(lamp, along, cone, 40.0F);
+    const float width = shadow_texel_width(matrix, kSpotShadowMapResolution);
+    for (const float distance : {0.5F, 3.0F, 25.0F}) {
+      const Vec3 inside = engine::math::add(
+          lamp, engine::math::mul(
+                    engine::math::add(along, engine::math::mul(aside, 0.15F)),
+                    distance));
+      t.check(width_is_a_texel(matrix, kSpotShadowMapResolution, inside, along,
+                               width * distance),
+              "a spot map's texel widens with the distance along the axis");
+    }
+  }
+}
+
+void test_width_of_no_map(engine::tests::TestContext &t) {
+  Mat4 zeros{};
+  for (Vec4 &column : zeros.columns) {
+    column = Vec4(0.0F, 0.0F, 0.0F, 0.0F);
+  }
+  t.check(shadow_texel_width(zeros, kShadowMapResolution) == 0.0F,
+          "a matrix of zeros has no width, and divides by none");
 }
 
 } // namespace
@@ -407,5 +517,8 @@ int main() {
   test_units_are_let_go_of(t);
   test_program_without_shadows(t);
   test_sizes_agree(t);
+  test_width_of_a_cascade_texel(t);
+  test_width_of_a_spot_texel(t);
+  test_width_of_no_map(t);
   return t.finish("shadow_lookup_params_test");
 }

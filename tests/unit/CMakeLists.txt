@@ -3398,6 +3398,8 @@ engine_add_test_executable(engine_unit_shadow_lookup_params
     shadow_lookup_params_test.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/shadow_lookup_params.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/shadow_map.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/cube_faces.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_math.cpp
     PRIVATE_INCLUDE_DIRS

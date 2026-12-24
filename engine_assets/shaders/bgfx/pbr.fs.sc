@@ -250,6 +250,9 @@ void main() {
     vec2 uv1 = v_texcoord1 * u_uvTiling.xy + u_uvOffset.xy;
     float uvSets = u_textureUvSets.x;
     vec3 N = normalize(v_normal);
+#if PBR_FULL
+    vec3 face = shadow_face(v_worldpos, N); // ahead of the mask's discard
+#endif
     vec3 V = mix(normalize(u_cameraPos.xyz - v_worldpos),
                  -u_cameraForwardOrtho.xyz, u_cameraForwardOrtho.w);
 
@@ -336,7 +339,8 @@ void main() {
         // Only the primary directional light casts cascades, matching
         // the GL pbr.frag contract.
         if ((i == 0) && receives) {
-            shadow = compute_directional_shadow(v_worldpos, viewDepth);
+            shadow = compute_directional_shadow(v_worldpos, N, face, L,
+                                                viewDepth);
         }
 #endif
         Lo += surface_light(N, V, L, radiance, albedo, metallic,
@@ -362,7 +366,9 @@ void main() {
                         u_pointLightColorIntensity[i].w * atten;
         float shadow = 1.0;
 #if PBR_FULL
-        shadow = receives ? compute_point_shadow(v_worldpos, i) : 1.0;
+        shadow = receives
+                     ? compute_point_shadow(v_worldpos, N, face, L, i)
+                     : 1.0;
 #endif
         Lo += surface_light(N, V, L, radiance, albedo, metallic,
                             roughness, F0) * shadow;
@@ -394,7 +400,9 @@ void main() {
                         u_spotLightColorIntensity[i].w * atten * spotFactor;
         float shadow = 1.0;
 #if PBR_FULL
-        shadow = receives ? compute_spot_shadow(v_worldpos, i) : 1.0;
+        shadow = receives
+                     ? compute_spot_shadow(v_worldpos, N, face, L, spotDir, i)
+                     : 1.0;
 #endif
         Lo += surface_light(N, V, L, radiance, albedo, metallic,
                             roughness, F0) * shadow;
