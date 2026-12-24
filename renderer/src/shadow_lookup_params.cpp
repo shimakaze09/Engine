@@ -12,13 +12,18 @@
 #include "engine/math/vec4.h"
 #include "engine/renderer/scene_lights.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 
 namespace engine::renderer {
 
 namespace {
+
+/// The samplers of the point lights' maps, slot by slot.
+constexpr std::array kPointMapNames = {"uPointShadowMap0", "uPointShadowMap1",
+                                       "uPointShadowMap2", "uPointShadowMap3"};
+static_assert(kPointMapNames.size() == kMaxPointShadowLights);
 
 /// Binds `texture` to `unit` and points `sampler` there. Both are due even
 /// where a family is off: Vulkan-family devices need every sampler a program
@@ -139,10 +144,8 @@ void resolve_shadow_lookup(ShadowLookupParams &params, const RenderDevice *dev,
       dev->shader_param(program, "uSpotShadowLightIdxVec");
   params.spotTexelWidths = dev->shader_param(program, "uSpotShadowTexel");
   params.pointEnabled = dev->shader_param(program, "uPointShadowEnabled");
-  for (std::size_t i = 0U; i < params.pointMaps.size(); ++i) {
-    char name[32] = {};
-    std::snprintf(name, sizeof(name), "uPointShadowMap%zu", i);
-    params.pointMaps[i] = dev->shader_param(program, name);
+  for (std::size_t i = 0U; i < kPointMapNames.size(); ++i) {
+    params.pointMaps[i] = dev->shader_param(program, kPointMapNames[i]);
   }
   params.pointPlaces = dev->shader_param(program, "uPointShadowPosFar");
   params.pointLightIndices =
