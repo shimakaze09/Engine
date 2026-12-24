@@ -1025,25 +1025,25 @@ motion-blur resolves its normal and emissive: `engine_unit_frame_pass`,
 `engine_unit_pass_resources`, `engine_unit_render_device_bgfx`), shadows (each
 directional cascade is cached in its view's own atlas while its key, over the
 light, its matrix and the casters that reach it, is unchanged, so two views
-drawn every frame both reuse theirs, and a posed skinned caster redraws only
-the cascades it reaches; the spot and point maps belong to the frame, a light
-keeping its slot while it stays among the nearest casters, and each spot map
-and point face is drawn once and reused by every later view and frame while
-its key, over the light and the casters in its range, in any order, is
-unchanged: `engine_unit_local_shadow_cache`; each cascade, spot map and point
-face draws only the casters whose bounds reach it, a cascade keeping those
-between it and the light and a local map those inside the light's range, and
-every shadow draw counts in the frame's stats:
-`engine_unit_shadow_caster_flush`; every map draws a caster in the pose the
-lit passes show it in: `engine_unit_shadow_caster_motion`,
-`engine_integration_shadow_motion_gpu`; the deferred and the forward lighting
-read the maps through one set of lookups, `shadow_lookup.sh`, whose parameters
-`renderer/src/shadow_lookup_params.h` fills:
-`engine_unit_shadow_lookup_params`; each tap is compared with the depth the
-lit surface has there, less a few of the map's texels, so that nothing shades
-itself and a shadow reaches from the foot of what casts it to its true end,
-and is weighed by how much of a square two texels wide it covers, so that a
-shadow's edge fades evenly between the map's texels:
+drawn every frame both reuse theirs, and a posed skinned caster or a plant
+swaying in the wind redraws only the cascades it reaches; the spot and point
+maps belong to the frame, a light keeping its slot while it stays among the
+nearest casters, and each spot map and point face is drawn once and reused by
+every later view and frame while its key, over the light and the casters in its
+range, in any order, is unchanged: `engine_unit_local_shadow_cache`; each
+cascade, spot map and point face draws only the casters whose bounds reach it,
+a cascade keeping those between it and the light and a local map those inside
+the light's range, and every shadow draw counts in the frame's stats:
+`engine_unit_shadow_caster_flush`; every map draws a caster as the lit passes
+show it in the same frame, in its pose and bent by the wind:
+`engine_unit_shadow_caster_motion`, `engine_integration_shadow_motion_gpu`; the
+deferred and the forward lighting read the maps through one set of lookups,
+`shadow_lookup.sh`, whose parameters `renderer/src/shadow_lookup_params.h`
+fills: `engine_unit_shadow_lookup_params`; each tap is compared with the depth
+the lit surface has there, less a few of the map's texels, so that nothing
+shades itself and a shadow reaches from the foot of what casts it to its true
+end, and is weighed by how much of a square two texels wide it covers, so that
+a shadow's edge fades evenly between the map's texels:
 `engine_integration_shadow_start_gpu`), light culling, sky and IBL (a set
 environment cubemap lights the scene under every sky model; the light a
 surface takes in from an environment is summed over all of it, in two small

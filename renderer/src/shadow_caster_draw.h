@@ -1,7 +1,7 @@
 // Declares the shadow-caster draw the directional, spot and point shadow
 // passes share: choosing the program each caster needs (opaque, skinned,
-// alpha-masked, skinned and masked), uploading its transform, pose and mask,
-// and drawing it; which casters reach a local light's map; and the
+// alpha-masked, skinned and masked), uploading its transform, pose, wind and
+// mask, and drawing it; which casters reach a local light's map; and the
 // cache keys of the directional cascades and the local maps, which hash what
 // that draw reads, per map, so a cached map is reused only while it would
 // redraw the same.
@@ -38,6 +38,9 @@ struct ShadowCasterPass final {
   bool point = false;
   math::Vec3 lightPosition = math::Vec3(0.0F, 0.0F, 0.0F);
   float farPlane = 1.0F;
+  /// The wind's clock in seconds, the lit passes' own (FrameFlushContext),
+  /// so that a plant's shadow sways with the plant.
+  float timeSeconds = 0.0F;
 };
 
 /// Binds the plain program of `family`, the pass's own, and uploads what every
@@ -48,8 +51,8 @@ void begin_shadow_casters(const RenderDevice *dev,
                           const ShadowCasterPass &pass) noexcept;
 
 /// Draws one caster into the bound shadow map as the lit passes draw it, by
-/// its transform and its pose, with the program of the pass's family it
-/// needs: a mask-mode material with an opacity mask casts through
+/// its transform, its pose and the wind, with the program of the pass's
+/// family it needs: a mask-mode material with an opacity mask casts through
 /// the MASKED one (discarding below its cutoff, as the lit passes do), a
 /// posed skinned mesh through the skinned one, both through the skinned
 /// masked one. An unavailable program falls back to the next that fits, the
@@ -75,15 +78,16 @@ struct CascadeCacheKeys final {
 /// light, drawn through `family`. A cascade's key covers those programs,
 /// which a shader reload replaces, the light, its matrix and, per caster
 /// in the light's culling mask that reaches it (cascade_caster_frustum),
-/// the caster's identity, transform and sway and what draw_shadow_caster
-/// resolves for it now: the geometry its mesh handle finds in the registry
-/// and, for a masked caster, the mask texture, cutoff and UV transform. A
-/// caster that resolves to no geometry yet keys every cascade, so the frame
-/// its geometry arrives redraws the ones it reaches. A caster that moves
-/// changes only the keys of the cascades it reaches before or after. With
-/// `castingSets`, the GPU instance sets that cast into the cascades, a
-/// kPassSetInstance draw is not a caster and every cascade's key folds each
-/// set's key and content hash instead. Allocates nothing.
+/// the caster's identity and transform, the wind that bends it at the
+/// frame's time, and what draw_shadow_caster resolves for it now: the
+/// geometry its mesh handle finds in the registry and, for a masked caster,
+/// the mask texture, cutoff and UV transform. A caster that resolves to no
+/// geometry yet keys every cascade, so the frame its geometry arrives
+/// redraws the ones it reaches. A caster that moves changes only the keys
+/// of the cascades it reaches before or after. With `castingSets`, the GPU
+/// instance sets that cast into the cascades, a kPassSetInstance draw is
+/// not a caster and every cascade's key folds each set's key and content
+/// hash instead. Allocates nothing.
 CascadeCacheKeys directional_cascade_cache_keys(
     const FrameFlushContext &ctx, const ShadowMapPrograms &family,
     const std::array<math::Mat4, kShadowCascadeCount> &matrices,

@@ -1,9 +1,10 @@
 // Verifies on the real render device that a shadow has the shape of what casts
-// it while an animation moves that (#1676, #1678).
+// it while the wind or an animation moves that (#1674, #1676, #1678).
 //
-// Two characters walk out of step, one of them in a material with an alpha
-// mask. A sun, a spot light and a point light each light them, and a wall
-// behind them takes their shadows.
+// The posts of a foliage patch bend in the wind. Two characters walk out of
+// step, one of them in a material with an alpha mask. A sun, a spot light and
+// a point light each light both scenes, and a wall behind the casters takes
+// their shadows.
 //
 // A light's shadow falls on what stands behind the casters as the light sees
 // them. So one picture is taken from the light's own place, and tells in which
@@ -75,7 +76,7 @@ constexpr float kAway = 3.0F;
 constexpr float kWallZ = -3.0F;
 constexpr Vec3 kCasterColour(0.9F, 0.04F, 0.04F);
 
-/// Seconds of the animations' clock to a frame.
+/// Seconds of the wind's and the animations' clock to a frame.
 constexpr double kFrameSeconds = 0.04;
 
 /// One light on one group of casters, as far as the test has built it.
@@ -204,6 +205,38 @@ bool look(Stage &stage, const Vec3 &from, const Vec3 &target,
          stage.world.add_camera_component(stage.camera, camera);
 }
 
+/// The posts of the patch, in a wind of `strength` metres. Their phases are a
+/// quarter of a turn apart, so that whatever the clock says one leans far to
+/// the side.
+bool set_posts(Stage &stage, float strength) noexcept {
+  engine::runtime::FoliagePatchComponent posts{};
+  posts.meshAssetIds[0] =
+      engine::content::make_asset_id_from_path("builtin://cube");
+  posts.albedo = kCasterColour;
+  posts.roughness = 0.9F;
+  posts.windStrength = strength;
+  posts.instanceCount = 4U;
+  for (std::uint32_t i = 0U; i < posts.instanceCount; ++i) {
+    const auto place = static_cast<float>(i);
+    posts.instances[i].offset = Vec3((place - 1.5F) * 3.5F, 0.0F, 0.0F);
+    posts.instances[i].phase = place * engine::math::kDetHalfPi;
+  }
+  return stage.world.add_foliage_patch_component(stage.casters[0], posts);
+}
+
+bool build_posts(Stage &stage) noexcept {
+  Transform patch{};
+  patch.position = kMiddle;
+  patch.scale = Vec3(0.2F, 1.7F, 0.2F);
+  stage.casters[0] = stage.world.create_scene_object(patch);
+  return (stage.casters[0] != kInvalidEntity) && set_posts(stage, 0.0F);
+}
+
+bool blow(Stage &stage) noexcept {
+  return set_posts(stage, 0.3F) &&
+         engine::tests::settle_frames(stage.pipeline, 12);
+}
+
 /// The sample's rigged character, side on, in its rest pose until it walks.
 /// The second one's material has an alpha mask.
 bool build_characters(Stage &stage) noexcept {
@@ -252,7 +285,8 @@ struct Casters final {
   bool (*build)(Stage &stage) noexcept;
   bool (*move)(Stage &stage) noexcept;
 };
-constexpr std::array<Casters, 1> kCasters = {{
+constexpr std::array<Casters, 2> kCasters = {{
+    {"posts in the wind", &build_posts, &blow},
     {"walking characters", &build_characters, &walk},
 }};
 

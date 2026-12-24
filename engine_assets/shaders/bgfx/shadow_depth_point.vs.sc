@@ -9,7 +9,7 @@ $output v_worldpos
 #include "shadow_vertex.sh"
 
 void main() {
-    vec4 worldPos = caster_world(a_position);
+    vec4 worldPos = caster_world(a_position, a_position.y);
     v_worldpos = worldPos.xyz;
     gl_Position = mul(u_lightViewProjection, worldPos);
 }

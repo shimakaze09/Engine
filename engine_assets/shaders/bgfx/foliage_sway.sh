@@ -1,9 +1,9 @@
 // The wind sway a foliage instance's vertices take, the one copy every
 // vertex stage that draws foliage applies: the scene passes' forward and
-// G-buffer stages, rigid, instanced and skinned, and the velocity stages,
-// which sway the previous frame's position by the previous frame's time.
-// The renderer's draw_world_bounds widens a swaying draw's bounds by its
-// reach.
+// G-buffer stages, rigid, instanced and skinned, the shadow stages, so that a
+// plant's shadow sways with it, and the velocity stages, which sway the
+// previous frame's position by the previous frame's time. The renderer's
+// draw_world_bounds widens a swaying draw's bounds by its reach.
 
 // `worldPos` swayed by wind of `strength` and spatial `frequency` at
 // `time` (the instance's phase included), bending a vertex by the square

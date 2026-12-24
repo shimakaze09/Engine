@@ -92,6 +92,7 @@ bool resolve_program(ShadowCasterProgram &program, const RenderDevice *dev,
   } else {
     // u_modelMatrix, not u_model: bgfx reserves the latter.
     program.model = required("u_modelMatrix");
+    program.wind = required("u_casterWind");
   }
   if (traits.skinned) {
     program.bones = required("uBones");

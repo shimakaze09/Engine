@@ -203,6 +203,7 @@ bool draw_cascade(FrameFlushContext &ctx, ShadowPrograms &programs,
   begin_shadow_tile(dev, atlas, tile.x, tile.y, resolution, CullMode::Back);
   ShadowCasterPass pass{};
   pass.viewProjection = lightVP;
+  pass.timeSeconds = ctx.timeSeconds;
   begin_shadow_casters(dev, programs.depth, pass);
   const math::Frustum frustum = cascade_caster_frustum(lightVP);
   const std::uint32_t mask = ctx.lights.directionalLights[0].layers;
@@ -494,6 +495,7 @@ bool flush_spot_shadows(FrameFlushContext &ctx, ShadowPrograms &programs,
                   {light.position, light.radius},
                   light.layers}};
     map.pass.viewProjection = slot.lightViewProjection;
+    map.pass.timeSeconds = ctx.timeSeconds;
     map.setView = kInstanceSetSpotView + static_cast<std::uint32_t>(s);
     LocalShadowCacheKey key{};
     if (!local_map_cached(ctx, batch, map, slot.cache, &key)) {
@@ -516,6 +518,7 @@ void refresh_point_slot(FrameFlushContext &ctx, LocalMapBatch &batch,
   map.pass.point = true;
   map.pass.lightPosition = light.position;
   map.pass.farPlane = slot.farPlane;
+  map.pass.timeSeconds = ctx.timeSeconds;
   map.volume.range = {light.position, light.radius};
   map.volume.layers = light.layers;
   for (std::size_t face = 0U; face < 6U; ++face) {

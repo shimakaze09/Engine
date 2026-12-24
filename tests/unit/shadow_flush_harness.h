@@ -36,19 +36,21 @@ struct FakeDeviceLog final {
   std::size_t drawsOnBackBuffer = 0U;
   /// Per depth draw, in order: the target, the program and the texture on
   /// unit 0 bound when it was issued, the cull mode applied, and the last
-  /// cutoff and palette uploaded before it, whichever program was bound
-  /// then: a device holds one value for a parameter's name.
+  /// cutoff, wind and palette uploaded before it, whichever program was
+  /// bound then: a device holds one value for a parameter's name.
   static constexpr std::size_t kMaxDraws = 64U;
   std::uint32_t drawTargets[kMaxDraws] = {};
   CullMode drawCulls[kMaxDraws] = {};
   std::uint32_t drawPrograms[kMaxDraws] = {};
   std::uint32_t drawMasks[kMaxDraws] = {};
   float drawCutoffs[kMaxDraws] = {};
+  math::Vec3 drawWinds[kMaxDraws] = {};
   std::uint32_t drawPalettes[kMaxDraws] = {};
   std::uint32_t currentProgram = 0U;
   CullMode currentCull = CullMode::None;
   std::uint32_t unit0Texture = 0U;
   float cutoff = -1.0F;
+  math::Vec3 wind = math::Vec3(-1.0F, -1.0F, -1.0F);
   std::uint32_t palette = kInvalidSkinPalette;
   /// Every viewport set while a target was bound, with that target.
   struct Viewport final {
@@ -62,8 +64,10 @@ struct FakeDeviceLog final {
   std::size_t viewportCount = 0U;
 };
 
-/// The fake param slot the MASKED programs' cutoff resolves to.
+/// The fake param slots the MASKED programs' cutoff and every program's wind
+/// resolve to.
 inline constexpr ShaderParam kCutoffParam{40};
+inline constexpr ShaderParam kWindParam{48};
 
 extern FakeDeviceLog g_log;
 /// The one mesh every caster's handle resolves to.

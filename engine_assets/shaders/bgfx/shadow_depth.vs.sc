@@ -7,6 +7,6 @@ $input a_position
 #include "shadow_vertex.sh"
 
 void main() {
-    vec4 worldPos = caster_world(a_position);
+    vec4 worldPos = caster_world(a_position, a_position.y);
     gl_Position = mul(u_lightViewProjection, worldPos);
 }

@@ -87,22 +87,32 @@ std::uint64_t hash_caster_resolution(std::uint64_t hash,
   return hash;
 }
 
+/// The wind that bends a caster at `timeSeconds`, as the lit passes bend what
+/// they draw: its strength, its frequency, and the time with the caster's
+/// phase added. All zero for a caster no wind reaches, which looks the same at
+/// any time.
+math::Vec3 caster_wind(const DrawCommand &command, float timeSeconds) noexcept {
+  return (command.foliageWindStrength > 0.0F)
+             ? math::Vec3(command.foliageWindStrength,
+                          command.foliageWindFrequency,
+                          timeSeconds + command.foliageWindPhase)
+             : math::Vec3();
+}
+
 /// What a shadow map's key hashes of one caster: `sortBits` of its sort
-/// key, its identity, sway and transform, and what draw_shadow_caster
+/// key, its identity, transform and wind, and what draw_shadow_caster
 /// resolves for it now.
-std::uint64_t hash_caster(const GpuMeshRegistry *registry,
+std::uint64_t hash_caster(const FrameFlushContext &ctx,
                           const DrawCommand &command,
                           std::uint64_t sortBits) noexcept {
   std::uint64_t caster = core::kFnv1a64Offset;
   caster = hash_u64(caster, sortBits);
   caster = hash_u64(caster, command.entity);
   caster = hash_u64(caster, command.mesh.id);
-  caster = hash_float(caster, command.foliageWindStrength);
-  caster = hash_float(caster, command.foliageWindFrequency);
-  caster = hash_float(caster, command.foliageWindPhase);
+  caster = hash_vec3(caster, caster_wind(command, ctx.timeSeconds));
   caster = hash_u64(caster, command.foliageLodIndex);
   caster = hash_mat4(caster, command.modelMatrix);
-  return hash_caster_resolution(caster, registry, command);
+  return hash_caster_resolution(caster, ctx.registry, command);
 }
 
 /// Appends the programs a family's maps are drawn through, which a shader
@@ -197,7 +207,9 @@ std::uint32_t draw_shadow_caster(ShadowPrograms &programs,
   if (!plain) {
     dev->bind_program(program.program);
   }
+  const math::Vec3 wind = caster_wind(command, pass.timeSeconds);
   dev->set_param_mat4(program.model, &command.modelMatrix.columns[0].x);
+  dev->set_param_vec3(program.wind, &wind.x);
   if (program.opacityMask.valid()) {
     upload_mask(dev, program, command.material, mask);
   }
@@ -273,7 +285,7 @@ CascadeCacheKeys directional_cascade_cache_keys(
       return;
     }
     const std::uint64_t caster =
-        hash_caster(ctx.registry, command, command.sortKey.value);
+        hash_caster(ctx, command, command.sortKey.value);
     const GpuMesh *mesh = drawn_mesh(ctx.registry, command);
     const bool drawn = mesh != nullptr;
     for (std::size_t c = 0U; c < kShadowCascadeCount; ++c) {
@@ -335,8 +347,8 @@ LocalShadowCacheKey local_shadow_cache_key(
     }
     // Mixed before summing, so the sum does not cancel structure in the
     // FNV hashes; a sum ignores the order the view listed the casters in.
-    std::uint64_t mixer = hash_caster(ctx.registry, command,
-                                      draw_key_state_bits(command.sortKey));
+    std::uint64_t mixer =
+        hash_caster(ctx, command, draw_key_state_bits(command.sortKey));
     sum += core::splitmix64_next(&mixer);
     ++count;
     out.animated =

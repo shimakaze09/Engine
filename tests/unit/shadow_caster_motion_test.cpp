@@ -2,8 +2,11 @@
 // them, through the production shadow passes (flush_shadow_passes) and a fake
 // device: every kind of map, a point light's faces included, draws a posed
 // mesh in its pose (#1676), and each of several in its own, whichever
-// programs they need (#1678). A map is also drawn again once a shader reload
-// has replaced a program it is drawn with.
+// programs they need (#1678); and a plant that sways in the wind is bent by
+// it as in the picture of the same frame (#1674), so that a map one reaches is
+// drawn again whenever the wind's clock moves on, and no other map is. A map
+// is also drawn again once a shader reload has replaced a program it is drawn
+// with.
 
 #include "shadow_flush_harness.h"
 
@@ -76,11 +79,12 @@ void start_case() noexcept {
   }
 }
 
-/// Draws the shadow maps of `lights`; the maps that were drawn, the others
-/// being reused.
-std::size_t flush(const SceneLightData &lights) noexcept {
+/// Draws the shadow maps of `lights` at `seconds` on the wind's clock; the
+/// maps that were drawn, the others being reused.
+std::size_t flush(const SceneLightData &lights, float seconds = 0.0F) noexcept {
   reset_fake_device();
   FrameFlushContext ctx = make_context(lights);
+  ctx.timeSeconds = seconds;
   flush_shadow_passes(ctx, g_shadow);
   return g_log.clearsOnTargets;
 }
@@ -190,6 +194,81 @@ void test_every_caster_keeps_its_own_pose() noexcept {
   }
 }
 
+/// EXPECTATION (#1674): in every kind of map a swaying caster is drawn with
+/// the wind's strength and frequency and the frame's time with the caster's
+/// phase added, whichever program it needs, and a still caster beside it with
+/// no wind at all. On base the shadow programs read none of them.
+void test_swaying_casters_are_bent_by_the_wind() noexcept {
+  const SceneLightData lights = three_lights();
+  for (const bool masked : {false, true}) {
+    for (const bool posed : {false, true}) {
+      start_case();
+      g_mesh.hasSkin = posed;
+      g_draws[1].skinPalette = posed ? 0U : kInvalidSkinPalette;
+      if (masked) {
+        mask(g_draws[1]);
+      }
+      g_draws[1].foliageWindStrength = 0.25F;
+      g_draws[1].foliageWindFrequency = 1.5F;
+      g_draws[1].foliageWindPhase = 0.5F;
+      CHECK(flush(lights, 3.0F) == (kDepthMaps + kPointFaces),
+            "every map is drawn");
+      for (std::size_t i = 0U; i < g_log.drawsOnTargets; ++i) {
+        const Vec3 &wind = g_log.drawWinds[i];
+        if ((i % 2U) == 0U) {
+          CHECK((wind.x == 0.0F) && (wind.y == 0.0F) && (wind.z == 0.0F),
+                "no wind for a still caster");
+        } else {
+          CHECK((wind.x == 0.25F) && (wind.y == 1.5F) && (wind.z == 3.5F),
+                "the frame's wind for a swaying one");
+        }
+      }
+    }
+  }
+}
+
+/// EXPECTATION (#1674): the maps a swaying caster reaches are drawn again when
+/// the wind's clock moves on, and kept while it stands still, as in a paused
+/// game; a map with only still casters is kept either way. On base every map
+/// was kept, whatever the time.
+void test_only_the_swaying_maps_follow_the_clock() noexcept {
+  start_case();
+  const Vec3 bounds = g_mesh.boundsHalfExtents;
+  g_mesh.boundsHalfExtents = Vec3(0.5F, 0.5F, 0.5F);
+  SceneLightData lights{};
+  lights.spotLightCount = 2U;
+  for (std::size_t i = 0U; i < 2U; ++i) {
+    SpotLightData &spot = lights.spotLights[i];
+    spot.castShadow = true;
+    spot.radius = 12.0F;
+    spot.position = Vec3((i == 0U) ? -20.0F : 20.0F, 4.0F, 0.0F);
+    spot.direction = Vec3(0.0F, -1.0F, 0.0F);
+    g_draws[i].modelMatrix = at(Vec3(spot.position.x, 0.0F, 0.0F));
+  }
+  g_draws[0].foliageWindStrength = 0.25F;
+  g_draws[0].foliageWindFrequency = 1.5F;
+
+  CHECK(flush(lights, 1.0F) == 2U, "the first frame draws both maps");
+  CHECK(flush(lights, 1.0F) == 0U, "both are kept while the clock stands");
+  CHECK(flush(lights, 1.1F) == 1U, "one is drawn again when it moves on");
+  const std::size_t swaying = static_cast<std::size_t>(
+      g_backend.spotShadowState.slots[0].lightIndex == 0 ? 0 : 1);
+  CHECK(tile_rendered(kSpotAtlasTarget, swaying, kSpotShadowMapResolution),
+        "the one the swaying caster reaches");
+
+  // The sun's cascades hold both casters.
+  SceneLightData sun{};
+  sun.directionalLightCount = 1U;
+  sun.directionalLights[0] = three_lights().directionalLights[0];
+  g_mesh.boundsHalfExtents = bounds;
+  CHECK(flush(sun, 1.0F) == kShadowCascadeCount, "the cascades are drawn");
+  CHECK(flush(sun, 1.0F) == 0U, "kept while the clock stands");
+  CHECK(flush(sun, 1.1F) == kShadowCascadeCount, "drawn again as it moves on");
+  g_draws[0].foliageWindStrength = 0.0F;
+  flush(sun, 1.2F);
+  CHECK(flush(sun, 1.3F) == 0U, "and kept once nothing sways");
+}
+
 /// EXPECTATION: a program a shader reload replaced redraws the maps of its
 /// family, the cascades and spot maps or the point faces, and only those. On
 /// base the cascades were kept as the old program had drawn them.
@@ -221,6 +300,8 @@ int main() {
   test_posed_casters_are_posed_in_every_map();
   test_a_plain_caster_follows_any_other();
   test_every_caster_keeps_its_own_pose();
+  test_swaying_casters_are_bent_by_the_wind();
+  test_only_the_swaying_maps_follow_the_clock();
   test_replaced_programs_redraw_their_maps();
 
   if (g_failures != 0) {

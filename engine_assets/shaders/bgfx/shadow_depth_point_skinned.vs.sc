@@ -12,7 +12,8 @@ uniform mat4 uBones[SKIN_PALETTE_JOINTS];
 
 void main() {
     vec4 worldPos = caster_world(
-        skinned(SKIN_MATRIX(uBones), a_weight, vec4(a_position, 1.0)));
+        skinned(SKIN_MATRIX(uBones), a_weight, vec4(a_position, 1.0)),
+        a_position.y);
     v_worldpos = worldPos.xyz;
     gl_Position = mul(u_lightViewProjection, worldPos);
 }

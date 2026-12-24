@@ -55,6 +55,7 @@ void fake_draw(DeviceGeometryHandle, PrimitiveTopology, std::int32_t,
       g_log.drawPrograms[g_log.drawsOnTargets] = g_log.currentProgram;
       g_log.drawMasks[g_log.drawsOnTargets] = g_log.unit0Texture;
       g_log.drawCutoffs[g_log.drawsOnTargets] = g_log.cutoff;
+      g_log.drawWinds[g_log.drawsOnTargets] = g_log.wind;
       g_log.drawPalettes[g_log.drawsOnTargets] = g_log.palette;
     }
     ++g_log.drawsOnTargets;
@@ -81,6 +82,11 @@ void fake_bind_texture_slot(std::uint32_t slot,
 void fake_set_param_f32(ShaderParam param, float value) noexcept {
   if (param == kCutoffParam) {
     g_log.cutoff = value;
+  }
+}
+void fake_set_param_vec3(ShaderParam param, const float *value) noexcept {
+  if (param == kWindParam) {
+    g_log.wind = math::Vec3(value[0], value[1], value[2]);
   }
 }
 
@@ -110,7 +116,7 @@ void reset_fake_device() noexcept {
   device.set_param_i32 = &tests::fake::set_param_i32;
   device.set_param_vec2 = &tests::fake::set_param_vec2;
   device.set_param_mat4 = &tests::fake::set_param_mat4;
-  device.set_param_vec3 = &tests::fake::set_param_vec3;
+  device.set_param_vec3 = &fake_set_param_vec3;
   device.set_viewport = &fake_set_viewport;
   device.apply_render_state = &fake_apply_render_state;
 }
@@ -227,6 +233,7 @@ ShadowCasterProgram fake_caster_program(std::uint32_t program) noexcept {
   caster.model = ShaderParam{42};
   caster.lightPosition = ShaderParam{43};
   caster.farPlane = ShaderParam{44};
+  caster.wind = kWindParam;
   return caster;
 }
 

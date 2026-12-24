@@ -25,6 +25,7 @@ struct ShadowCasterProgram final {
   DeviceProgramHandle program{};
   ShaderParam viewProjection{}; // the light's, over the world
   ShaderParam model{};          // all but INSTANCE_LIST
+  ShaderParam wind{};           // all but INSTANCE_LIST
   ShaderParam instanceList{};   // INSTANCE_LIST
   ShaderParam bones{};          // SKINNED: mat4[kMaxSkinPaletteJoints]
   ShaderParam opacityMask{};    // MASKED, with the three below
