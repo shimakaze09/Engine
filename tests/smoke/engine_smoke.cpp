@@ -20,7 +20,7 @@ int main() {
     return 1;
   }
 
-  if (!engine::bootstrap()) {
+  if (!engine::bootstrap(engine::EngineConfig{})) {
     return 2;
   }
 

@@ -11,6 +11,7 @@
 #include "engine/engine.h"
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/runtime/world.h"
+#include "engine_pipeline_test_hooks.h"
 
 #include <cmath>
 #include <cstdio>
@@ -107,7 +108,8 @@ int main() {
     for (int frame = 0; frame < 300; ++frame) {
       CHECK(pipeline.execute_frame(), "frame");
     }
-    const engine::runtime::World *world = pipeline.world();
+    const engine::runtime::World *world =
+        engine::EnginePipelineTestAccess::world(pipeline);
     CHECK(world != nullptr, "pipeline world available");
     if (world != nullptr) {
       const char *names[] = {

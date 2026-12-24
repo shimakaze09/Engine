@@ -17,6 +17,7 @@
 #include "engine/runtime/physics_bridge.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
+#include "engine_pipeline_test_hooks.h"
 
 #include "../asset_root.h"
 
@@ -140,7 +141,9 @@ bool run(std::uint32_t workers, Outcome *out) {
     engine::EnginePipeline pipeline;
     runtime::World *world = nullptr;
     Fixture fixture{};
-    if (pipeline.initialize(0U) && ((world = pipeline.world()) != nullptr)) {
+    if (pipeline.initialize(0U) &&
+        ((world = engine::EnginePipelineTestAccess::world(pipeline)) !=
+         nullptr)) {
       runtime::reset_world(*world);
       ok = populate(*world, &fixture) &&
            pipeline.set_frame_delta_override(kFrameSeconds);

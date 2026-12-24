@@ -325,14 +325,4 @@ std::size_t CameraManager::camera_count() const noexcept {
   return count;
 }
 
-std::size_t CameraManager::shake_count() const noexcept {
-  std::size_t count = 0U;
-  for (const auto &shake : m_shakes) {
-    if (shake.active) {
-      ++count;
-    }
-  }
-  return count;
-}
-
 } // namespace engine::runtime

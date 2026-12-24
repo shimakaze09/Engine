@@ -12,6 +12,7 @@
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/bindable_api.h"
+#include "engine_pipeline_test_hooks.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -178,7 +179,8 @@ int main() {
       std::fprintf(stderr, "  game state: \"%s\"\n", state.c_str());
     }
 
-    engine::runtime::World *world = pipeline.world();
+    engine::runtime::World *world =
+        engine::EnginePipelineTestAccess::world(pipeline);
     CHECK(world != nullptr, "the pipeline has a world");
     if (world != nullptr) {
       const engine::runtime::Entity enemy = world->find_entity_by_name("Enemy");

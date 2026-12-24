@@ -13,9 +13,6 @@
 #include <cstring>
 #include <limits>
 #include <memory>
-#include <mutex>
-#include <new>
-#include <utility>
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -27,7 +24,6 @@
 #include "engine/audio/audio.h"
 #include "engine/content/asset_staleness.h"
 #include "engine/content/asset_streaming.h"
-#include "engine/core/bootstrap.h"
 #include "engine/core/crash_report.h"
 #include "engine/core/cvar.h"
 #include "engine/core/engine_stats.h"
@@ -37,25 +33,17 @@
 #include "engine/core/logging.h"
 #include "engine/core/mem_tracker.h"
 #include "engine/core/platform.h"
-#include "engine/core/platform_event.h"
 #include "engine/core/profiler.h"
 #include "engine/core/simulation_clock.h"
-#include "engine/core/string_util.h"
-#include "engine/core/vfs.h"
 #include "engine/engine_config.h"
-#include "engine/math/transform.h"
 #include "engine/physics/physics_context.h"
 #include "engine/renderer/asset_database.h"
 #include "engine/renderer/asset_manager.h"
 #include "engine/renderer/camera.h"
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/dynamic_resolution.h"
-#include "engine/renderer/material_loader.h"
 #include "engine/renderer/mesh_loader.h"
-#include "engine/renderer/mesh_primitives.h"
 #include "engine/renderer/render_device.h"
-#include "engine/renderer/shader_system.h"
-#include "engine/renderer/texture_loader.h"
 #include "engine/runtime/animation_system.h"
 #include "engine/runtime/audio_sources.h"
 #include "engine/runtime/camera_component_update.h"
@@ -91,6 +79,10 @@
 #include "scene_instance_sets.h"
 #include "simulation_step.h"
 #include "stage_failure_injector.h"
+
+#if defined(ENGINE_TEST_HOOKS)
+#include "engine_pipeline_test_hooks.h"
+#endif
 
 namespace engine {
 
@@ -1956,9 +1948,12 @@ bool EnginePipeline::had_fatal_error() const noexcept {
   return m_impl && m_impl->fatalError;
 }
 
-runtime::World *EnginePipeline::world() noexcept {
-  return m_impl ? m_impl->world.get() : nullptr;
+#if defined(ENGINE_TEST_HOOKS)
+runtime::World *
+EnginePipelineTestAccess::world(const EnginePipeline &pipeline) noexcept {
+  return pipeline.m_impl ? pipeline.m_impl->world.get() : nullptr;
 }
+#endif
 
 MeshReadiness EnginePipeline::mesh_readiness() const noexcept {
   MeshReadiness readiness{};

@@ -26,6 +26,7 @@
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/save_data.h"
 #include "engine/scripting/scripting.h"
+#include "engine_test_hooks.h"
 
 namespace {
 
@@ -87,7 +88,7 @@ unsigned report_tiers(const char *label, int run) noexcept {
 /// Bootstraps and hands the loop to the browser. run() only returns when
 /// it refuses to start; a started run unwinds out of this call.
 void start_run(int run, std::uint32_t maxFrames) noexcept {
-  if (!engine::bootstrap()) {
+  if (!engine::bootstrap(engine::EngineConfig{})) {
     std::printf("[web-lifecycle] bootstrap refused run=%d\n", run);
     return;
   }

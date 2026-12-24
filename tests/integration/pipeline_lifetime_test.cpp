@@ -18,6 +18,7 @@
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/bindable_api.h"
+#include "engine_pipeline_test_hooks.h"
 
 #include <cstdio>
 #include <cstring>
@@ -139,7 +140,8 @@ int main() {
     }
     CHECK(pipeline.execute_frame(), "run B frame");
     dirty_run_state();
-    CHECK(pipeline.world() != nullptr, "run B holds a world");
+    CHECK(engine::EnginePipelineTestAccess::world(pipeline) != nullptr,
+          "run B holds a world");
 
     if (!pipeline.initialize(0U)) {
       std::fprintf(stderr, "FAIL: pipeline C initialize\n");
@@ -159,8 +161,9 @@ int main() {
     // Address identity says nothing here: closing the previous run frees its
     // World before the replacement allocates, so the allocator may hand back
     // the same address. What must hold is that the alias names the live run.
-    CHECK(pipeline.world() != nullptr, "the replacement run holds a world");
-    CHECK(g_world == pipeline.world(),
+    CHECK(engine::EnginePipelineTestAccess::world(pipeline) != nullptr,
+          "the replacement run holds a world");
+    CHECK(g_world == engine::EnginePipelineTestAccess::world(pipeline),
           "the replacement run published its own world alias");
     CHECK(pipeline.execute_frame(), "run C frame");
 
@@ -183,11 +186,12 @@ int main() {
       return 6;
     }
     dirty_run_state();
-    CHECK(g_world == newer.world(), "the newer run published the world alias");
+    CHECK(g_world == engine::EnginePipelineTestAccess::world(newer),
+          "the newer run published the world alias");
 
     older.reset();
 
-    CHECK(g_world == newer.world(),
+    CHECK(g_world == engine::EnginePipelineTestAccess::world(newer),
           "closing an older run leaves the newer run's world alias");
     CHECK(engine::core::gameplay_action_count() > 0U,
           "closing an older run leaves the newer run's input actions");

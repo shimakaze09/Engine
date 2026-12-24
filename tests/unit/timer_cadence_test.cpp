@@ -127,6 +127,22 @@ void check_dispatch_is_once_per_frame() noexcept {
   check(g_fireCount == 2, "so the callback has now run twice");
 }
 
+/// EXPECTATION: a repeating timer keeps its beat. A step seldom ends when a
+/// timer comes due, and by how much it ran over must not move the next beat,
+/// or every beat would come a little later than the script asked for.
+void check_repeating_timer_keeps_its_beat() noexcept {
+  g_fireCount = 0;
+  TimerManager timers{};
+  // All of it exact in binary: due after 5, 10 and 15 sixteenths of a second,
+  // which steps of two sixteenths reach at 6, 10 and 16.
+  static_cast<void>(timers.set_interval(0.3125F, &count_fire, nullptr));
+  for (int step = 0; step < 8; ++step) {
+    static_cast<void>(timers.advance(0.125F));
+    static_cast<void>(timers.dispatch());
+  }
+  check(g_fireCount == 3, "three beats of 5/16 s come within one second");
+}
+
 /// EXPECTATION: a timer cancelled after coming due and before dispatch
 /// does not fire. Cancelling has to mean it will not run, which only
 /// holds if dispatch re-checks the slot rather than trusting the mark.
@@ -144,16 +160,16 @@ void check_cancel_between_due_and_dispatch() noexcept {
   check(timers.active_count() == 0U, "the cancelled slot is free");
 }
 
-/// EXPECTATION: the combined `tick` still behaves as one advance plus one
-/// dispatch, because callers outside the fixed step use it and their
-/// meaning must not have changed under them.
-void check_tick_still_advances_and_dispatches() noexcept {
+/// EXPECTATION: a frame of one step is one advance plus one dispatch: a
+/// timer two steps long is not yet due after the first and fires with the
+/// second.
+void check_one_step_frames_advance_and_dispatch() noexcept {
   g_fireCount = 0;
   TimerManager timers{};
   static_cast<void>(timers.set_timeout(kStep * 2.0F, &count_fire, nullptr));
-  check(timers.tick(kStep) == 0U, "one step is not yet due");
-  check(timers.tick(kStep) == 1U, "the second step fires it");
-  check(g_fireCount == 1, "the callback ran once through tick");
+  check(run_frame(timers, 1) == 0U, "one step is not yet due");
+  check(run_frame(timers, 1) == 1U, "the second step fires it");
+  check(g_fireCount == 1, "the callback ran once");
 }
 
 /// EXPECTATION: a callback that cancels its own repeating timer ends it,
@@ -311,8 +327,9 @@ int main() {
   check_frame_rate_cannot_move_the_firing_step();
   check_due_time_is_simulation_time();
   check_dispatch_is_once_per_frame();
+  check_repeating_timer_keeps_its_beat();
   check_cancel_between_due_and_dispatch();
-  check_tick_still_advances_and_dispatches();
+  check_one_step_frames_advance_and_dispatch();
   check_callback_can_change_its_own_timer();
 
   if (g_failures != 0) {

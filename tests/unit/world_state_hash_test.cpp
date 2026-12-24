@@ -10,6 +10,7 @@
 #include <new>
 
 #include "../test_harness.h"
+#include "../timer_tick.h"
 #include "engine/runtime/world.h"
 
 namespace {
@@ -119,7 +120,7 @@ int main() {
     ctx.check(timer != rt::kInvalidTimerId, "timer set");
     ctx.check(a->state_hash() != before, "an active timer changes the hash");
     const std::uint64_t armed = a->state_hash();
-    static_cast<void>(a->timer_manager().tick(0.25F));
+    static_cast<void>(engine::tests::tick_timers(a->timer_manager(), 0.25F));
     ctx.check(a->state_hash() != armed, "timer time changes the hash");
     a->timer_manager().cancel(timer);
   }

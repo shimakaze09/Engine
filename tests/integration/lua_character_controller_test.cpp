@@ -16,6 +16,7 @@
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/bindable_api.h"
+#include "engine_pipeline_test_hooks.h"
 
 #include <cmath>
 #include <cstdio>
@@ -209,7 +210,8 @@ RunResult run(std::uint32_t workers) noexcept {
         result.ran = pipeline.execute_frame() && result.ran;
       }
       result.state = game_state();
-      engine::runtime::World *world = pipeline.world();
+      engine::runtime::World *world =
+          engine::EnginePipelineTestAccess::world(pipeline);
       if (world != nullptr) {
         world->for_each_alive([&](engine::runtime::Entity entity) {
           if (world->has_character_controller(entity)) {

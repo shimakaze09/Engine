@@ -196,7 +196,7 @@ inline int run_gpu_scene_test(const char *name, GpuSceneBody body,
   bridge.render = &detail::overlay_render;
   engine::runtime::set_editor_bridge(&bridge);
 
-  if (!engine::bootstrap()) {
+  if (!engine::bootstrap(engine::EngineConfig{})) {
     engine::runtime::set_editor_bridge(nullptr);
     return 2;
   }

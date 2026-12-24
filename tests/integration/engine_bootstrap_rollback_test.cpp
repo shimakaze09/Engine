@@ -18,6 +18,7 @@
 #include "engine/core/job_system.h"
 #include "engine/engine.h"
 #include "engine/runtime/editor_bridge.h"
+#include "engine_test_hooks.h"
 
 namespace {
 
@@ -47,9 +48,8 @@ engine::EngineConfig headless_config(bool playerMode) noexcept {
 
 /// A bootstrap that fails at `stage` closes what it opened and leaves the
 /// process ready for a retry that succeeds.
-void check_failed_stage_rolls_back(engine::BootstrapStage stage,
-                                   const engine::runtime::EditorBridge *bridge,
-                                   const char *name) noexcept {
+void check_failed_stage_rolls_back(
+    const char *stage, const engine::runtime::EditorBridge *bridge) noexcept {
   const int initializedBefore = g_bridgeInitialized;
   const int shutdownBefore = g_bridgeShutdown;
   engine::EngineConfig config = headless_config(false);
@@ -57,7 +57,7 @@ void check_failed_stage_rolls_back(engine::BootstrapStage stage,
 
   engine::inject_bootstrap_failure(stage);
   const bool booted = engine::bootstrap(config);
-  std::printf("%s\n", name);
+  std::printf("%s stage\n", stage);
   check(!booted, "injected stage failure fails the bootstrap");
   check(!engine::is_bootstrapped(), "a failed bootstrap is not bootstrapped");
   check(!engine::core::is_core_initialized(),
@@ -104,21 +104,16 @@ int main() {
   engine::shutdown();
   check(g_bridgeShutdown == 0, "shutdown before any bootstrap does nothing");
 
-  check_failed_stage_rolls_back(engine::BootstrapStage::Scripting, &bridge,
-                                "scripting stage");
-  check_failed_stage_rolls_back(engine::BootstrapStage::Audio, &bridge,
-                                "audio stage");
-  check_failed_stage_rolls_back(engine::BootstrapStage::TextureSystem, &bridge,
-                                "texture stage");
-  check_failed_stage_rolls_back(engine::BootstrapStage::EditorBridge, &bridge,
-                                "editor bridge stage");
-  check_failed_stage_rolls_back(engine::BootstrapStage::Mount, &bridge,
-                                "mount stage");
+  check_failed_stage_rolls_back("scripting", &bridge);
+  check_failed_stage_rolls_back("audio", &bridge);
+  check_failed_stage_rolls_back("texture system", &bridge);
+  check_failed_stage_rolls_back("editor bridge", &bridge);
+  check_failed_stage_rolls_back("mount", &bridge);
 
   // --- Player mode displaces the bridge for the run and hands it back ---
   {
     const int initializedBefore = g_bridgeInitialized;
-    engine::inject_bootstrap_failure(engine::BootstrapStage::Audio);
+    engine::inject_bootstrap_failure("audio");
     check(!engine::bootstrap(headless_config(true)),
           "player-mode bootstrap fails at the injected stage");
     check(engine::runtime::editor_bridge() == &bridge,

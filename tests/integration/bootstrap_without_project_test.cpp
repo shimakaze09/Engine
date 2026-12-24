@@ -15,6 +15,7 @@
 #include "engine/project.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/world.h"
+#include "engine_test_hooks.h"
 
 #include <cstddef>
 #include <cstdio>

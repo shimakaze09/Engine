@@ -64,7 +64,7 @@ int main() {
   bridge.is_paused = &never_paused;
   engine::runtime::set_editor_bridge(&bridge);
 
-  if (!engine::bootstrap()) {
+  if (!engine::bootstrap(engine::EngineConfig{})) {
     return 2;
   }
 

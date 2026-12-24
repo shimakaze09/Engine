@@ -32,6 +32,7 @@
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/bindable_api.h"
+#include "engine_pipeline_test_hooks.h"
 
 namespace {
 
@@ -294,7 +295,9 @@ bool run(std::uint32_t workers, Outcome *out) noexcept {
     engine::EnginePipeline pipeline;
     engine::runtime::World *world = nullptr;
     Fixture fixture{};
-    if (pipeline.initialize(0U) && ((world = pipeline.world()) != nullptr)) {
+    if (pipeline.initialize(0U) &&
+        ((world = engine::EnginePipelineTestAccess::world(pipeline)) !=
+         nullptr)) {
       engine::runtime::reset_world(*world);
       ok = populate(*world, &fixture) &&
            pipeline.set_frame_delta_override(kFrameSeconds);

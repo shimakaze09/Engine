@@ -20,6 +20,7 @@
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/bindable_api.h"
+#include "engine_pipeline_test_hooks.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -210,7 +211,8 @@ int main() {
       std::fprintf(stderr, "  passed: \"%s\"\n", finalState.c_str());
     }
 
-    engine::runtime::World *world = pipeline.world();
+    engine::runtime::World *world =
+        engine::EnginePipelineTestAccess::world(pipeline);
     CHECK((world != nullptr) &&
               (engine::physics::get_collision_matrix(*world).rows[3] ==
                ~(1U << 4U)) &&

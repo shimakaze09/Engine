@@ -13,11 +13,12 @@
 // most a frame catches up) fixed steps per frame must read the same state
 // in the same ticks, so the checksums must match exactly.
 
-#include "../script_host.h"
 #include "../asset_root.h"
+#include "../script_host.h"
 #include "engine/engine.h"
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/scripting/bindable_api.h"
+#include "engine_pipeline_test_hooks.h"
 
 #include <cstdio>
 #include <cstring>
@@ -70,7 +71,8 @@ bool write_script() noexcept {
 std::string run(int stepsPerFrame, int totalSteps) noexcept {
   engine::EnginePipeline pipeline;
   if (!pipeline.initialize(0U) ||
-      (engine::tests::attach_script_host(*pipeline.world(), kScriptPath) ==
+      (engine::tests::attach_script_host(
+           *engine::EnginePipelineTestAccess::world(pipeline), kScriptPath) ==
        engine::runtime::kInvalidEntity)) {
     pipeline.teardown();
     return {};

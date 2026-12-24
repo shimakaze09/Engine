@@ -19,14 +19,15 @@
 // tick 0 and the last tick on a doubled stride, and its replay compares
 // all of them.
 
-#include "../script_host.h"
 #include "../asset_root.h"
+#include "../script_host.h"
 #include "engine/core/cvar.h"
 #include "engine/core/input.h"
 #include "engine/engine.h"
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/runtime/play_recording.h"
 #include "engine/runtime/world.h"
+#include "engine_pipeline_test_hooks.h"
 
 #include <SDL3/SDL.h>
 
@@ -142,7 +143,8 @@ rt::PlayReplayReport run(Mode mode, int stepsPerFrame, float timeScale = 1.0F,
   rt::PlayReplayReport report{};
   engine::EnginePipeline pipeline;
   if (!pipeline.initialize(0U) ||
-      (engine::tests::attach_script_host(*pipeline.world(), kScriptPath) ==
+      (engine::tests::attach_script_host(
+           *engine::EnginePipelineTestAccess::world(pipeline), kScriptPath) ==
        engine::runtime::kInvalidEntity)) {
     CHECK(false, "pipeline initialize");
     pipeline.teardown();
@@ -154,7 +156,7 @@ rt::PlayReplayReport run(Mode mode, int stepsPerFrame, float timeScale = 1.0F,
                                           static_cast<double>(timeScale)),
         "delta override");
   if (reseed) {
-    pipeline.world()->seed_random(0xC0FFEEU);
+    engine::EnginePipelineTestAccess::world(pipeline)->seed_random(0xC0FFEEU);
   }
   if (mode == Mode::Record) {
     CHECK(rt::begin_play_recording(kDemoPath), "begin the recording");

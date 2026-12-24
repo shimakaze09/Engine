@@ -73,10 +73,6 @@ public:
   /// True when the loop exited because a frame stage failed fatally.
   bool had_fatal_error() const noexcept;
 
-  /// The pipeline-owned World, for bridge-less embeddings (player mode)
-  /// and tests; null before initialize() and after teardown().
-  runtime::World *world() noexcept;
-
   /// The World's mesh components and how many are Ready, counted now, so a
   /// caller can wait for a scene's meshes to load; both zero before
   /// initialize() and after teardown(). Walks every mesh component: call
@@ -103,6 +99,9 @@ public:
   void teardown() noexcept;
 
 private:
+  // Defined only by the test hooks of a build with the tests.
+  friend struct EnginePipelineTestAccess;
+
   struct Impl;
   std::unique_ptr<Impl> m_impl;
   // Negative means the wall clock; kept outside the run so it outlives a

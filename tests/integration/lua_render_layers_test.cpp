@@ -17,6 +17,7 @@
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/bindable_api.h"
+#include "engine_pipeline_test_hooks.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -245,8 +246,8 @@ int main() {
     if (finalState != kExpected) {
       std::fprintf(stderr, "  passed: \"%s\"\n", finalState.c_str());
     }
-    if (pipeline.world() != nullptr) {
-      check_committed(*pipeline.world());
+    if (engine::EnginePipelineTestAccess::world(pipeline) != nullptr) {
+      check_committed(*engine::EnginePipelineTestAccess::world(pipeline));
     } else {
       CHECK(false, "the pipeline has a World");
     }

@@ -7,7 +7,7 @@
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
   "runtime/include/engine/runtime/world.h": 1273,
-  "runtime/src/engine_pipeline.cpp": 2014,
+  "runtime/src/engine_pipeline.cpp": 2009,
   "runtime/src/scripting_bridge.cpp": 1171,
   "runtime/src/world_components.cpp": 1506,
   "scripting/src/dap_server.cpp": 1009,
@@ -745,7 +745,7 @@
   "runtime/src/engine.cpp": {
    "bootstrap": {
     "cognitive": [35],
-    "lines": [234]
+    "lines": [232]
    }
   },
   "runtime/src/engine_bootstrap_content.cpp": {

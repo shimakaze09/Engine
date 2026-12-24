@@ -61,7 +61,7 @@ int main() {
   bridge.is_paused = &bridge_is_paused;
   engine::runtime::set_editor_bridge(&bridge);
 
-  if (!engine::bootstrap()) {
+  if (!engine::bootstrap(engine::EngineConfig{})) {
     std::fprintf(stderr, "FAIL: bootstrap\n");
     return 2;
   }
