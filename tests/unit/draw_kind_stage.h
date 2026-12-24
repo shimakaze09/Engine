@@ -22,12 +22,11 @@ namespace engine::tests {
 /// The render layer the stage's camera overlays.
 inline constexpr std::uint32_t kStageOverlayLayer = 0x8U;
 
-/// An indexed mesh a metre across with one UV set.
+/// An indexed mesh a metre across with no more streams than every mesh has.
 inline renderer::GpuMesh plain_mesh() noexcept {
   renderer::GpuMesh mesh{};
   mesh.vertexCount = 24U;
   mesh.indexCount = 36U;
-  mesh.hasUVs = true;
   mesh.boundsHalfExtents = math::Vec3(0.5F, 0.5F, 0.5F);
   return mesh;
 }
@@ -36,9 +35,9 @@ inline renderer::GpuMesh plain_mesh() noexcept {
 /// and so makes draws of another kind.
 inline renderer::GpuMesh mesh_variant(unsigned int variant) noexcept {
   renderer::GpuMesh mesh = plain_mesh();
-  mesh.hasUVs = (variant & 1U) != 0U;
-  mesh.hasUV1 = (variant & 2U) != 0U;
-  mesh.hasColor = (variant & 4U) != 0U;
+  mesh.hasUV1 = (variant & 1U) != 0U;
+  mesh.hasColor = (variant & 2U) != 0U;
+  mesh.hasSkin = (variant & 4U) != 0U;
   return mesh;
 }
 

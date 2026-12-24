@@ -160,9 +160,8 @@ struct MeshStreams final {
   std::uint32_t streams = 0U;
 };
 
-/// Uploads interleaved vertices (plus optional indices) as device buffers
-/// and geometry; shared by the cooked-asset and in-memory entry points.
-bool upload_mesh_streams(const RenderDevice *dev, const MeshStreams &data,
+/// Makes the device buffers and the geometry of `data`.
+bool create_mesh_buffers(const RenderDevice *dev, const MeshStreams &data,
                          GpuMesh *mesh, GpuMesh *outMesh) noexcept {
   BufferDesc vertexDesc{};
   vertexDesc.usage = BufferUsage::Vertex;
@@ -197,6 +196,50 @@ bool upload_mesh_streams(const RenderDevice *dev, const MeshStreams &data,
     return fail_mesh_upload(dev, mesh, outMesh);
   }
   return true;
+}
+
+/// Gives every vertex of `data`, whose streams lack it, a texcoord 0 of
+/// (0, 0). `storage` holds the vertices from then on. False, with `data` as it
+/// was, without the memory for them.
+bool add_zero_tex_coords(MeshStreams *data,
+                         MeshBuffer<float> *storage) noexcept {
+  const std::uint32_t streams = data->streams | core::kMeshStreamTexCoord0;
+  const core::MeshVertexLayout layout = core::mesh_vertex_layout(streams);
+  const std::size_t stride =
+      core::mesh_vertex_layout(data->streams).strideFloats;
+  const std::size_t vertexCount = data->vertexFloatCount / stride;
+  if (!storage->allocate(vertexCount * layout.strideFloats)) {
+    return false;
+  }
+  for (std::size_t vertex = 0U; vertex < vertexCount; ++vertex) {
+    const float *from = data->vertices + (vertex * stride);
+    float *to = storage->data() + (vertex * layout.strideFloats);
+    std::copy(from, from + layout.texCoord0, to);
+    std::copy(from + layout.texCoord0, from + stride,
+              to + layout.texCoord0 + 2U);
+  }
+  data->vertices = storage->data();
+  data->vertexFloatCount = storage->size();
+  data->streams = streams;
+  return true;
+}
+
+/// Uploads interleaved vertices (plus optional indices) as device buffers
+/// and geometry; shared by the cooked-asset and in-memory entry points. Every
+/// mesh goes up with a texcoord 0: the programs read it whatever the mesh
+/// carries, and in place of an attribute that is not there bgfx gives them
+/// the start of the vertex, its position.
+bool upload_mesh_streams(const RenderDevice *dev, const MeshStreams &data,
+                         GpuMesh *mesh, GpuMesh *outMesh) noexcept {
+  if ((data.streams & core::kMeshStreamTexCoord0) != 0U) {
+    return create_mesh_buffers(dev, data, mesh, outMesh);
+  }
+  MeshStreams completed = data;
+  MeshBuffer<float> vertices{};
+  if (!add_zero_tex_coords(&completed, &vertices)) {
+    return fail_mesh_upload(dev, mesh, outMesh);
+  }
+  return create_mesh_buffers(dev, completed, mesh, outMesh);
 }
 
 } // namespace
@@ -357,8 +400,7 @@ std::uint32_t mesh_data_streams(const CpuMeshData &meshData) noexcept {
 }
 
 std::uint64_t gpu_mesh_payload_bytes(const GpuMesh &mesh) noexcept {
-  std::uint32_t streams = 0U;
-  streams |= (mesh.hasUVs || mesh.hasSkin) ? core::kMeshStreamTexCoord0 : 0U;
+  std::uint32_t streams = core::kMeshStreamTexCoord0;
   streams |= mesh.hasUV1 ? core::kMeshStreamTexCoord1 : 0U;
   streams |= mesh.hasColor ? core::kMeshStreamColor : 0U;
   streams |= mesh.hasSkin ? core::kMeshStreamSkin : 0U;
@@ -574,7 +616,6 @@ bool upload_mesh_data_to_gpu(const CpuMeshData &meshData,
   }
 
   GpuMesh mesh{};
-  mesh.hasUVs = meshData.hasUVs;
   mesh.hasUV1 = meshData.hasUV1;
   mesh.hasColor = meshData.hasColor;
   mesh.hasSkin = meshData.hasSkin;
@@ -624,7 +665,6 @@ bool build_gpu_mesh_from_data(const float *vertices, std::uint32_t vertexCount,
       core::mesh_vertex_layout(streamBits).strideFloats;
 
   GpuMesh mesh{};
-  mesh.hasUVs = hasUVs;
   const MeshStreams streams{
       vertices, static_cast<std::size_t>(vertexCount) * strideFloats, indices,
       indexCount, streamBits};

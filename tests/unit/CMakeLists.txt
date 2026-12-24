@@ -470,6 +470,22 @@ engine_add_test_executable(engine_unit_mesh_loader
     engine_math
 )
 
+engine_add_test_executable(engine_unit_mesh_tex_coords
+    SOURCES
+    mesh_tex_coords_test.cpp
+    ../fake_render_device.cpp
+    ../fake_renderer_lifetime.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/mesh_loader.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/mesh_primitives.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/include
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_content
+    engine_core
+    engine_math
+)
+
 engine_add_test_executable(engine_unit_asset_check_capacity
     SOURCES
     asset_check_capacity_test.cpp

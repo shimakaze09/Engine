@@ -19,14 +19,15 @@ namespace engine::renderer {
 using MeshSections = std::array<core::MeshAssetSection, core::kMaxMeshSections>;
 
 /// Uploaded mesh: device geometry plus its owned vertex/index buffers, and
-/// its sections, at least one, tiling its indices.
+/// its sections, at least one, tiling its indices. Beside position and
+/// normal every vertex carries texcoord 0, (0, 0) where the source has none,
+/// and the streams the flags name.
 struct GpuMesh final {
   DeviceGeometryHandle geometry{};
   DeviceBufferHandle vertexBuffer{};
   DeviceBufferHandle indexBuffer{};
   std::uint32_t vertexCount = 0U;
   std::uint32_t indexCount = 0U;
-  bool hasUVs = false;
   bool hasUV1 = false;
   bool hasColor = false;
   bool hasSkin = false;
@@ -98,9 +99,8 @@ inline core::MeshAssetSection mesh_section(const GpuMesh &mesh,
   return core::MeshAssetSection{0U, mesh.indexCount, 0U};
 }
 
-/// The bytes `mesh`'s vertices, in the layout its streams name, and its
-/// 32-bit indices take: the cache budget's account of a mesh whose file
-/// size it was not given.
+/// The bytes `mesh`'s vertices and its 32-bit indices take on the device:
+/// the cache budget's account of a mesh whose file size it was not given.
 std::uint64_t gpu_mesh_payload_bytes(const GpuMesh &mesh) noexcept;
 
 /// Claims a free slot and returns a generation-encoded handle, or
@@ -138,7 +138,8 @@ void unload_mesh(GpuMesh *mesh) noexcept;
 // Precondition: caller must own the render context before calling this
 // function.
 // vertices: array of floats, 6 per vertex (pos xyz, norm xyz) when !hasUVs,
-//           8 per vertex (pos xyz, norm xyz, uv xy) when hasUVs.
+//           8 per vertex (pos xyz, norm xyz, uv xy) when hasUVs, and the uv
+//           is (0, 0) everywhere when !hasUVs.
 // indices: may be nullptr when indexCount == 0 (drawArrays path).
 bool build_gpu_mesh_from_data(const float *vertices, std::uint32_t vertexCount,
                               const std::uint32_t *indices,
