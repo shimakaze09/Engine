@@ -653,7 +653,7 @@
   },
   "renderer/src/render_device_bgfx.cpp": {
    "initialize_render_device": {
-    "lines": [125]
+    "lines": [99]
    },
    "screenShot": {
     "parameters": [8]
@@ -739,8 +739,8 @@
   },
   "runtime/src/engine.cpp": {
    "bootstrap": {
-    "cognitive": [35],
-    "lines": [232]
+    "cognitive": [34],
+    "lines": [190]
    }
   },
   "runtime/src/engine_bootstrap_content.cpp": {

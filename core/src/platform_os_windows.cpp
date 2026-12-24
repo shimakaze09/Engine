@@ -1,8 +1,8 @@
 // Windows implementation of the platform layer's OS services that do not
-// use SDL: environment lookup, OS random bytes, process memory, parent
-// console attach, the save-base directory, and the no-op persist hook. CMake
-// selects this file for Windows targets and platform_os_posix.cpp for every
-// other target.
+// use SDL: environment lookup, OS random bytes, a display adapter's driver
+// version, process memory, parent console attach, the save-base directory,
+// and the no-op persist hook. CMake selects this file for Windows targets
+// and platform_os_posix.cpp for every other target.
 
 // rand_s (platform_random_bytes) is only declared when this is defined
 // before the CRT headers.
@@ -14,11 +14,14 @@
 
 #include "engine/core/command_line.h"
 
+#include <cstdint>
 #include <cstdio>
+#include <cwchar>
 #include <fcntl.h>
 #include <io.h>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -28,7 +31,12 @@
 #endif
 #include <windows.h>
 
-// After windows.h, whose types it uses.
+// After windows.h, whose types they use; initguid.h first, which has
+// devpkey.h define its keys here rather than declare them.
+#include <initguid.h>
+
+#include <cfgmgr32.h>
+#include <devpkey.h>
 #include <psapi.h>
 
 #include "platform_internal.h"
@@ -64,6 +72,49 @@ constexpr std::size_t kRunCommandLineBytes = 32767U;
 /// Room for one argument once quoted: a path at most doubles.
 constexpr std::size_t kRunArgBytes = kPlatformPathMax * 2U;
 
+/// GUID_DEVCLASS_DISPLAY as the text the device list is filtered by.
+constexpr wchar_t kDisplayAdapterClass[] =
+    L"{4d36e968-e325-11ce-bfc1-08002be10318}";
+/// Room for the instance ids of the display adapters present, one after
+/// another: sixteen of the longest.
+constexpr ULONG kAdapterIdsLength = 16U * MAX_DEVICE_ID_LEN;
+
+/// "32.0.15.8278" as one number, 16 bits for each part.
+std::uint64_t packed_version(const wchar_t *text) noexcept {
+  std::uint64_t packed = 0U;
+  std::uint64_t part = 0U;
+  for (; *text != L'\0'; ++text) {
+    if (*text == L'.') {
+      packed = (packed | part) << 16U;
+      part = 0U;
+    } else if ((*text >= L'0') && (*text <= L'9')) {
+      part = ((part * 10U) + static_cast<std::uint64_t>(*text - L'0')) &
+             0xFFFFU;
+    }
+  }
+  return packed | part;
+}
+
+/// The driver version of the device `instanceId` names; 0 when the system
+/// has none for it.
+std::uint64_t device_driver_version(wchar_t *instanceId) noexcept {
+  DEVINST device = 0U;
+  if (CM_Locate_DevNodeW(&device, instanceId, CM_LOCATE_DEVNODE_NORMAL) !=
+      CR_SUCCESS) {
+    return 0U;
+  }
+  wchar_t version[64] = {};
+  ULONG bytes = sizeof(version);
+  DEVPROPTYPE type = DEVPROP_TYPE_EMPTY;
+  if ((CM_Get_DevNode_PropertyW(device, &DEVPKEY_Device_DriverVersion, &type,
+                                reinterpret_cast<PBYTE>(version), &bytes,
+                                0U) != CR_SUCCESS) ||
+      (type != DEVPROP_TYPE_STRING)) {
+    return 0U;
+  }
+  return packed_version(version);
+}
+
 } // namespace
 
 bool non_empty_env(const char *name, char *out, std::size_t capacity) noexcept {
@@ -84,6 +135,32 @@ bool non_empty_env(const char *name, char *out, std::size_t capacity) noexcept {
     return false;
   }
   return true;
+}
+
+std::uint64_t platform_gpu_driver_version(std::uint32_t vendorId,
+                                          std::uint32_t deviceId) noexcept {
+  // Only what is present: the registry also keeps the driver of an adapter
+  // that was moved to another slot or taken out.
+  wchar_t ids[kAdapterIdsLength] = {};
+  if (CM_Get_Device_ID_ListW(kDisplayAdapterClass, ids, kAdapterIdsLength,
+                             CM_GETIDLIST_FILTER_CLASS |
+                                 CM_GETIDLIST_FILTER_PRESENT) != CR_SUCCESS) {
+    return 0U;
+  }
+  wchar_t wanted[40] = {};
+  const int length =
+      std::swprintf(wanted, std::size(wanted), L"PCI\\VEN_%04X&DEV_%04X&",
+                    vendorId, deviceId);
+  if (length <= 0) {
+    return 0U;
+  }
+  // Each id ends in a null, and an empty one ends the list.
+  for (wchar_t *id = ids; *id != L'\0'; id += std::wcslen(id) + 1U) {
+    if (_wcsnicmp(id, wanted, static_cast<std::size_t>(length)) == 0) {
+      return device_driver_version(id);
+    }
+  }
+  return 0U;
 }
 
 bool platform_random_bytes(void *out, std::size_t size) noexcept {

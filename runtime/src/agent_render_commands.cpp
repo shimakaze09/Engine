@@ -6,8 +6,10 @@
 // opened against how many one frame may; device_calls, the binds,
 // parameter uploads and draws the last frame made through the device's
 // table against the calls one more draw may add; device_pipelines, the
-// distinct pipeline keys its draws used; and decal_draws, the decals the
-// last frame drew and the time their pass took.
+// distinct pipeline keys its draws used; pipeline_compiles, how many
+// pipelines the driver had to compile in this run and how many an earlier
+// one had compiled for it; and decal_draws, the decals the last frame drew
+// and the time their pass took.
 
 #include "agent_commands.h"
 
@@ -116,6 +118,29 @@ void cmd_device_pipelines(const char *const *, int, void *) noexcept {
       static_cast<std::int64_t>(stats.devicePipelines));
 }
 
+constexpr core::ConsoleCommandSpec kPipelineCompilesSpec{
+    "pipeline_compiles",
+    "Report the pipelines the driver had to compile since the render device "
+    "started, and those it was handed as an earlier run compiled them "
+    "(r_pipeline_cache)",
+    nullptr,
+    0U,
+    core::ConsoleValueType::Integer,
+    "Pipelines compiled in this run; 0 before a frame or on a device that "
+    "does not count them",
+    false};
+
+void cmd_pipeline_compiles(const char *const *, int, void *) noexcept {
+  const renderer::RendererFrameStats stats =
+      renderer::renderer_get_last_frame_stats();
+  char text[96] = {};
+  std::snprintf(text, sizeof(text), "%u compiled, %u reused",
+                stats.pipelinesCompiled, stats.pipelinesReused);
+  core::console_print(text);
+  core::console_return_integer(
+      static_cast<std::int64_t>(stats.pipelinesCompiled));
+}
+
 constexpr core::ConsoleCommandSpec kDecalDrawsSpec{
     "decal_draws",
     "Report the decals the last frame drew and the GPU time their pass took",
@@ -146,6 +171,8 @@ void register_agent_render_commands() noexcept {
       core::console_register(kDeviceCallsSpec, &cmd_device_calls, nullptr));
   static_cast<void>(core::console_register(kDevicePipelinesSpec,
                                            &cmd_device_pipelines, nullptr));
+  static_cast<void>(core::console_register(kPipelineCompilesSpec,
+                                           &cmd_pipeline_compiles, nullptr));
   static_cast<void>(
       core::console_register(kDecalDrawsSpec, &cmd_decal_draws, nullptr));
 }

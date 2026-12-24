@@ -1,5 +1,5 @@
 // Pure engine-to-bgfx descriptor translation for the bgfx render device
-// backend: render-state bits, texture formats and texel
+// backend: the renderer type, render-state bits, texture formats and texel
 // staging shapes, sampler and clear flags, and vertex semantic/layout
 // mapping. Everything here is side-effect free so unit tests can pin the
 // mapping without initializing bgfx; the stateful backend lives in
@@ -8,6 +8,7 @@
 #pragma once
 
 #include "engine/renderer/render_device.h"
+#include "renderer_backend_select.h"
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
@@ -30,6 +31,11 @@
 #include <cstdint>
 
 namespace engine::renderer::bgfx_detail {
+
+/// bgfx's name for the chosen API; Count, which has bgfx pick one, for
+/// LibraryDefault.
+bgfx::RendererType::Enum
+bgfx_renderer_type(RendererBackendChoice choice) noexcept;
 
 /// How a CPU upload reaches a bgfx texture: byte-identical copy, F32
 /// components packed to half floats, or RGB-to-RGBA widening (alpha 1.0)

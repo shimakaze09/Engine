@@ -224,6 +224,56 @@ void close_texture_system() noexcept { renderer::shutdown_texture_system(); }
 
 void close_run_registries() noexcept { runtime::reset_anim_controllers(); }
 
+/// Registers what the render device reads once, when it starts.
+void register_render_device_cvars() noexcept {
+  static_cast<void>(core::cvar_register_bool(
+      "r_null_device", false,
+      "Test/CI: replace the render device with a null backend so "
+      "pipeline init and frame stages run headless (#196)"));
+  // One authored intent: a headless platform has no GL, so the render
+  // device must be the null backend.
+  if (active_config_storage().core.platform.headless) {
+    static_cast<void>(core::cvar_set_bool("r_null_device", true));
+  }
+  static_cast<void>(core::cvar_register_string(
+      "r_bgfx_renderer", "auto",
+      "bgfx backend only: renderer API (auto, vulkan, opengl, gles, metal, "
+      "d3d11, d3d12, noop); read once at device initialization"));
+  static_cast<void>(core::cvar_register_bool(
+      "r_bgfx_software_adapter", false,
+      "bgfx backend only: initialize on the software adapter (WARP on "
+      "d3d11/d3d12, a CPU device on vulkan); read once at device "
+      "initialization"));
+  static_cast<void>(core::cvar_register_bool(
+      "r_bgfx_trace", false,
+      "bgfx backend only: route bgfx trace output into the engine log"));
+  static_cast<void>(core::cvar_register_bool(
+      "r_bgfx_debug", false,
+      "bgfx backend only: init with bgfx debug checks (read once at "
+      "device initialization)"));
+  static_cast<void>(core::cvar_register_bool(
+      "r_pipeline_cache", true,
+      "Keep compiled pipelines for the next run (vulkan and d3d12); read "
+      "once at device initialization"));
+}
+
+/// Registers how much a device has to draw: the render scale, its dynamic
+/// controller and the named quality tiers.
+void register_render_reach_cvars() noexcept {
+  static_cast<void>(core::cvar_register_float(
+      "r_render_scale", 1.0F,
+      "Scene render scale (0.25-1); the present upsamples to full size"));
+  static_cast<void>(core::cvar_register_bool(
+      "r_dynamic_resolution", false,
+      "Adjust the render scale automatically from frame time"));
+  static_cast<void>(core::cvar_register_float(
+      "r_dynamic_resolution_min", 0.5F,
+      "Lowest render scale the dynamic controller may reach"));
+  static_cast<void>(core::cvar_register_string(
+      "r_quality", "",
+      "Quality preset: low, medium, or high; empty keeps custom cvars"));
+}
+
 } // namespace
 
 const char *resolve_engine_root(char *out, std::size_t capacity) noexcept {
@@ -397,55 +447,13 @@ bool bootstrap(const EngineConfig &config) noexcept {
       "debug_dap_port", 0,
       "DAP debugger port (0 = disabled). Set to e.g. 4711 to enable."));
 
-  static_cast<void>(core::cvar_register_bool(
-      "r_null_device", false,
-      "Test/CI: replace the render device with a null backend so "
-      "pipeline init and frame stages run headless (#196)"));
-  // One authored intent: a headless platform has no GL, so the render
-  // device must be the null backend.
-  if (active_config_storage().core.platform.headless) {
-    static_cast<void>(core::cvar_set_bool("r_null_device", true));
-  }
+  register_render_device_cvars();
+  register_render_reach_cvars();
 
   static_cast<void>(core::cvar_register_string(
       "dbg_fail_frame_stage", "",
       "Test-only fault injection: fail the named frame stage once "
       "(simulation_graph or render_prep_graph); self-clears when consumed"));
-
-  static_cast<void>(core::cvar_register_string(
-      "r_bgfx_renderer", "auto",
-      "bgfx backend only: renderer API (auto, vulkan, opengl, gles, metal, "
-      "d3d11, d3d12, noop); read once at device initialization"));
-
-  static_cast<void>(core::cvar_register_bool(
-      "r_bgfx_software_adapter", false,
-      "bgfx backend only: initialize on the software adapter (WARP on "
-      "d3d11/d3d12, a CPU device on vulkan); read once at device "
-      "initialization"));
-
-  static_cast<void>(core::cvar_register_bool(
-      "r_bgfx_trace", false,
-      "bgfx backend only: route bgfx trace output into the engine log"));
-
-  // Device reach: render scale, its dynamic controller,
-  // and the named quality tiers.
-  static_cast<void>(core::cvar_register_float(
-      "r_render_scale", 1.0F,
-      "Scene render scale (0.25-1); the present upsamples to full size"));
-  static_cast<void>(core::cvar_register_bool(
-      "r_dynamic_resolution", false,
-      "Adjust the render scale automatically from frame time"));
-  static_cast<void>(core::cvar_register_float(
-      "r_dynamic_resolution_min", 0.5F,
-      "Lowest render scale the dynamic controller may reach"));
-  static_cast<void>(core::cvar_register_string(
-      "r_quality", "",
-      "Quality preset: low, medium, or high; empty keeps custom cvars"));
-
-  static_cast<void>(core::cvar_register_bool(
-      "r_bgfx_debug", false,
-      "bgfx backend only: init with bgfx debug checks (read once at "
-      "device initialization)"));
 
   static_cast<void>(physics::register_physics_cvars());
 

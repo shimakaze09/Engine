@@ -342,6 +342,14 @@ the same declarations (`console_get_specs`) and gets a typed result back
 (`console_execute` with a `ConsoleResult`, so `get` returns the cvar's
 value as a bool, integer, number or string: `engine_unit_console_command_specs`).
 
+The per-user data directory also keeps, in `pipelines/`, what the graphics
+driver compiled each pipeline into on Vulkan and Direct3D 12, one file for
+each API and GPU, so that the next run is handed it and does not compile it
+again (`engine_integration_pipeline_cache_gpu`). A new driver version starts
+the file anew, and deleting it costs one run the compiling. The console's
+`pipeline_compiles` says how many pipelines this run compiled and how many it
+reused; the `r_pipeline_cache` cvar at 0 turns the keeping off.
+
 An agent harness (Claude Code, Codex, Cursor) drives the player through
 the Model Context Protocol: `engine_player --mcp --headless my_game`
 answers MCP requests on standard input, one JSON-RPC message per line, and

@@ -601,6 +601,13 @@ struct DeviceDebugStats final {
   /// have needed for it. Counts up to kMaxFramePipelineKeys, and holds
   /// there when a frame uses more.
   std::uint32_t framePipelines = 0U;
+  /// The pipelines the backend created since the device started: those the
+  /// driver was handed the compiled form of, which an earlier run had kept
+  /// (r_pipeline_cache), and those it had to compile. Only what bgfx asks
+  /// about is counted: the draws' on Vulkan, the dispatches' too on Direct3D
+  /// 12, a program each on OpenGL, and none on Direct3D 11 or Metal.
+  std::uint32_t pipelinesReused = 0U;
+  std::uint32_t pipelinesCompiled = 0U;
 };
 
 /// The distinct pipeline keys one frame's count holds: four for each of the

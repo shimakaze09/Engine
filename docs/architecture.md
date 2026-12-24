@@ -1096,7 +1096,17 @@ program, the vertex input, the topology, the render state without the stencil
 reference, and the bound target's formats, which the pass declared; the bgfx
 device derives each draw's from its records of the binds and counts each
 frame's distinct keys, which `device_pipelines` shows:
-`engine_unit_pipeline_key`, `engine_unit_render_device_bgfx`), screenshots (the next presented
+`engine_unit_pipeline_key`, `engine_unit_render_device_bgfx`), compiled
+pipelines kept between runs (`pipeline_cache.h`: bgfx asks for the stored form
+of each pipeline it is about to create and gives back what the driver made of
+it, which one file for each backend and GPU holds in the per-user directory.
+The file is written once, when the device ends, and read once, when it starts;
+it serves only the driver version, bgfx version and pointer size it names, and
+every byte is checked before a driver sees it, because a driver may crash on
+damaged or foreign data. Vulkan's draw pipelines and all of Direct3D 12's go
+through it; OpenGL's programs do not, since bgfx would take one the driver
+refused for linked: `engine_unit_pipeline_cache`,
+`engine_integration_pipeline_cache_gpu`), screenshots (the next presented
 frame, or a rectangle of it, read back and saved as a PNG through the staged
 atomic write, with the result reported and logged).
 
