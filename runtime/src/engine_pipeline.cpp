@@ -76,6 +76,7 @@
 #include "mesh_reference_resolution.h"
 #include "pipeline_production_loaders.h"
 #include "pipeline_warmup.h"
+#include "play_transitions.h"
 #include "scene_decals.h"
 #include "scene_environment.h"
 #include "scene_instance_sets.h"
@@ -91,6 +92,7 @@ namespace engine {
 // --- Production loaders and frame helpers ---------------------------------
 
 using runtime::load_scene_environment_production;
+using runtime::LoopPlayState;
 using runtime::release_material_texture_production;
 using runtime::resolve_materials_production;
 
@@ -224,27 +226,6 @@ core::JobHandle submit_world_phase_job(FrameContext *frameContext,
   return core::submit(job);
 }
 
-// --- Play state helpers ----------------------------------------------------
-
-enum class LoopPlayState : std::uint8_t { Stopped, Playing, Paused };
-
-LoopPlayState query_editor_play_state() noexcept {
-  const runtime::EditorBridge *bridge = runtime::editor_bridge();
-  if (bridge == nullptr) {
-    return LoopPlayState::Playing;
-  }
-
-  if ((bridge->is_playing != nullptr) && bridge->is_playing()) {
-    return LoopPlayState::Playing;
-  }
-
-  if ((bridge->is_paused != nullptr) && bridge->is_paused()) {
-    return LoopPlayState::Paused;
-  }
-
-  return LoopPlayState::Stopped;
-}
-
 /// Whether a pending scene change commits this frame. It waits out an
 /// editor pause, as the simulation does; an agent's hold lets it commit,
 /// so a scene opens unstepped.
@@ -363,7 +344,6 @@ struct EnginePipeline::Impl final {
   // --- Timing state ---
   Clock::time_point previousTick{};
   Clock::time_point frameStart{};
-  // Last time the frame-metrics trace line was written (rate-limited).
   double accumulator = 0.0;
   // The clock every consumer of simulated time reads, published to
   // scripting at frame start (new frame index) and again once the frame's
@@ -647,7 +627,7 @@ bool EnginePipeline::Impl::initialize(std::uint32_t maxFrameCount) noexcept {
   accumulator = 0.0;
   clock = core::SimulationClock{};
   running = true;
-  previousPlayState = query_editor_play_state();
+  previousPlayState = runtime::query_play_state(runtime::editor_bridge());
   core::reset_engine_stats();
 
   // Player mode: load the configured startup scene now, through the
@@ -911,25 +891,6 @@ void EnginePipeline::Impl::stage_input() noexcept {
 
 // --- Stage: play transitions -----------------------------------------------
 
-namespace {
-
-/// At most one transition can be inferred from two samples of the play
-/// state, which is what the pipeline did for everybody before the editor
-/// recorded them: the net change between the previous frame and this one.
-runtime::PlayTransition inferred_transition(LoopPlayState previous,
-                                            LoopPlayState current) noexcept {
-  if (current == LoopPlayState::Stopped) {
-    return runtime::PlayTransition::Stop;
-  }
-  if (current == LoopPlayState::Paused) {
-    return runtime::PlayTransition::Pause;
-  }
-  return (previous == LoopPlayState::Paused) ? runtime::PlayTransition::Resume
-                                             : runtime::PlayTransition::Start;
-}
-
-} // namespace
-
 void EnginePipeline::Impl::begin_play_session() noexcept {
   // Everything a session spawns takes the next sequential id, so a replay
   // and every worker count see the same ids whatever the author did.
@@ -978,29 +939,9 @@ void EnginePipeline::Impl::end_play_session() noexcept {
 }
 
 void EnginePipeline::Impl::stage_play_transitions() noexcept {
-  playState = query_editor_play_state();
-
-  // Every transition the editor recorded since the last frame, in the
-  // order the author caused them. A bridge that records none -- every
-  // test double, and any host with no editor -- contributes the single
-  // net change two samples of the play state can express, so a Play and
-  // a Stop in the same frame still collapse there, as they always did.
-  // The bound is the pipeline's own: a bridge cannot hold the frame open
-  // by never running dry.
-  static constexpr std::size_t kMaxTransitionsPerFrame = 32U;
-  std::array<runtime::PlayTransition, kMaxTransitionsPerFrame> transitions{};
-  std::size_t transitionCount = 0U;
-  if ((bridge != nullptr) && (bridge->consume_play_transition != nullptr)) {
-    runtime::PlayTransition drained{};
-    while ((transitionCount < transitions.size()) &&
-           bridge->consume_play_transition(&drained)) {
-      transitions[transitionCount] = drained;
-      ++transitionCount;
-    }
-  } else if (playState != previousPlayState) {
-    transitions[0] = inferred_transition(previousPlayState, playState);
-    transitionCount = 1U;
-  }
+  playState = runtime::query_play_state(runtime::editor_bridge());
+  const runtime::FrameTransitions transitions =
+      runtime::take_play_transitions(bridge, previousPlayState, playState);
 
   // True when a session started or resumed this frame, which is what the
   // transform history and the camera sample below are stale against.
@@ -1008,8 +949,8 @@ void EnginePipeline::Impl::stage_play_transitions() noexcept {
   // True once a drained Stop has already ended the live session, so the
   // quit below does not dispatch a second set of end hooks over it.
   bool sessionEnded = false;
-  for (std::size_t i = 0U; i < transitionCount; ++i) {
-    switch (transitions[i]) {
+  for (std::size_t i = 0U; i < transitions.count; ++i) {
+    switch (transitions.items[i]) {
     case runtime::PlayTransition::Start:
       begin_play_session();
       enteredPlay = true;
@@ -1075,27 +1016,10 @@ void EnginePipeline::Impl::stage_play_transitions() noexcept {
 void EnginePipeline::Impl::stage_timing() noexcept {
   if (isPlaying && !singleStepping) {
     const auto now = Clock::now();
-    // The time scale (slow motion, fast forward) scales how much time the
-    // frame feeds the accumulator, as Unity's timeScale does; the fixed
-    // step is untouched, so every step simulates exactly as at full speed
-    // and only how many steps a frame takes changes. A single step while
-    // paused is always one step.
-    const float timeScale = timeScaleCvar.get_float(1.0F);
-    if (frameDeltaOverrideSeconds >= 0.0) {
-      // An injected delta is exact by definition: it is the input a test
-      // or a replay chose, so it enters the accumulator unrounded.
-      accumulator +=
-          runtime::scaled_frame_delta(frameDeltaOverrideSeconds, timeScale);
-    } else {
-      // A measured delta is snapped so vsync-at-fixed-rate frames drain
-      // exactly one step instead of alternating 0/2 on measurement noise
-      // (frame_pacing); the scale applies to the snapped delta.
-      accumulator += runtime::scaled_frame_delta(
-          runtime::snap_delta_to_fixed_step(
-              std::chrono::duration<double>(now - previousTick).count(),
-              core::kFixedDeltaSeconds),
-          timeScale);
-    }
+    accumulator += runtime::played_frame_delta(
+        std::chrono::duration<double>(now - previousTick).count(),
+        frameDeltaOverrideSeconds, core::kFixedDeltaSeconds,
+        timeScaleCvar.get_float(1.0F));
     previousTick = now;
   } else {
     previousTick = frameStart;

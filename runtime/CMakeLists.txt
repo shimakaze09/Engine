@@ -29,6 +29,7 @@ engine_add_module_library(engine_runtime
     src/particle_system.cpp
     src/post_profile.cpp
     src/engine_pipeline.cpp
+    src/play_transitions.cpp
     src/pipeline_production_loaders.cpp
     src/scene_transition.cpp
     src/agent_audio_commands.cpp

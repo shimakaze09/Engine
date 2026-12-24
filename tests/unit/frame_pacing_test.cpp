@@ -3,8 +3,9 @@
 // under budget, exactly on budget, and over budget), frame-delta
 // snapping to the fixed step within its jitter band, the simulation time
 // scale (exactly the delta at 1, clamped to [0, 4], non-finite read as 1),
-// and the fixed-step count decision including the paused editor's
-// single-step path.
+// the time a playing frame feeds the fixed step, measured or injected, and
+// the fixed-step count decision including the paused editor's single-step
+// path.
 
 #include "frame_pacing.h"
 
@@ -189,6 +190,29 @@ int check_time_scale() {
   return 0;
 }
 
+/// EXPECTATION: a measured delta snaps to the step it nearly is; an
+/// injected one, zero included, replaces it exactly as given, near the step
+/// or not; both take the time scale.
+int check_played_delta() {
+  using engine::runtime::played_frame_delta;
+  const double step = 1.0 / 60.0;
+  const double nearly = step * 1.02;
+  if ((played_frame_delta(nearly, -1.0, step, 1.0F) != step) ||
+      (played_frame_delta(0.3, -1.0, step, 1.0F) != 0.3)) {
+    return 1;
+  }
+  if ((played_frame_delta(0.3, nearly, step, 1.0F) != nearly) ||
+      (played_frame_delta(0.3, 0.0, step, 1.0F) != 0.0)) {
+    return 2;
+  }
+  if ((played_frame_delta(nearly, -1.0, step, 0.5F) != step * 0.5) ||
+      (played_frame_delta(0.3, 0.25, step, 2.0F) != 0.5) ||
+      (played_frame_delta(step, -1.0, step, 0.0F) != 0.0)) {
+    return 3;
+  }
+  return 0;
+}
+
 } // namespace
 
 /// Runs this executable or test program.
@@ -221,6 +245,11 @@ int main() {
   result = check_time_scale();
   if (result != 0) {
     std::printf("time scale failed: %d\n", result);
+    return result;
+  }
+  result = check_played_delta();
+  if (result != 0) {
+    std::printf("played delta failed: %d\n", result);
     return result;
   }
   return 0;

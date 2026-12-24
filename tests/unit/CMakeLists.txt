@@ -1703,6 +1703,15 @@ engine_add_test_executable(engine_unit_sim_control
     engine_runtime
 )
 
+engine_add_test_executable(engine_unit_play_transitions
+    SOURCES
+    play_transitions_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_runtime
+)
+
 engine_add_test_executable(engine_unit_log_journal
     SOURCES
     log_journal_test.cpp
