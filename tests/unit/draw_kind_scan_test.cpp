@@ -108,9 +108,6 @@ void check_other_kinds(TestContext &test) {
   draw.material.opacityTexture = TextureHandle{7U};
   check_new("a cut-out surface is a kind of its own", draw);
   draw = plain_draw();
-  draw.mesh.hasUVs = false;
-  check_new("a mesh without UVs is a kind of its own", draw);
-  draw = plain_draw();
   draw.mesh.hasUV1 = true;
   check_new("a second UV set is a kind of its own", draw);
   draw = plain_draw();

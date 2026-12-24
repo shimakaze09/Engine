@@ -643,14 +643,6 @@
     "parameters": [7]
    }
   },
-  "renderer/src/mesh_primitives.cpp": {
-   "build_capsule_mesh": {
-    "lines": [63]
-   },
-   "build_cylinder_mesh": {
-    "lines": [95]
-   }
-  },
   "renderer/src/render_device_bgfx.cpp": {
    "initialize_render_device": {
     "lines": [99]

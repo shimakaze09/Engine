@@ -11,7 +11,7 @@ namespace {
 /// The program id takes the low bits, as many as a draw key gives it, and
 /// each property of draw_kind one of the bits above them.
 constexpr unsigned int kProgramBits = 7U;
-constexpr unsigned int kProperties = 9U;
+constexpr unsigned int kProperties = 8U;
 static_assert((std::size_t{1} << kProgramBits) == renderer::kMaxShadingPrograms,
               "a kind holds every program id");
 static_assert((std::size_t{1} << (kProgramBits + kProperties)) ==
@@ -32,7 +32,6 @@ DrawKind draw_kind(const renderer::Material &material,
   const bool properties[kProperties] = {
       renderer::material_is_transparent(material),
       is_cut_out(material),
-      mesh.hasUVs,
       mesh.hasUV1,
       mesh.hasColor,
       mesh.hasSkin,

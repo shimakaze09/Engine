@@ -187,8 +187,8 @@ bool write_mask() {
 }
 
 /// A cooked v4 mesh of the builtin cube's front face, which the square
-/// shows, with the texture coordinates the builtin cube lacks: u 0 to 1
-/// left to right and v 0 to 1 top to bottom, so the mask lies across it.
+/// shows, with u 0 to 1 left to right and v 0 to 1 top to bottom, so the
+/// mask lies across it.
 bool write_quad_mesh() {
   engine::core::MeshAssetHeader header{};
   header.magic = engine::core::kMeshAssetMagic;

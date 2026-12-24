@@ -18,7 +18,7 @@ namespace engine::runtime {
 using DrawKind = std::uint16_t;
 
 /// One past the largest DrawKind.
-inline constexpr std::size_t kDrawKindCount = 1U << 16U;
+inline constexpr std::size_t kDrawKindCount = 1U << 15U;
 
 /// How a mesh is drawn, beside the material and the mesh themselves.
 struct DrawUse final {

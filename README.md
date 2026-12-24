@@ -1659,7 +1659,12 @@ Tool behavior:
   says so (`{"texture": "<guid>", "uvSet": 1}` in place of the plain
   reference, the material editor's UV Set row), on either path, and a mesh
   with one set samples the first (`engine_unit_material_texture_uv`,
-  `engine_integration_texture_uv_set_gpu`); the
+  `engine_integration_texture_uv_set_gpu`). A mesh without UVs shows one
+  colour of a texture all over. The built-in shapes have UVs: the whole
+  image lies on each face of the cube, once around the sphere, the capsule
+  and the side of the cylinder, and once across the plane, and the
+  material's tiling repeats it (`engine_unit_mesh_tex_coords`,
+  `engine_integration_shape_textures_gpu`). The
   format
   (`core/include/engine/core/mesh_asset.h`) is v1 to v3 for what those hold and v4, with a
   table of sections each naming a material slot, for the rest

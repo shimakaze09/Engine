@@ -876,7 +876,12 @@ of the cook it read, so one that lands right after it is seen
 (`engine_unit_streamed_mesh_reload`);
 `engine_integration_pipeline_mesh_hot_reload`), neither of which takes a file
 that is gone for an edited one, so what was loaded from it stays
-(`engine_unit_texture_hot_reload`), materials (loader, writer, parent inheritance with per-field
+(`engine_unit_texture_hot_reload`), the built-in shapes (`mesh_primitives.h`,
+which says how an image lies on each) and the one upload every mesh goes
+through, which gives a mesh without texture coordinates (0, 0) at every vertex,
+since bgfx feeds a shader the start of the vertex, its position, in place of an
+attribute it lacks (`engine_unit_mesh_tex_coords`,
+`engine_integration_shape_textures_gpu`), materials (loader, writer, parent inheritance with per-field
 override masks, re-resolved through the catalog's edges when a parent or
 texture changes; a material owns its textures, so a texture no material names
 any more gives back its record and its device texture; Alpha Mode is glTF's:

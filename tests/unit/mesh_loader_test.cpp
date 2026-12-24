@@ -381,7 +381,6 @@ int check_gpu_upload_cleans_geometry_failure() {
   mesh.indexBuffer = engine::renderer::DeviceBufferHandle{99U};
   mesh.vertexCount = 99U;
   mesh.indexCount = 99U;
-  mesh.hasUVs = true;
   if (engine::renderer::build_gpu_mesh_from_data(vertices, 1U, indices, 3U,
                                                  false, &mesh)) {
     return 101;
@@ -807,7 +806,7 @@ int check_upload_validates_skin_payload() {
     return 179;
   }
   if ((mesh.geometry.value != 1U) || (mesh.vertexBuffer.value != 2U) ||
-      (mesh.vertexCount != 1U) || !mesh.hasSkin || !mesh.hasUVs) {
+      (mesh.vertexCount != 1U) || !mesh.hasSkin) {
     return 180;
   }
   return 0;
