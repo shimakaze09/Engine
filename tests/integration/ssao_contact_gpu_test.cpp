@@ -10,16 +10,25 @@
 // shader profiles (spirv, dx, metal) the kernel's basis was built as rows,
 // turning the sample hemisphere away from the normal, and the open floor
 // darkened more than half as much as the crease.
+//
+// An empty floor that reaches the horizon must not change at all.
+// Far away one pixel covers more of the floor than the kernel reaches, and
+// a sample taken just above the floor used to find the very pixel it was
+// taken from in front of it, so that open ground grew darker with distance.
 
 #include "../gpu_scene_fixture.h"
 
 #include "engine/content/asset_identity.h"
+#include "engine/math/color_space.h"
+#include "engine/math/quat.h"
 #include "engine/math/transform.h"
 #include "engine/renderer/camera.h"
 #include "engine/renderer/command_buffer.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <system_error>
 
@@ -128,6 +137,129 @@ struct Region final {
   double darkening = 0.0;
 };
 
+/// The entities the scene is lit by.
+struct Lights final {
+  Entity sun = kInvalidEntity;
+  Entity sky = kInvalidEntity;
+};
+
+/// Makes the white environment all the light there is: a Sky Light, and a
+/// sun that gives none. False when the World refuses either.
+bool add_white_environment(World &world, Lights *lights) noexcept {
+  engine::runtime::LightComponent sun{};
+  sun.intensity = 0.0F;
+  engine::runtime::SkyLightComponent sky{};
+  lights->sun = world.create_scene_object();
+  lights->sky = world.create_scene_object();
+  return (lights->sun != kInvalidEntity) && (lights->sky != kInvalidEntity) &&
+         world.add_light_component(lights->sun, sun) &&
+         engine::content::parse_asset_ref(kEnvironmentGuid,
+                                          &sky.environmentRef) &&
+         world.add_sky_light_component(lights->sky, sky);
+}
+
+/// Presents the scene as it now stands and reads it back.
+bool capture_settled(engine::EnginePipeline &pipeline, const char *path,
+                     CapturedFrame *out) noexcept {
+  return engine::tests::settle_frames(pipeline, 6) &&
+         engine::tests::capture_presented_frame(pipeline, path, out);
+}
+
+/// Adds a camera that takes the picture over from the one before it;
+/// kInvalidEntity when the World refuses it.
+Entity look_instead(World &world, const engine::runtime::Transform &transform,
+                    float fovRadians) noexcept {
+  engine::runtime::CameraComponent camera{};
+  camera.fovRadians = fovRadians;
+  camera.farPlane = 200.0F;
+  camera.priority = 20.0F;
+  camera.blendSpeed = 1000.0F;
+  const Entity owner = world.create_scene_object(transform);
+  const bool added =
+      (owner != kInvalidEntity) && world.add_camera_component(owner, camera);
+  return added ? owner : kInvalidEntity;
+}
+
+/// The most any channel of any pixel differs between two pictures of one
+/// size, in levels.
+int most_difference(const CapturedFrame &a, const CapturedFrame &b) noexcept {
+  int most = 0;
+  for (std::size_t i = 0U; i < std::min(a.bgra.size(), b.bgra.size()); ++i) {
+    if ((i % 4U) != 3U) {
+      most = std::max(most, std::abs(static_cast<int>(a.bgra[i]) - b.bgra[i]));
+    }
+  }
+  return most;
+}
+
+/// The level Reinhard and the display encoding show `light` as.
+double shown_level(double light) noexcept {
+  return 255.0 * engine::math::linear_to_srgb(light / (1.0 + light));
+}
+
+/// Stands a camera at a person's height, turned down a little and rolled:
+/// the horizon crosses the picture, and the floor leaves it at a slant,
+/// where a sample past the edge is easily put above the floor. The camera
+/// sees 115 degrees, so that a pixel spans over four thousandths of its
+/// distance and a position taken half a pixel off shows.
+bool look_over_floor(World &world) noexcept {
+  engine::runtime::Transform transform{};
+  transform.position = engine::math::Vec3(0.0F, 1.7F, 0.0F);
+  transform.rotation =
+      engine::math::mul(engine::math::from_axis_angle(
+                            engine::math::Vec3(1.0F, 0.0F, 0.0F), -0.35F),
+                        engine::math::from_axis_angle(
+                            engine::math::Vec3(0.0F, 0.0F, 1.0F), 0.5F));
+  return look_instead(world, transform, 2.0F) != kInvalidEntity;
+}
+
+/// An empty floor to the horizon under the white environment: SSAO leaves
+/// the whole picture as it is.
+int check_open_floor(engine::EnginePipeline &pipeline, World &world) noexcept {
+  using engine::tests::checked;
+  engine::runtime::reset_world(world);
+  engine::runtime::Transform floorTransform{};
+  floorTransform.scale = engine::math::Vec3(40.0F, 1.0F, 40.0F);
+  const Entity floor =
+      engine::tests::add_builtin_mesh(world, "builtin://plane", floorTransform,
+                                      engine::math::Vec3(1.0F, 1.0F, 1.0F));
+  Lights lights{};
+  if ((floor == kInvalidEntity) || !add_white_environment(world, &lights) ||
+      !look_over_floor(world)) {
+    return 16;
+  }
+  checked(engine::tests::set_cvar_int("r_tonemap_operator", 0),
+          "r_tonemap_operator");
+  CapturedFrame off{};
+  CapturedFrame on{};
+  checked(engine::core::cvar_set_bool("r_ssao", false), "r_ssao");
+  if (!engine::tests::settle_frames(pipeline, 20) ||
+      !capture_settled(pipeline, "ssao_contact_floor_off.tga", &off)) {
+    return 17;
+  }
+  // White sends back all of the environment's light, which is 1.
+  int x = 0;
+  int y = 0;
+  if (!project(off, engine::math::Vec3(0.0F, 0.0F, -20.0F), &x, &y) ||
+      (std::fabs(block_level(off, x, y, 2) - shown_level(1.0)) > 2.0)) {
+    std::fprintf(stderr, "FAIL: the lit floor is not in the picture\n");
+    return 17;
+  }
+  checked(engine::core::cvar_set_bool("r_ssao", true), "r_ssao");
+  if (!capture_settled(pipeline, "ssao_contact_floor_on.tga", &on)) {
+    return 17;
+  }
+  const int most = most_difference(off, on);
+  std::printf("floor to the horizon: SSAO moves no pixel by more than %d "
+              "level(s)\n",
+              most);
+  if (most > 1) {
+    std::fprintf(stderr, "FAIL: SSAO moved an open floor by %d levels\n", most);
+    return 18;
+  }
+  return 0;
+}
+
 int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   using engine::tests::capture_presented_frame;
   using engine::tests::checked;
@@ -147,17 +279,9 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   const Entity cube =
       engine::tests::add_builtin_mesh(world, "builtin://cube", cubeTransform,
                                       engine::math::Vec3(1.0F, 1.0F, 1.0F));
-  const Entity sun = world.create_scene_object();
-  engine::runtime::LightComponent sunLight{};
-  sunLight.intensity = 0.0F;
-  engine::runtime::SkyLightComponent skyLight{};
-  const Entity sky = world.create_scene_object();
+  Lights lights{};
   if ((floor == kInvalidEntity) || (cube == kInvalidEntity) ||
-      (sun == kInvalidEntity) || !world.add_light_component(sun, sunLight) ||
-      !engine::content::parse_asset_ref(kEnvironmentGuid,
-                                        &skyLight.environmentRef) ||
-      (sky == kInvalidEntity) ||
-      !world.add_sky_light_component(sky, skyLight) ||
+      !add_white_environment(world, &lights) ||
       !engine::tests::look_from(world, engine::math::Vec3(0.6F, 1.6F, 3.2F),
                                 engine::math::Vec3(0.0F, 0.4F, 0.0F))) {
     return 10;
@@ -211,7 +335,7 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
                  regions[2].darkening);
     return 14;
   }
-  return 0;
+  return check_open_floor(pipeline, world);
 }
 
 } // namespace
