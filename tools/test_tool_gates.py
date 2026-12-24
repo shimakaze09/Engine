@@ -1633,9 +1633,9 @@ def test_portable_fopen_gate():
 
 def test_duplicate_primitive_gate():
     """The duplicate-primitive gate must reject a re-implemented primitive
-    in first-party C++, accept the canonical owner, leave the test tree
-    alone, and — the case that broke the first draft — still match a
-    literal carrying a ULL suffix."""
+    in first-party C++ and in the engine's shaders, accept the canonical
+    owner, leave the test tree alone, and — the case that broke the first
+    draft — still match a literal carrying a ULL suffix."""
     script = str(TOOLS / "check_duplicate_primitives.py")
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -1888,6 +1888,39 @@ def test_duplicate_primitive_gate():
             "// Purpose.\ninline constexpr TargetFormats kBakeFaceFormats{\n"
             "    .colorCount = 1U, .colors = {TextureFormat::RGB16F}};\n")]) == 0,
               "duplicate primitives: declaring the bake's formats passes")
+        parameter = ("// Purpose.\nparams.enabled = "
+                     "dev->shader_param(program, \"uSpotShadowEnabled\");\n")
+        check(run([script, "--root", case(
+            "shadow_parameter", "renderer/src/a.cpp", parameter)]) != 0,
+              "duplicate primitives: resolving a shadow parameter elsewhere "
+              "is a finding")
+        check(run([script, "--root", case(
+            "shadow_parameter_owner", "renderer/src/shadow_lookup_params.cpp",
+            parameter)]) == 0,
+              "duplicate primitives: shadow_lookup_params.cpp resolves them")
+        shaders = "engine_assets/shaders/bgfx/"
+        tap = "float d = texture2DLod(uShadowAtlas, uv, 0.0).r;\n"
+        for name, owner, body in (
+                ("shadow_tap", "shadow_lookup.sh", tap),):
+            check(run([script, "--root", case(
+                name, shaders + "a.fs.sc", body)]) != 0,
+                  f"duplicate primitives: a stage's own copy ({name}) is a "
+                  "finding")
+            check(run([script, "--root", case(
+                f"{name}_header", shaders + "a_common.sh", body)]) != 0,
+                  f"duplicate primitives: a header's own copy ({name}) is a "
+                  "finding")
+            check(run([script, "--root", case(
+                f"{name}_owner", shaders + owner, body)]) == 0,
+                  f"duplicate primitives: {owner} owns its lookup")
+        check(run([script, "--root", case(
+            "shader_user", shaders + "a.fs.sc",
+            "#include \"shadow_lookup.sh\"\n"
+            "float lit = compute_point_shadow(p, i);\n")]) == 0,
+              "duplicate primitives: a stage that includes the header passes")
+        check(run([script, "--root", case(
+            "shell_script", "tools/ci/a.sh", tap)]) == 0,
+              "duplicate primitives: a shell script is no shader header")
         framing = "// Purpose.\nchar bytes[kMaxMcpMessageBytes * 2U] = {};\n"
         check(run([script, "--root", case(
             "mcp_framing", "tools/mcp_relay/main.cpp", framing)]) != 0,

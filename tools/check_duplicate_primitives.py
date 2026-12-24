@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Audit first-party C++ for hand-written copies of a consolidated primitive.
+"""Audit first-party code for hand-written copies of a consolidated primitive.
 
 A primitive that exists once in `core` but is re-implemented at a call
 site stops being one primitive: the copies drift, and the drift is silent
@@ -18,7 +18,8 @@ may legitimately want the arithmetic without the contract
 and migrating the test tree is tracked separately on #484. Python copies
 are out of reach of a C++ primitive and are tracked there too. The test
 tree has primitives of its own -- test doubles every suite used to copy --
-and TEST_RULES holds those, checked under `tests` only.
+and TEST_RULES holds those, checked under `tests` only. SHADER_RULES holds
+the engine shaders' primitives, each a header the others include.
 
 Usage:
   python tools/check_duplicate_primitives.py            # report, exit 1 on findings
@@ -35,6 +36,10 @@ import sys
 from source_roots import ENGINE_SOURCE_ROOTS
 
 CPP_SUFFIXES = {".cpp", ".cc", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl"}
+# A shader stage and a shader header. The second is a shell script anywhere
+# but in the engine's shader folder, so only that folder is scanned for it.
+SHADER_SUFFIXES = {".sc", ".sh"}
+SHADER_ROOTS = ("engine_assets/shaders",)
 
 # First-party roots holding production and tool code. `tests` is excluded;
 # see the module docstring.
@@ -471,6 +476,16 @@ RULES: tuple[Rule, ...] = (
         "ensure_baked_cube",
     ),
     Rule(
+        name="the shadow lookup's parameters",
+        owner="renderer/src/shadow_lookup_params.cpp",
+        # Asking a program for one of them by name is what a second set
+        # starts with: the deferred and the forward program each had their
+        # own members, resolver and upload for the same fifteen (#1673).
+        pattern=r"\"u(?:Cascade|(?:Spot|Point)?Shadow)[A-Z]",
+        remedy="hold a ShadowLookupParams (shadow_lookup_params.h) and call "
+        "resolve_shadow_lookup and upload_shadow_lookup",
+    ),
+    Rule(
         name="loopback sockets",
         owner="core/include/engine/core/loopback_socket.h",
         # Opening a raw TCP socket or starting Winsock is what a second
@@ -591,10 +606,25 @@ TEST_RULES: tuple[Rule, ...] = (
 )
 
 
+# Shader code consolidated into one header each.
+SHADER_RULES: tuple[Rule, ...] = (
+    Rule(
+        name="the shadow map lookups",
+        owner="engine_assets/shaders/bgfx/shadow_lookup.sh",
+        # Reading one of the maps is what a second lookup does. The deferred
+        # and the forward program each carried the whole set, so how far a
+        # shadow starts from its caster had to be put right twice (#1673).
+        pattern=r"\bu(?:Spot|Point)?Shadow(?:Atlas|Map\d|Matrix|PosFar)\b",
+        remedy="include shadow_lookup.sh and call compute_directional_shadow, "
+        "compute_spot_shadow or compute_point_shadow",
+    ),
+)
+
+
 def audited_files(
-    root: pathlib.Path, roots=AUDITED_ROOTS
+    root: pathlib.Path, roots=AUDITED_ROOTS, suffixes=CPP_SUFFIXES
 ) -> list[pathlib.Path]:
-    """Returns every first-party C++ source under the given roots."""
+    """Returns every file under the given roots with one of `suffixes`."""
     files: list[pathlib.Path] = []
     for name in roots:
         directory = root / name
@@ -603,7 +633,7 @@ def audited_files(
         files.extend(
             path
             for path in directory.rglob("*")
-            if path.is_file() and path.suffix.lower() in CPP_SUFFIXES
+            if path.is_file() and path.suffix.lower() in suffixes
         )
     return sorted(files)
 
@@ -640,14 +670,18 @@ def main() -> int:
     root = pathlib.Path(args.root).resolve()
 
     findings: list[str] = []
-    files = audited_files(root)
-    for path in files:
-        findings.extend(check_file(path, path.relative_to(root).as_posix()))
-    test_files = audited_files(root, ("tests",))
-    for path in test_files:
-        findings.extend(
-            check_file(path, path.relative_to(root).as_posix(), TEST_RULES)
-        )
+    file_count = 0
+    rule_sets = (
+        (AUDITED_ROOTS, CPP_SUFFIXES, RULES),
+        (("tests",), CPP_SUFFIXES, TEST_RULES),
+        (SHADER_ROOTS, SHADER_SUFFIXES, SHADER_RULES),
+    )
+    for roots, suffixes, rules in rule_sets:
+        for path in audited_files(root, roots, suffixes):
+            file_count += 1
+            findings.extend(
+                check_file(path, path.relative_to(root).as_posix(), rules)
+            )
 
     if findings:
         print("duplicate-primitive audit failed:")
@@ -655,10 +689,10 @@ def main() -> int:
             print(finding)
         return 1
 
+    rule_count = sum(len(rules) for _, _, rules in rule_sets)
     print(
-        f"duplicate-primitive audit passed: {len(files) + len(test_files)} "
-        f"file(s), {len(RULES) + len(TEST_RULES)} consolidated primitive(s) "
-        "checked"
+        f"duplicate-primitive audit passed: {file_count} file(s), "
+        f"{rule_count} consolidated primitive(s) checked"
     )
     return 0
 

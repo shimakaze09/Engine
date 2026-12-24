@@ -176,24 +176,18 @@ float forward_slot_index(const std::uint32_t *selected, std::size_t count,
 void upload_forward_shadow_light_indices(
     const ForwardPrograms &programs, const BackendState &backend,
     const RenderDevice *dev, const ForwardLightSelection &selection) noexcept {
-  float spotLightIdx[4] = {};
-  for (std::size_t s = 0U; s < kMaxSpotShadowLights; ++s) {
-    spotLightIdx[s] =
+  ShadowLightIndices indices{};
+  for (std::size_t s = 0U; s < indices.spot.size(); ++s) {
+    indices.spot[s] =
         forward_slot_index(selection.spot.data(), selection.spotCount,
                            backend.spotShadowState.slots[s].lightIndex);
   }
-  if (programs.spotShadowLightIdxParam.valid()) {
-    dev->set_param_vec4(programs.spotShadowLightIdxParam, spotLightIdx);
-  }
-  float pointLightIdx[4] = {};
-  for (std::size_t s = 0U; s < kMaxPointShadowLights; ++s) {
-    pointLightIdx[s] =
+  for (std::size_t s = 0U; s < indices.point.size(); ++s) {
+    indices.point[s] =
         forward_slot_index(selection.point.data(), selection.pointCount,
                            backend.pointShadowState.slots[s].lightIndex);
   }
-  if (programs.pointShadowLightIdxParam.valid()) {
-    dev->set_param_vec4(programs.pointShadowLightIdxParam, pointLightIdx);
-  }
+  upload_shadow_light_indices(programs.shadows, dev, indices);
 }
 
 /// Uploads every directional light and their count, each light's
@@ -460,111 +454,13 @@ void bind_pbr_shadow_uniforms(const ForwardPrograms &programs,
     return;
   }
 
-  // Flat vocabulary, atlas samplers: the cascade and spot
-  // sets each bind one depth atlas (tile = slot); matrices go up as one
-  // mat4 array, splits/light indices/pos+far as packed vec4 payloads.
-  // The disabled state still binds the 2-D fallback: Vulkan-family
-  // backends need every declared sampler descriptor valid at draw.
-  dev->bind_texture_slot(static_cast<std::uint32_t>(kShadowCascadeAtlasUnit),
-                         families.directional ? backend.cascade_atlas()
-                                              : backend.fallbackTexture2D);
-  if (programs.shadowAtlasLoc.valid()) {
-    dev->set_param_i32(programs.shadowAtlasLoc, kShadowCascadeAtlasUnit);
-  }
-  float shadowMatrices[kShadowCascadeCount * 16U] = {};
-  float cascadeSplits[4] = {};
-  for (std::size_t c = 0U; c < kShadowCascadeCount; ++c) {
-    std::memcpy(
-        &shadowMatrices[c * 16U],
-        &backend.shadowState.cascades[c].lightViewProjection.columns[0].x,
-        sizeof(float) * 16U);
-    cascadeSplits[c] = backend.shadowState.cascades[c].splitDistance;
-  }
-  if ((dev->set_param_mat4_array != nullptr) &&
-      programs.shadowMatrixParam.valid()) {
-    dev->set_param_mat4_array(programs.shadowMatrixParam, shadowMatrices,
-                              static_cast<std::int32_t>(kShadowCascadeCount));
-  }
-  if (programs.cascadeSplitsParam.valid()) {
-    dev->set_param_vec4(programs.cascadeSplitsParam, cascadeSplits);
-  }
-  if (programs.shadowEnabledLoc.valid()) {
-    dev->set_param_i32(programs.shadowEnabledLoc, families.directional ? 1 : 0);
-  }
-
-  dev->bind_texture_slot(static_cast<std::uint32_t>(kSpotShadowAtlasUnit),
-                         families.spot
-                             ? backend.spotShadowState.depthAtlasTexture
-                             : backend.fallbackTexture2D);
-  if (programs.spotShadowAtlasLoc.valid()) {
-    dev->set_param_i32(programs.spotShadowAtlasLoc, kSpotShadowAtlasUnit);
-  }
-  float spotMatrices[kMaxSpotShadowLights * 16U] = {};
-  for (std::size_t s = 0U; s < kMaxSpotShadowLights; ++s) {
-    const auto &slot = backend.spotShadowState.slots[s];
-    std::memcpy(&spotMatrices[s * 16U], &slot.lightViewProjection.columns[0].x,
-                sizeof(float) * 16U);
-  }
-  if ((dev->set_param_mat4_array != nullptr) &&
-      programs.spotShadowMatrixParam.valid()) {
-    dev->set_param_mat4_array(programs.spotShadowMatrixParam, spotMatrices,
-                              static_cast<std::int32_t>(kMaxSpotShadowLights));
-  }
-  if (programs.spotShadowEnabledLoc.valid()) {
-    dev->set_param_i32(programs.spotShadowEnabledLoc, families.spot ? 1 : 0);
-  }
-
-  float pointPosFar[kMaxPointShadowLights * 4U] = {};
-  for (std::size_t s = 0U; s < kMaxPointShadowLights; ++s) {
-    const auto &slot = backend.pointShadowState.slots[s];
-    const auto texUnit = static_cast<std::uint32_t>(kPointShadowUnitBase) +
-                         static_cast<std::uint32_t>(s);
-    if (families.point && (dev->bind_texture_slot != nullptr)) {
-      dev->bind_texture_slot(texUnit, slot.depthCubemap);
-    } else if (dev->bind_texture_slot != nullptr) {
-      dev->bind_texture_slot(texUnit, backend.fallbackCubemap);
-    }
-    if (programs.pointShadowMapLocs[s].valid()) {
-      dev->set_param_i32(programs.pointShadowMapLocs[s],
-                         static_cast<std::int32_t>(texUnit));
-    }
-    const math::Vec3 lightPos =
-        point_shadow_slot_light_position(slot.lightIndex, lights);
-    pointPosFar[s * 4U + 0U] = lightPos.x;
-    pointPosFar[s * 4U + 1U] = lightPos.y;
-    pointPosFar[s * 4U + 2U] = lightPos.z;
-    pointPosFar[s * 4U + 3U] = slot.farPlane;
-  }
-  if ((dev->set_param_vec4_array != nullptr) &&
-      programs.pointShadowPosFarParam.valid()) {
-    dev->set_param_vec4_array(programs.pointShadowPosFarParam, pointPosFar,
-                              static_cast<std::int32_t>(kMaxPointShadowLights));
-  }
+  upload_shadow_lookup(programs.shadows, backend, dev, lights, families);
   // Slot indices are scene indices; the forward shader compares them
   // against its position in the uploaded light arrays, the pass-wide set
   // until a per-draw selection replaces it.
   upload_forward_shadow_light_indices(
       programs, backend, dev,
       select_forward_lights(lights, backend.view().camera.position));
-  if (programs.pointShadowEnabledLoc.valid()) {
-    dev->set_param_i32(programs.pointShadowEnabledLoc, families.point ? 1 : 0);
-  }
-}
-
-void unbind_pbr_shadow_textures(const RenderDevice *dev) noexcept {
-  if ((dev == nullptr) || (dev->bind_texture_slot == nullptr)) {
-    return;
-  }
-  dev->bind_texture_slot(static_cast<std::uint32_t>(kShadowCascadeAtlasUnit),
-                         kInvalidDeviceTexture);
-  dev->bind_texture_slot(static_cast<std::uint32_t>(kSpotShadowAtlasUnit),
-                         kInvalidDeviceTexture);
-  for (std::size_t s = 0U; s < kMaxPointShadowLights; ++s) {
-    dev->bind_texture_slot(
-        static_cast<std::uint32_t>(kPointShadowUnitBase) +
-            static_cast<std::uint32_t>(s),
-        kInvalidDeviceTexture);
-  }
 }
 
 /// Unbinds the environment IBL texture units after a forward PBR pass.

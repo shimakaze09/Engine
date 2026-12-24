@@ -121,8 +121,8 @@ void reset_backend() noexcept {
   g_programs.pointLightPosRadiusParam = ShaderParam{kPointPosRadiusParam};
   g_programs.spotLightPosRadiusParam = ShaderParam{kSpotPosRadiusParam};
   g_programs.pointLightCountLocation = ShaderParam{kPointCountParam};
-  g_programs.pointShadowLightIdxParam = ShaderParam{kPointShadowIdxParam};
-  g_programs.spotShadowLightIdxParam = ShaderParam{kSpotShadowIdxParam};
+  g_programs.shadows.pointLightIndices = ShaderParam{kPointShadowIdxParam};
+  g_programs.shadows.spotLightIndices = ShaderParam{kSpotShadowIdxParam};
   g_programs.dirLightDirectionParam = ShaderParam{kDirDirectionParam};
   // Lights are selected nearest the camera of the view being rendered.
   g_backend.view().camera.position = engine::math::Vec3(0.0F, 0.0F, 0.0F);

@@ -146,38 +146,6 @@ void resolve_light_params(ForwardPrograms &programs,
   programs.spotLightParamsParam = dev->shader_param(prog, "u_spotLightParams");
 }
 
-/// The shadow parameters, all optional: one atlas sampler and one
-/// matrix array per shadow kind, packed vec4 payloads, and a sampler per
-/// point shadow cube.
-void resolve_shadow_params(ForwardPrograms &programs,
-                           const RenderDevice *dev) noexcept {
-  const DeviceProgramHandle prog = programs.program;
-  char name[64] = {};
-
-  programs.shadowEnabledLoc = dev->shader_param(prog, "uShadowEnabled");
-  programs.receiveShadowsLocation = dev->shader_param(prog, "u_receiveShadows");
-  programs.shadowAtlasLoc = dev->shader_param(prog, "uShadowAtlas");
-  programs.shadowMatrixParam = dev->shader_param(prog, "uShadowMatrix");
-  programs.cascadeSplitsParam = dev->shader_param(prog, "uCascadeSplits");
-
-  programs.spotShadowEnabledLoc = dev->shader_param(prog, "uSpotShadowEnabled");
-  programs.spotShadowAtlasLoc = dev->shader_param(prog, "uSpotShadowAtlas");
-  programs.spotShadowMatrixParam = dev->shader_param(prog, "uSpotShadowMatrix");
-  programs.spotShadowLightIdxParam =
-      dev->shader_param(prog, "uSpotShadowLightIdxVec");
-
-  programs.pointShadowEnabledLoc =
-      dev->shader_param(prog, "uPointShadowEnabled");
-  for (std::size_t i = 0U; i < kMaxPointShadowLights; ++i) {
-    std::snprintf(name, sizeof(name), "uPointShadowMap%zu", i);
-    programs.pointShadowMapLocs[i] = dev->shader_param(prog, name);
-  }
-  programs.pointShadowPosFarParam =
-      dev->shader_param(prog, "uPointShadowPosFar");
-  programs.pointShadowLightIdxParam =
-      dev->shader_param(prog, "uPointShadowLightIdxVec");
-}
-
 /// Reads the physically-based program and its parameters; false when the
 /// program or a required parameter is missing.
 bool resolve_program(ForwardPrograms &programs,
@@ -190,7 +158,8 @@ bool resolve_program(ForwardPrograms &programs,
   const bool ok = resolve_surface_params(programs, dev, p);
   resolve_scene_params(programs, dev, p);
   resolve_light_params(programs, dev);
-  resolve_shadow_params(programs, dev);
+  resolve_shadow_lookup(programs.shadows, dev, p);
+  programs.receiveShadowsLocation = dev->shader_param(p, "u_receiveShadows");
   return ok;
 }
 

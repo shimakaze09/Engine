@@ -22,6 +22,7 @@
 #include "engine/renderer/scene_lights.h"
 #include "engine/renderer/view_post.h"
 #include "program_parameter_upload.h"
+#include "shadow_lookup_params.h"
 #include "texture_units.h"
 #include "velocity_pass_state.h"
 
@@ -484,14 +485,6 @@ void upload_deferred_height_fog_uniforms(
     const DeferredLightingProgram &program, const RenderDevice *dev,
     const HeightFogSettings &settings) noexcept;
 
-/// Which shadow families a pass draws with: the directional cascades, the
-/// spot maps and the point cubes.
-struct ShadowFamilies final {
-  bool directional = false;
-  bool spot = false;
-  bool point = false;
-};
-
 /// Binds the cascade/spot/point shadow maps and matrices for the forward
 /// PBR program (or their disabled state when a family is off).
 void bind_pbr_shadow_uniforms(const ForwardPrograms &programs,
@@ -499,9 +492,6 @@ void bind_pbr_shadow_uniforms(const ForwardPrograms &programs,
                               const RenderDevice *dev,
                               const SceneLightData &lights,
                               ShadowFamilies families) noexcept;
-
-/// Unbinds every shadow texture unit the forward PBR pass bound.
-void unbind_pbr_shadow_textures(const RenderDevice *dev) noexcept;
 
 /// Unbinds the IBL texture units the forward PBR pass bound.
 void unbind_pbr_ibl_textures(const RenderDevice *dev) noexcept;

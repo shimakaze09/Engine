@@ -2859,6 +2859,7 @@ engine_add_test_executable(engine_unit_forward_light_selection
     forward_light_selection_test.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_uniforms.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/shadow_lookup_params.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/forward_light_selection.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/material_texture_upload.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/mesh_draw.cpp
@@ -2888,6 +2889,7 @@ engine_add_test_executable(engine_unit_scene_capture_flush
     ${CMAKE_SOURCE_DIR}/renderer/src/instance_cull_record.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_uniforms.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/shadow_lookup_params.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/forward_light_selection.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/material_texture_upload.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/mesh_draw.cpp
@@ -3073,6 +3075,7 @@ engine_add_test_executable(engine_unit_deferred_pass_viewport
     ${CMAKE_SOURCE_DIR}/renderer/src/forward_over_pass.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/sky_pass.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_uniforms.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/shadow_lookup_params.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/forward_light_selection.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/material_texture_upload.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/program_parameters.cpp
@@ -3113,6 +3116,8 @@ engine_add_test_executable(engine_unit_command_buffer_reload_contract
     ${CMAKE_SOURCE_DIR}/renderer/src/debug_overlay_pass.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/debug_overlay_pass_programs.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/deferred_lighting_programs.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/shadow_lookup_params.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_math.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/forward_programs.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/fxaa_pass_programs.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/gbuffer_pass_programs.cpp
@@ -3257,6 +3262,7 @@ engine_add_test_executable(engine_unit_command_buffer_alloc_safety
     command_buffer_alloc_safety_test.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_uniforms.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/shadow_lookup_params.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/forward_light_selection.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/material_texture_upload.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/mesh_draw.cpp
@@ -3385,6 +3391,24 @@ engine_add_test_executable(engine_unit_point_shadow
     PRIVATE_DEPS
     engine_renderer
     engine_math
+)
+
+engine_add_test_executable(engine_unit_shadow_lookup_params
+    SOURCES
+    shadow_lookup_params_test.cpp
+    ../fake_render_device.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/shadow_lookup_params.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_math.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/include
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_core
+    engine_math
+    COMPILE_DEFINITIONS
+    # The text of the shader whose parameters the suite holds the C++ side to.
+    ENGINE_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
 )
 
 engine_add_test_executable(engine_unit_shadow_cascade_constants
@@ -3904,6 +3928,7 @@ engine_add_test_executable(engine_unit_forward_draw_uniforms
     forward_draw_uniforms_test.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_uniforms.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/shadow_lookup_params.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/forward_light_selection.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/material_texture_upload.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/mesh_draw.cpp

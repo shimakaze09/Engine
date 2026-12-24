@@ -257,7 +257,7 @@ void draw_forward_runs(FrameFlushContext &ctx, ForwardDraws &draws,
 
 void end_forward_draws(const FrameFlushContext &ctx) noexcept {
   ctx.dev->bind_texture_slot(0U, kInvalidDeviceTexture);
-  unbind_pbr_shadow_textures(ctx.dev);
+  unbind_shadow_maps(ctx.dev);
   unbind_pbr_ibl_textures(ctx.dev);
   ctx.dev->bind_program(kInvalidDeviceProgram);
 }

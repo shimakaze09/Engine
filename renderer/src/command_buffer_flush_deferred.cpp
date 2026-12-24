@@ -114,6 +114,22 @@ void upload_deferred_suns(const RenderDevice *dev,
   }
 }
 
+/// The shadow slots' lights as the light table counts them: by their places
+/// in the scene's arrays.
+ShadowLightIndices
+light_table_shadow_indices(const BackendState &backend) noexcept {
+  ShadowLightIndices indices{};
+  for (std::size_t s = 0U; s < indices.spot.size(); ++s) {
+    indices.spot[s] =
+        static_cast<float>(backend.spotShadowState.slots[s].lightIndex);
+  }
+  for (std::size_t s = 0U; s < indices.point.size(); ++s) {
+    indices.point[s] =
+        static_cast<float>(backend.pointShadowState.slots[s].lightIndex);
+  }
+  return indices;
+}
+
 /// Uploads the occlusion's unit, whether the SSAO pass left any
 /// (ssao_pass.h), and the share of it direct light takes, held within 0 to
 /// 1 so that no setting brightens an occluded surface or lights it
@@ -430,124 +446,11 @@ void flush_deferred_path(FrameFlushContext &ctx,
 
       upload_deferred_occlusion(ctx, light);
 
-      // Flat vocabulary: per-slot samplers, one mat4 array per
-      // shadow kind, splits/indices/pos+far as packed vec4 payloads.
-      {
-        // Atlas samplers: one depth atlas for all of this view's
-        // cascades. The disabled state still binds the 2-D fallback:
-        // Vulkan-family backends need every declared sampler descriptor
-        // valid at draw (same rule as the forward flush).
-        dev->bind_texture_slot(
-            static_cast<std::uint32_t>(kShadowCascadeAtlasUnit),
-            shadowEnabled ? backend.cascade_atlas() : backend.fallbackTexture2D);
-        if (light.shadowAtlasLoc.valid()) {
-          dev->set_param_i32(light.shadowAtlasLoc, kShadowCascadeAtlasUnit);
-        }
-        float shadowMatrices[kShadowCascadeCount * 16U] = {};
-        float cascadeSplits[4] = {};
-        for (std::size_t c = 0U; c < kShadowCascadeCount; ++c) {
-          std::memcpy(&shadowMatrices[c * 16U],
-                      &backend.shadowState.cascades[c]
-                           .lightViewProjection.columns[0]
-                           .x,
-                      sizeof(float) * 16U);
-          cascadeSplits[c] = backend.shadowState.cascades[c].splitDistance;
-        }
-        if (shadowEnabled) {
-          if ((dev->set_param_mat4_array != nullptr) &&
-              light.shadowMatrixParam.valid()) {
-            dev->set_param_mat4_array(
-                light.shadowMatrixParam, shadowMatrices,
-                static_cast<std::int32_t>(kShadowCascadeCount));
-          }
-          if (light.cascadeSplitsParam.valid()) {
-            dev->set_param_vec4(light.cascadeSplitsParam, cascadeSplits);
-          }
-        }
-      }
-      if (light.shadowEnabledLoc.valid()) {
-        dev->set_param_i32(light.shadowEnabledLoc, shadowEnabled ? 1 : 0);
-      }
-
-      const bool spotShadowEnabled = doSpotShadows;
-      dev->bind_texture_slot(static_cast<std::uint32_t>(kSpotShadowAtlasUnit),
-                             spotShadowEnabled
-                                 ? backend.spotShadowState.depthAtlasTexture
-                                 : backend.fallbackTexture2D);
-      if (light.spotShadowAtlasLoc.valid()) {
-        dev->set_param_i32(light.spotShadowAtlasLoc, kSpotShadowAtlasUnit);
-      }
-      if (spotShadowEnabled) {
-        float spotMatrices[kMaxSpotShadowLights * 16U] = {};
-        float spotLightIdx[4] = {};
-        for (std::size_t s = 0U; s < kMaxSpotShadowLights; ++s) {
-          const auto &slot = backend.spotShadowState.slots[s];
-          std::memcpy(&spotMatrices[s * 16U],
-                      &slot.lightViewProjection.columns[0].x,
-                      sizeof(float) * 16U);
-          spotLightIdx[s] = static_cast<float>(slot.lightIndex);
-        }
-        if ((dev->set_param_mat4_array != nullptr) &&
-            light.spotShadowMatrixParam.valid()) {
-          dev->set_param_mat4_array(
-              light.spotShadowMatrixParam, spotMatrices,
-              static_cast<std::int32_t>(kMaxSpotShadowLights));
-        }
-        if (light.spotShadowLightIdxParam.valid()) {
-          dev->set_param_vec4(light.spotShadowLightIdxParam, spotLightIdx);
-        }
-      }
-      if (light.spotShadowEnabledLoc.valid()) {
-        dev->set_param_i32(light.spotShadowEnabledLoc,
-                           spotShadowEnabled ? 1 : 0);
-      }
-
-      // Bind point shadow cubemaps on their unit-map slots. The
-      // samplerCube uniforms must point at their units even when point
-      // shadows are off: left at the default unit 0 they alias the
-      // sampler2D G-buffer binding, which makes the whole draw
-      // GL_INVALID_OPERATION on conformant drivers.
-      const bool pointShadowEnabled = doPointShadows;
-      for (std::size_t s = 0U; s < kMaxPointShadowLights; ++s) {
-        if (light.pointShadowMapLocs[s].valid()) {
-          dev->set_param_i32(light.pointShadowMapLocs[s],
-                             kPointShadowUnitBase +
-                                 static_cast<std::int32_t>(s));
-        }
-      }
-      if (pointShadowEnabled) {
-        float pointPosFar[kMaxPointShadowLights * 4U] = {};
-        float pointLightIdx[4] = {};
-        for (std::size_t s = 0U; s < kMaxPointShadowLights; ++s) {
-          const auto &slot = backend.pointShadowState.slots[s];
-          const auto texUnit =
-              static_cast<std::uint32_t>(kPointShadowUnitBase) +
-              static_cast<std::uint32_t>(s);
-          if (dev->bind_texture_slot != nullptr) {
-            dev->bind_texture_slot(texUnit, slot.depthCubemap);
-          }
-          const math::Vec3 lp =
-              point_shadow_slot_light_position(slot.lightIndex, lights);
-          pointPosFar[s * 4U + 0U] = lp.x;
-          pointPosFar[s * 4U + 1U] = lp.y;
-          pointPosFar[s * 4U + 2U] = lp.z;
-          pointPosFar[s * 4U + 3U] = slot.farPlane;
-          pointLightIdx[s] = static_cast<float>(slot.lightIndex);
-        }
-        if ((dev->set_param_vec4_array != nullptr) &&
-            light.pointShadowPosFarParam.valid()) {
-          dev->set_param_vec4_array(
-              light.pointShadowPosFarParam, pointPosFar,
-              static_cast<std::int32_t>(kMaxPointShadowLights));
-        }
-        if (light.pointShadowLightIdxParam.valid()) {
-          dev->set_param_vec4(light.pointShadowLightIdxParam, pointLightIdx);
-        }
-      }
-      if (light.pointShadowEnabledLoc.valid()) {
-        dev->set_param_i32(light.pointShadowEnabledLoc,
-                           pointShadowEnabled ? 1 : 0);
-      }
+      upload_shadow_lookup(
+          light.shadows, backend, dev, lights,
+          ShadowFamilies{shadowEnabled, doSpotShadows, doPointShadows});
+      upload_shadow_light_indices(light.shadows, dev,
+                                  light_table_shadow_indices(backend));
 
       if (light.tileCountXLoc.valid())
         dev->set_param_i32(light.tileCountXLoc, table.tileCountX);
@@ -624,11 +527,7 @@ void flush_deferred_path(FrameFlushContext &ctx,
       if (ssaoEnabled) {
         dev->bind_texture_slot(5U, kInvalidDeviceTexture);
       }
-      dev->bind_texture_slot(
-          static_cast<std::uint32_t>(kShadowCascadeAtlasUnit),
-          kInvalidDeviceTexture);
-      dev->bind_texture_slot(static_cast<std::uint32_t>(kSpotShadowAtlasUnit),
-                             kInvalidDeviceTexture);
+      unbind_shadow_maps(dev);
       dev->bind_program(kInvalidDeviceProgram);
       gpu_profiler_end_pass(GpuPassId::DeferredLighting);
     }
