@@ -1225,9 +1225,10 @@ leaves a trail (`engine_integration_taa_gpu`,
 `engine_integration_taa_deferred_gpu`, `engine_unit_taa_jitter`,
 `engine_integration_render_prep_motion`). An alpha-masked surface draws
 its velocity through its mask, so its cut-outs keep the motion of what is
-seen through them (`engine_integration_taa_masked_gpu`). Foliage swaying
-in the wind and a skinned mesh's change of pose carry no velocity of
-their own and rely on that clipping.
+seen through them (`engine_integration_taa_masked_gpu`). Foliage in the
+wind carries its sway's motion (`engine_integration_taa_foliage_gpu`). A
+skinned mesh's change of pose carries no velocity of its own and relies
+on that clipping.
 
 A rigid body has a type, as in Jolt, Unity and Godot:
 - **Dynamic** (the default): moved by gravity, forces and collisions.
