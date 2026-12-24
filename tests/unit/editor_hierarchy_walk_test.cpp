@@ -11,6 +11,7 @@
 
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
+#include "world_test_hooks.h"
 
 #include "../test_harness.h"
 
@@ -155,9 +156,11 @@ int main() {
 
     // Settle the world's child links once, then measure a walk.
     static_cast<void>(walk_all_open(*world));
-    std::uint64_t before = world->hierarchy_visits();
+    std::uint64_t before =
+        engine::runtime::WorldTestAccess::hierarchy_visits(*world);
     std::vector<Row> rows = walk_all_open(*world);
-    std::uint64_t visits = world->hierarchy_visits() - before;
+    std::uint64_t visits =
+        engine::runtime::WorldTestAccess::hierarchy_visits(*world) - before;
     long long edges = check_rows(*world, rows);
     t.check(edges >= 0, "every entity once, after its parent, one deeper");
     t.check(visits == static_cast<std::uint64_t>(2 * edges),
@@ -173,9 +176,10 @@ int main() {
       static_cast<void>(set_parent(*world, entities[child], parent));
     }
     static_cast<void>(walk_all_open(*world));
-    before = world->hierarchy_visits();
+    before = engine::runtime::WorldTestAccess::hierarchy_visits(*world);
     rows = walk_all_open(*world);
-    visits = world->hierarchy_visits() - before;
+    visits =
+        engine::runtime::WorldTestAccess::hierarchy_visits(*world) - before;
     edges = check_rows(*world, rows);
     t.check(edges >= 0, "after reparents: every entity once, in place");
     t.check(visits == static_cast<std::uint64_t>(2 * edges),

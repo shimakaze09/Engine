@@ -11,8 +11,8 @@ namespace engine::runtime {
 
 bool World::add_particle_emitter(
     Entity entity, const ParticleEmitterComponent &component) noexcept {
-  return static_cast<bool>(add_component_checked(
-      m_particleEmitters, entity, component, "add_particle_emitter"));
+  return add_component_checked(m_particleEmitters, entity, component,
+                               "add_particle_emitter");
 }
 
 bool World::remove_particle_emitter(Entity entity) noexcept {
@@ -32,8 +32,8 @@ bool World::get_particle_emitter(
 
 bool World::add_material_slots(
     Entity entity, const MaterialSlotsComponent &component) noexcept {
-  return static_cast<bool>(add_component_checked(
-      m_materialSlots, entity, component, "add_material_slots"));
+  return add_component_checked(m_materialSlots, entity, component,
+                               "add_material_slots");
 }
 
 bool World::remove_material_slots(Entity entity) noexcept {

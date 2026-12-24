@@ -6,10 +6,10 @@
   "physics/src/narrow_phase.cpp": 1064,
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
-  "runtime/include/engine/runtime/world.h": 1291,
+  "runtime/include/engine/runtime/world.h": 1273,
   "runtime/src/engine_pipeline.cpp": 2014,
   "runtime/src/scripting_bridge.cpp": 1171,
-  "runtime/src/world_components.cpp": 1548,
+  "runtime/src/world_components.cpp": 1506,
   "scripting/src/dap_server.cpp": 1009,
   "scripting/src/entity_script_bindings.cpp": 1426
  },
@@ -942,10 +942,10 @@
   },
   "runtime/src/world_components.cpp": {
    "add_rigid_body": {
-    "lines": [66]
+    "lines": [62]
    },
    "add_transform": {
-    "lines": [91]
+    "lines": [85]
    },
    "find_entity_by_name": {
     "nesting": [5]
@@ -954,7 +954,7 @@
   "runtime/src/world_lifecycle.cpp": {
    "create_entity_with_persistent_id": {
     "cognitive": [37],
-    "lines": [105],
+    "lines": [100],
     "nesting": [5]
    },
    "link_transform_node": {

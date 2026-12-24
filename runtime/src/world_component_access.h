@@ -11,34 +11,22 @@
 namespace engine::runtime {
 
 template <typename Set, typename Component>
-core::Status World::add_component_checked(Set &set, Entity entity,
-                                          const Component &component,
-                                          const char *label) noexcept {
+bool World::add_component_checked(Set &set, Entity entity,
+                                  const Component &component,
+                                  const char *label) noexcept {
   if (!check_component_mutation(entity, label)) {
-    return m_lastRefusal;
+    return false;
   }
 
   // The phase and the handle passed, so the set can only refuse for want
   // of a slot; a silent refusal here reads as a lost write upstream.
-  if (!set.add(entity, component)) {
-    log_component_error(label, "component storage is full");
-    note_refusal(core::FailureKind::CapacityExhausted);
-    return m_lastRefusal;
-  }
-  return core::Status::ok();
+  return set.add(entity, component) || refuse_full(label);
 }
 
 template <typename Set>
 bool World::remove_component_checked(Set &set, Entity entity,
                                      const char *label) noexcept {
-  if (!check_component_mutation(entity, label)) {
-    return false;
-  }
-  if (!set.remove(entity)) {
-    note_refusal(core::FailureKind::NotFound, 1U);
-    return false;
-  }
-  return true;
+  return check_component_mutation(entity, label) && set.remove(entity);
 }
 
 template <typename Set, typename Component>
@@ -49,8 +37,8 @@ bool World::get_component_checked(const Set &set, Entity entity, Component *out,
   }
 
   if (!is_valid_entity(entity)) {
-    log_component_error(label, "on stale or dead entity");
-    return false;
+    return refuse(core::FailureKind::NotFound, label,
+                  "on stale or dead entity");
   }
 
   return set.get(entity, out);

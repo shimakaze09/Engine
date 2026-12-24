@@ -39,15 +39,15 @@ bool finite_quat(const math::Quat &value) noexcept {
          std::isfinite(value.z) && std::isfinite(value.w);
 }
 
-/// Logs the refusal of an identity-bearing string (a looked-up name or an
-/// asset path) that exceeds its component's fixed capacity.
-void log_identity_overflow(const char *operation, const char *field,
-                           std::size_t maxLength) noexcept {
-  char message[160] = {};
-  std::snprintf(message, sizeof(message),
-                "%s: %s exceeds %u characters or is unterminated; rejected",
-                operation, field, static_cast<unsigned int>(maxLength));
-  core::log_message(core::LogLevel::Error, "world", message);
+/// Refuses an identity-bearing string (a looked-up name or an asset path)
+/// that exceeds its component's fixed capacity.
+bool refuse_identity(const char *label, const char *field,
+                     std::size_t maxLength) noexcept {
+  char reason[96] = {};
+  std::snprintf(reason, sizeof(reason),
+                "refused: %s exceeds %u characters or is unterminated", field,
+                static_cast<unsigned int>(maxLength));
+  return refuse(core::FailureKind::InvalidArgument, label, reason);
 }
 
 /// Ingress validation: rejects non-finite transform fields so
@@ -214,15 +214,12 @@ void install_provenance_hull(physics::PhysicsContext &context, Entity entity,
 bool World::check_component_mutation(Entity entity,
                                      const char *label) noexcept {
   if (!is_mutation_phase()) {
-    log_component_error(label, "requires Input phase");
-    note_refusal(core::FailureKind::InvariantViolated);
-    return false;
+    return refuse(core::FailureKind::InvariantViolated, label,
+                  "requires Input phase");
   }
 
   if (!is_valid_entity(entity)) {
-    log_component_error(label, "requires a live entity");
-    note_refusal(core::FailureKind::NotFound);
-    return false;
+    return refuse(core::FailureKind::NotFound, label, "requires a live entity");
   }
 
   return true;
@@ -241,9 +238,8 @@ bool World::add_transform(Entity entity, const Transform &incoming) noexcept {
   }
 
   if (!validate_transform_ingress(incoming)) {
-    core::log_message(core::LogLevel::Error, "world",
-                      "add_transform rejected non-finite fields");
-    return false;
+    return refuse(core::FailureKind::InvalidArgument, "add_transform",
+                  "rejected non-finite fields");
   }
 
   // A rotation is a unit quaternion. One saved to nine significant digits
@@ -255,9 +251,8 @@ bool World::add_transform(Entity entity, const Transform &incoming) noexcept {
   Transform transform = incoming;
   const float lengthSq = math::dot(transform.rotation, transform.rotation);
   if (!(lengthSq > 1.0e-12F)) {
-    core::log_message(core::LogLevel::Error, "world",
-                      "add_transform rejected a zero rotation");
-    return false;
+    return refuse(core::FailureKind::InvalidArgument, "add_transform",
+                  "rejected a zero rotation");
   }
   if (std::fabs(lengthSq - 1.0F) > 1.0e-3F) {
     transform.rotation = math::normalize(transform.rotation);
@@ -271,17 +266,15 @@ bool World::add_transform(Entity entity, const Transform &incoming) noexcept {
   const RigidBody *body = m_rigidBodies.get_ptr(entity);
   if ((body != nullptr) && math::body_moves(*body) &&
       (transform.parentId != kInvalidPersistentId)) {
-    core::log_message(core::LogLevel::Error, "world",
-                      "dynamic and kinematic rigid bodies must be transform "
-                      "roots");
-    return false;
+    return refuse(
+        core::FailureKind::InvalidArgument, "add_transform",
+        "refused: dynamic and kinematic rigid bodies must be transform roots");
   }
 
   if (parent_would_form_cycle(entity, transform.parentId)) {
-    core::log_message(core::LogLevel::Error, "world",
-                      "add_transform rejected: parent is the entity itself "
-                      "or one of its descendants");
-    return false;
+    return refuse(
+        core::FailureKind::InvalidArgument, "add_transform",
+        "rejected: parent is the entity itself or one of its descendants");
   }
 
   const bool hadTransform = m_transforms.contains(entity);
@@ -300,20 +293,18 @@ bool World::add_transform(Entity entity, const Transform &incoming) noexcept {
     physics::wake_bodies_near_collider(*this, entity);
   }
   if (!m_transforms.add(entity, transform)) {
-    note_refusal(core::FailureKind::CapacityExhausted);
-    return false;
+    return refuse_full("add_transform");
   }
 
   const WorldTransform world = world_transform_from_local(transform);
   m_transformNodes[entity.index].cacheValid = false;
   if (!m_worldTransforms.add(entity, world)) {
-    note_refusal(core::FailureKind::CapacityExhausted);
     // Keep the two sets consistent: a fresh insert that cannot get its world
     // transform must not leave a local transform behind.
     if (!hadTransform) {
       static_cast<void>(m_transforms.remove(entity));
     }
-    return false;
+    return refuse_full("add_transform");
   }
   link_transform_node(entity.index, transform.parentId, hadTransform);
   if (movesGeometry) {
@@ -352,9 +343,8 @@ bool World::get_transform(Entity entity,
   }
 
   if (!is_valid_entity(entity)) {
-    core::log_message(core::LogLevel::Error, "world",
-                      "get_transform on stale or dead entity");
-    return false;
+    return refuse(core::FailureKind::NotFound, "get_transform",
+                  "on stale or dead entity");
   }
 
   return m_transforms.get(entity, outTransform, m_readStateIndex);
@@ -379,20 +369,17 @@ bool World::add_rigid_body(Entity entity, const RigidBody &rigidBody) noexcept {
   }
 
   if (!validate_rigid_body_ingress(rigidBody)) {
-    core::log_message(
-        core::LogLevel::Error, "world",
-        "add_rigid_body rejected non-finite or negative fields or an "
-        "unknown body type");
-    return false;
+    return refuse(
+        core::FailureKind::InvalidArgument, "add_rigid_body",
+        "rejected non-finite or negative fields or an unknown body type");
   }
 
   const Transform *transform = m_transforms.get_ptr(entity, m_readStateIndex);
   if (math::body_moves(rigidBody) && (transform != nullptr) &&
       (transform->parentId != kInvalidPersistentId)) {
-    core::log_message(core::LogLevel::Error, "world",
-                      "dynamic and kinematic rigid bodies must be transform "
-                      "roots");
-    return false;
+    return refuse(
+        core::FailureKind::InvalidArgument, "add_rigid_body",
+        "refused: dynamic and kinematic rigid bodies must be transform roots");
   }
 
   RigidBody sanitized = rigidBody;
@@ -429,8 +416,7 @@ bool World::add_rigid_body(Entity entity, const RigidBody &rigidBody) noexcept {
       hadBody ? kInvalidEntity
               : find_rigid_body_owner(entity, m_readStateIndex);
   if (!m_rigidBodies.add(entity, sanitized)) {
-    note_refusal(core::FailureKind::CapacityExhausted);
-    return false;
+    return refuse_full("add_rigid_body");
   }
   if (previousOwner != kInvalidEntity) {
     rederive_inverse_inertia(previousOwner);
@@ -589,10 +575,8 @@ void World::rederive_owner_inertia(Entity entity) noexcept {
 
 bool World::add_collider(Entity entity, const Collider &collider) noexcept {
   if (!validate_collider_ingress(collider)) {
-    core::log_message(
-        core::LogLevel::Error, "world",
-        "add_collider rejected non-finite or non-positive fields");
-    return false;
+    return refuse(core::FailureKind::InvalidArgument, "add_collider",
+                  "rejected non-finite or non-positive fields");
   }
 
   Collider sanitized = collider;
@@ -668,9 +652,8 @@ bool World::has_convex_hull_payload(Entity entity) const noexcept {
 bool World::add_mesh_component(Entity entity,
                                const MeshComponent &component) noexcept {
   if (!validate_mesh_component_ingress(component)) {
-    core::log_message(core::LogLevel::Error, "world",
-                      "add_mesh_component rejected non-finite fields");
-    return false;
+    return refuse(core::FailureKind::InvalidArgument, "add_mesh_component",
+                  "rejected non-finite fields");
   }
 
   MeshComponent sanitized = component;
@@ -681,8 +664,8 @@ bool World::add_mesh_component(Entity entity,
                   entity.index);
     log_entity_warning(m_entityPersistentIds[entity.index], message);
   }
-  return static_cast<bool>(add_component_checked(
-      m_meshComponents, entity, sanitized, "add_mesh_component"));
+  return add_component_checked(m_meshComponents, entity, sanitized,
+                               "add_mesh_component");
 }
 
 bool World::remove_mesh_component(Entity entity) noexcept {
@@ -728,8 +711,7 @@ bool World::add_foliage_patch_component(
   }
 
   if (!m_foliagePatches.add(entity, safe)) {
-    note_refusal(core::FailureKind::CapacityExhausted);
-    return false;
+    return refuse_full("add_foliage_patch_component");
   }
   return true;
 }
@@ -777,20 +759,16 @@ bool World::add_name_component(Entity entity,
   // author never wrote, and the entity's existing name stays in place.
   NameComponent safe{};
   if (!core::copy_string_strict(safe.name, sizeof(safe.name), component.name)) {
-    log_identity_overflow("add_name_component", "name",
-                          NameComponent::kMaxNameLength);
-    note_refusal(core::FailureKind::InvalidArgument);
-    return false;
+    return refuse_identity("add_name_component", "name",
+                           NameComponent::kMaxNameLength);
   }
 
   // A re-add overwrites the previous name; drop its lookup entry first.
   NameComponent previous{};
   const bool hadName = m_nameComponents.get(entity, &previous);
 
-  const bool ok = m_nameComponents.add(entity, safe);
-  if (!ok) {
-    note_refusal(core::FailureKind::CapacityExhausted);
-  }
+  const bool ok =
+      m_nameComponents.add(entity, safe) || refuse_full("add_name_component");
   if (ok) {
     if (hadName && (previous.name[0] != '\0') &&
         (std::strcmp(previous.name, safe.name) != 0)) {
@@ -868,16 +846,14 @@ Entity World::find_entity_by_name(const char *name) const noexcept {
 bool World::add_light_component(Entity entity,
                                 const LightComponent &component) noexcept {
   if (!math::light_type_known(static_cast<std::uint32_t>(component.type))) {
-    char message[96] = {};
-    std::snprintf(message, sizeof(message),
-                  "add_light_component rejected unknown light type %u",
+    char reason[64] = {};
+    std::snprintf(reason, sizeof(reason), "rejected unknown light type %u",
                   static_cast<unsigned int>(component.type));
-    core::log_message(core::LogLevel::Error, "world", message);
-    note_refusal(core::FailureKind::InvalidArgument);
-    return false;
+    return refuse(core::FailureKind::InvalidArgument, "add_light_component",
+                  reason);
   }
-  return static_cast<bool>(add_component_checked(
-      m_lightComponents, entity, component, "add_light_component"));
+  return add_component_checked(m_lightComponents, entity, component,
+                               "add_light_component");
 }
 
 bool World::remove_light_component(Entity entity) noexcept {
@@ -915,8 +891,8 @@ Entity World::light_entity_at(std::size_t index) const noexcept {
 
 bool World::add_point_light_component(
     Entity entity, const PointLightComponent &component) noexcept {
-  return static_cast<bool>(add_component_checked(
-      m_pointLights, entity, component, "add_point_light_component"));
+  return add_component_checked(m_pointLights, entity, component,
+                               "add_point_light_component");
 }
 
 bool World::remove_point_light_component(Entity entity) noexcept {
@@ -936,8 +912,8 @@ bool World::has_point_light_component(Entity entity) const noexcept {
 
 bool World::add_spot_light_component(
     Entity entity, const SpotLightComponent &component) noexcept {
-  return static_cast<bool>(add_component_checked(
-      m_spotLights, entity, component, "add_spot_light_component"));
+  return add_component_checked(m_spotLights, entity, component,
+                               "add_spot_light_component");
 }
 
 bool World::remove_spot_light_component(Entity entity) noexcept {
@@ -957,8 +933,8 @@ bool World::has_spot_light_component(Entity entity) const noexcept {
 
 bool World::add_reflection_probe_component(
     Entity entity, const ReflectionProbeComponent &component) noexcept {
-  return static_cast<bool>(add_component_checked(
-      m_reflectionProbes, entity, component, "add_reflection_probe_component"));
+  return add_component_checked(m_reflectionProbes, entity, component,
+                               "add_reflection_probe_component");
 }
 
 bool World::remove_reflection_probe_component(Entity entity) noexcept {
@@ -1010,8 +986,8 @@ World::get_reflection_probe_component_ptr(Entity entity) const noexcept {
 
 bool World::add_scene_capture_component(
     Entity entity, const SceneCaptureComponent &component) noexcept {
-  return static_cast<bool>(add_component_checked(
-      m_sceneCaptures, entity, component, "add_scene_capture_component"));
+  return add_component_checked(m_sceneCaptures, entity, component,
+                               "add_scene_capture_component");
 }
 
 bool World::remove_scene_capture_component(Entity entity) noexcept {
@@ -1084,17 +1060,13 @@ bool World::add_script_component(Entity entity,
   // and a truncated copy would name a different file, so a malformed list
   // (an unterminated path, a gap, a repeated script) is refused whole.
   if (!script_component_is_valid(component)) {
-    core::log_message(core::LogLevel::Error, "world",
-                      "add_script_component refused: a behaviour path is "
-                      "unterminated, the list has a gap, or a script "
-                      "repeats");
-    note_refusal(core::FailureKind::InvalidArgument);
-    return false;
+    return refuse(core::FailureKind::InvalidArgument, "add_script_component",
+                  "refused: a behaviour path is unterminated, the list has a "
+                  "gap, or a script repeats");
   }
 
   if (!m_scriptComponents.add(entity, component)) {
-    note_refusal(core::FailureKind::CapacityExhausted);
-    return false;
+    return refuse_full("add_script_component");
   }
   return true;
 }
@@ -1130,15 +1102,12 @@ bool World::add_animation_component(
   if (!core::copy_string_strict(safe.controllerPath,
                                 sizeof(safe.controllerPath),
                                 component.controllerPath)) {
-    log_identity_overflow("add_animation_component", "controllerPath",
-                          AnimationComponent::kMaxPathLength);
-    note_refusal(core::FailureKind::InvalidArgument);
-    return false;
+    return refuse_identity("add_animation_component", "controllerPath",
+                           AnimationComponent::kMaxPathLength);
   }
 
   if (!m_animationComponents.add(entity, safe)) {
-    note_refusal(core::FailureKind::CapacityExhausted);
-    return false;
+    return refuse_full("add_animation_component");
   }
   return true;
 }
@@ -1166,13 +1135,13 @@ World::get_animation_component_ptr(Entity entity) const noexcept {
 bool World::add_character_controller(
     Entity entity, const CharacterControllerComponent &component) noexcept {
   if (!character_controller_is_valid(component)) {
-    log_component_error("add_character_controller",
-                        "slope limit, step offset or skin width is out of "
-                        "its range");
-    return false;
+    return refuse(core::FailureKind::InvalidArgument,
+                  "add_character_controller",
+                  "slope limit, step offset or skin width is out of "
+                  "its range");
   }
-  return static_cast<bool>(add_component_checked(
-      m_characterControllers, entity, component, "add_character_controller"));
+  return add_component_checked(m_characterControllers, entity, component,
+                               "add_character_controller");
 }
 
 bool World::remove_character_controller(Entity entity) noexcept {
@@ -1198,13 +1167,12 @@ World::get_character_controller_ptr(Entity entity) noexcept {
 bool World::add_nav_mesh_surface(
     Entity entity, const NavMeshSurfaceComponent &component) noexcept {
   if (!nav_mesh_surface_is_valid(component)) {
-    log_component_error("add_nav_mesh_surface",
-                        "the volume or agent settings cannot bake, or the "
-                        "path names no .navmesh file");
-    return false;
+    return refuse(core::FailureKind::InvalidArgument, "add_nav_mesh_surface",
+                  "the volume or agent settings cannot bake, or the "
+                  "path names no .navmesh file");
   }
-  return static_cast<bool>(add_component_checked(
-      m_navMeshSurfaces, entity, component, "add_nav_mesh_surface"));
+  return add_component_checked(m_navMeshSurfaces, entity, component,
+                               "add_nav_mesh_surface");
 }
 
 bool World::remove_nav_mesh_surface(Entity entity) noexcept {
@@ -1240,13 +1208,11 @@ Entity World::nav_mesh_surface_entity_at(std::size_t index) const noexcept {
 bool World::add_nav_agent(Entity entity,
                           const NavAgentComponent &component) noexcept {
   if (!nav_agent_is_valid(component)) {
-    log_component_error("add_nav_agent",
-                        "a speed, acceleration, angular speed, stopping "
-                        "distance or base offset is out of range");
-    return false;
+    return refuse(core::FailureKind::InvalidArgument, "add_nav_agent",
+                  "a speed, acceleration, angular speed, stopping "
+                  "distance or base offset is out of range");
   }
-  return static_cast<bool>(
-      add_component_checked(m_navAgents, entity, component, "add_nav_agent"));
+  return add_component_checked(m_navAgents, entity, component, "add_nav_agent");
 }
 
 bool World::remove_nav_agent(Entity entity) noexcept {
@@ -1266,13 +1232,12 @@ bool World::has_nav_agent(Entity entity) const noexcept {
 bool World::add_audio_source(Entity entity,
                              const AudioSourceComponent &component) noexcept {
   if (!audio_source_is_valid(component)) {
-    log_component_error("add_audio_source",
-                        "a volume, pitch, minimum distance or rolloff is out "
-                        "of range, or the bus is not one this build knows");
-    return false;
+    return refuse(core::FailureKind::InvalidArgument, "add_audio_source",
+                  "a volume, pitch, minimum distance or rolloff is out "
+                  "of range, or the bus is not one this build knows");
   }
-  return static_cast<bool>(add_component_checked(m_audioSources, entity,
-                                                 component, "add_audio_source"));
+  return add_component_checked(m_audioSources, entity, component,
+                               "add_audio_source");
 }
 
 bool World::remove_audio_source(Entity entity) noexcept {
@@ -1291,8 +1256,8 @@ bool World::get_audio_source(Entity entity,
 
 bool World::add_spring_arm(Entity entity,
                            const SpringArmComponent &component) noexcept {
-  return static_cast<bool>(
-      add_component_checked(m_springArms, entity, component, "add_spring_arm"));
+  return add_component_checked(m_springArms, entity, component,
+                               "add_spring_arm");
 }
 
 bool World::remove_spring_arm(Entity entity) noexcept {
@@ -1337,16 +1302,14 @@ World::get_spring_arm_ptr(Entity entity) const noexcept {
 bool World::add_camera_component(Entity entity,
                                  const CameraComponent &component) noexcept {
   if (!math::camera_projection_known(component.projection)) {
-    char message[96] = {};
-    std::snprintf(message, sizeof(message),
-                  "add_camera_component rejected unknown projection %u",
+    char reason[64] = {};
+    std::snprintf(reason, sizeof(reason), "rejected unknown projection %u",
                   static_cast<unsigned int>(component.projection));
-    core::log_message(core::LogLevel::Error, "world", message);
-    note_refusal(core::FailureKind::InvalidArgument);
-    return false;
+    return refuse(core::FailureKind::InvalidArgument, "add_camera_component",
+                  reason);
   }
-  return static_cast<bool>(add_component_checked(
-      m_cameraComponents, entity, component, "add_camera_component"));
+  return add_component_checked(m_cameraComponents, entity, component,
+                               "add_camera_component");
 }
 
 bool World::remove_camera_component(Entity entity) noexcept {
@@ -1413,8 +1376,8 @@ bool World::get_collider_range(std::size_t startIndex, std::size_t count,
 
 bool World::add_sky_light_component(
     Entity entity, const SkyLightComponent &component) noexcept {
-  return static_cast<bool>(add_component_checked(m_skyLights, entity, component,
-                                                 "add_sky_light_component"));
+  return add_component_checked(m_skyLights, entity, component,
+                               "add_sky_light_component");
 }
 
 bool World::remove_sky_light_component(Entity entity) noexcept {
@@ -1454,16 +1417,13 @@ World::get_sky_light_component_ptr(Entity entity) const noexcept {
 bool World::add_tag_set_component(Entity entity,
                                   const TagSetComponent &component) noexcept {
   if (!tag_set_is_valid(component)) {
-    core::log_message(core::LogLevel::Error, "world",
-                      "add_tag_set_component rejected a tag set: each tag is "
-                      "1 to 31 bytes of letters, digits, '_', '-' or '.', at "
-                      "most 8, "
-                      "none repeated ignoring case");
-    note_refusal(core::FailureKind::InvalidArgument);
-    return false;
+    return refuse(
+        core::FailureKind::InvalidArgument, "add_tag_set_component",
+        "rejected a tag set: each tag is 1 to 31 bytes of letters, digits, "
+        "'_', '-' or '.', at most 8, none repeated ignoring case");
   }
-  return static_cast<bool>(add_component_checked(m_tagSets, entity, component,
-                                                 "add_tag_set_component"));
+  return add_component_checked(m_tagSets, entity, component,
+                               "add_tag_set_component");
 }
 
 bool World::remove_tag_set_component(Entity entity) noexcept {
@@ -1518,15 +1478,13 @@ std::size_t World::find_entities_by_tag(const char *tag, Entity *out,
 bool World::add_script_properties(
     Entity entity, const ScriptPropertiesComponent &component) noexcept {
   if (!script_properties_are_valid(component)) {
-    core::log_message(core::LogLevel::Error, "world",
-                      "add_script_properties rejected an override set: each "
-                      "name is a Lua identifier of at most 31 bytes, named "
-                      "once, at most 16, each value a known type");
-    note_refusal(core::FailureKind::InvalidArgument);
-    return false;
+    return refuse(
+        core::FailureKind::InvalidArgument, "add_script_properties",
+        "rejected an override set: each name is a Lua identifier of at most 31 "
+        "bytes, named once, at most 16, each value a known type");
   }
-  return static_cast<bool>(add_component_checked(
-      m_scriptProperties, entity, component, "add_script_properties"));
+  return add_component_checked(m_scriptProperties, entity, component,
+                               "add_script_properties");
 }
 
 bool World::remove_script_properties(Entity entity) noexcept {

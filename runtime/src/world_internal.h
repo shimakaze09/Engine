@@ -1,12 +1,15 @@
 // Declares World-private helpers shared by the world_* translation units:
-// name-lookup slot states, local-to-world seeding, and error logging.
+// name-lookup slot states, local-to-world seeding, and the one way a call
+// on the World is refused.
 
 #pragma once
 
 #include <cstdint>
 #include <cstdio>
 
+#include "engine/core/diagnostic.h"
 #include "engine/core/logging.h"
+#include "engine/core/status.h"
 #include "engine/math/transform.h"
 #include "engine/runtime/world_component_types.h"
 
@@ -27,12 +30,24 @@ inline WorldTransform world_transform_from_local(
   return world;
 }
 
-/// Formats and logs one world component-API failure.
-inline void log_component_error(const char *label,
-                                const char *reason) noexcept {
-  char message[128] = {};
+/// Refuses one call on the World: logs an Error naming the call and the
+/// reason, with the category in the record for whoever reads more than the
+/// text. False, for the call to answer with.
+inline bool refuse(core::FailureKind kind, const char *label,
+                   const char *reason) noexcept {
+  char message[256] = {};
   std::snprintf(message, sizeof(message), "%s %s", label, reason);
-  core::log_message(core::LogLevel::Error, "world", message);
+  core::Diagnostic record =
+      core::make_diagnostic(core::LogLevel::Error, "world", message);
+  record.kind = kind;
+  core::log_diagnostic(record);
+  return false;
+}
+
+/// Refuses an add whose component table has no slot left.
+inline bool refuse_full(const char *label) noexcept {
+  return refuse(core::FailureKind::CapacityExhausted, label,
+                "component storage is full");
 }
 
 } // namespace engine::runtime

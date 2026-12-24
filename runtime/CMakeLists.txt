@@ -115,3 +115,5 @@ engine_add_module_library(engine_runtime
     engine_audio
     PCH src/pch.h
 )
+
+engine_add_test_hooks(engine_runtime)

@@ -15,6 +15,7 @@
 #include "engine/runtime/physics_bridge.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
+#include "world_test_hooks.h"
 
 namespace {
 
@@ -1431,11 +1432,13 @@ int verify_subtree_operations_cost_the_subtree() {
   // unrelated transforms that must never be scanned.
   constexpr std::uint64_t kBudget = 6U * kSubtree + 64U;
 
-  std::uint64_t before = world->hierarchy_visits();
+  std::uint64_t before =
+      engine::runtime::WorldTestAccess::hierarchy_visits(*world);
   std::size_t members = 0U;
   world->for_each_subtree_member(root,
                                  [&members](Entity) noexcept { ++members; });
-  std::uint64_t visits = world->hierarchy_visits() - before;
+  std::uint64_t visits =
+      engine::runtime::WorldTestAccess::hierarchy_visits(*world) - before;
   if ((members != kSubtree + 1U) || (visits > kBudget)) {
     std::fprintf(stderr,
                  "FAIL: subtree enumeration visited %llu nodes for %zu "
@@ -1445,10 +1448,10 @@ int verify_subtree_operations_cost_the_subtree() {
     return 266;
   }
 
-  before = world->hierarchy_visits();
+  before = engine::runtime::WorldTestAccess::hierarchy_visits(*world);
   std::size_t children = 0U;
   world->for_each_child(root, [&children](Entity) noexcept { ++children; });
-  visits = world->hierarchy_visits() - before;
+  visits = engine::runtime::WorldTestAccess::hierarchy_visits(*world) - before;
   if ((children != kChildren) || (visits > kChildren)) {
     std::fprintf(stderr, "FAIL: child listing visited %llu nodes for %zu\n",
                  static_cast<unsigned long long>(visits), children);
@@ -1457,11 +1460,11 @@ int verify_subtree_operations_cost_the_subtree() {
 
   // Deferred queue during Simulation: the subtree is queued in O(K).
   world->begin_update_phase();
-  before = world->hierarchy_visits();
+  before = engine::runtime::WorldTestAccess::hierarchy_visits(*world);
   if (!world->destroy_entity(root)) {
     return 268;
   }
-  visits = world->hierarchy_visits() - before;
+  visits = engine::runtime::WorldTestAccess::hierarchy_visits(*world) - before;
   if ((world->pending_destroy_count() != kSubtree + 1U) || (visits > kBudget)) {
     std::fprintf(stderr,
                  "FAIL: deferred subtree destroy visited %llu nodes, queued "
@@ -1478,10 +1481,10 @@ int verify_subtree_operations_cost_the_subtree() {
   world->begin_transform_phase();
   world->end_frame_phase();
   // The flush (EndPlay) tears the subtree down in O(K).
-  before = world->hierarchy_visits();
+  before = engine::runtime::WorldTestAccess::hierarchy_visits(*world);
   world->begin_end_play_phase();
   world->end_end_play_phase();
-  visits = world->hierarchy_visits() - before;
+  visits = engine::runtime::WorldTestAccess::hierarchy_visits(*world) - before;
   if ((world->alive_entity_count() != aliveBefore - kSubtree - 1U) ||
       world->is_alive(root) || !world->is_alive(other) || (visits > kBudget)) {
     std::fprintf(stderr,
@@ -1494,11 +1497,11 @@ int verify_subtree_operations_cost_the_subtree() {
 
   // Immediate destroy of the other root and its child, after the index
   // was maintained incrementally through the flush: still O(K).
-  before = world->hierarchy_visits();
+  before = engine::runtime::WorldTestAccess::hierarchy_visits(*world);
   if (!world->destroy_entity(other)) {
     return 272;
   }
-  visits = world->hierarchy_visits() - before;
+  visits = engine::runtime::WorldTestAccess::hierarchy_visits(*world) - before;
   if ((visits > 32U) || (world->alive_entity_count() != kBystanders)) {
     std::fprintf(stderr, "FAIL: immediate destroy visited %llu nodes\n",
                  static_cast<unsigned long long>(visits));
