@@ -86,10 +86,21 @@ std::uint32_t next_generation(std::uint32_t generation) noexcept {
   return generation == 0U ? 1U : generation;
 }
 
+/// Empties `entry`, whose program the caller has released, and gives it
+/// `generation`.
+void clear_shader_entry(ShaderEntry &entry, std::uint32_t generation) noexcept {
+  // WORKAROUND: GCC 13.3 and 14.2 crash on the second `x = T{}` in one file
+  // when T holds a defaulted array of structs with a default that is no
+  // literal, here ShaderDefineCopy::stages; 13.4 and 15.1 do not. Assigning
+  // a named value is safe with all of them.
+  const ShaderEntry empty{};
+  entry = empty;
+  entry.generation = generation;
+}
+
 void reset_shader_entry(std::size_t index) noexcept {
-  const std::uint32_t generation = next_generation(g_entries[index].generation);
-  g_entries[index] = ShaderEntry{};
-  g_entries[index].generation = generation;
+  clear_shader_entry(g_entries[index],
+                     next_generation(g_entries[index].generation));
 }
 
 bool is_current_handle(ShaderProgramHandle handle) noexcept {
@@ -605,9 +616,7 @@ ShaderProgramHandle load_shader_program_internal(
   }
 
   ShaderEntry &entry = g_entries[slot];
-  const std::uint32_t generation = entry.generation;
-  entry = ShaderEntry{};
-  entry.generation = generation;
+  clear_shader_entry(entry, entry.generation);
   safe_copy_path(entry.vertPath, vertPath);
   safe_copy_path(entry.fragPath, fragPath);
   if (defineCount > 0U) {
