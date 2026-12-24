@@ -227,20 +227,6 @@ void push_console_namespace(lua_State *state) noexcept {
   lua_setfield(state, LUA_REGISTRYINDEX, kConsoleKey);
 }
 
-void replace_engine_with_writable_copy(lua_State *state) noexcept {
-  lua_getglobal(state, "engine");
-  const int original = lua_absindex(state, -1);
-  lua_newtable(state);
-  lua_pushnil(state);
-  while (lua_next(state, original) != 0) {
-    lua_pushvalue(state, -2);
-    lua_insert(state, -2);
-    lua_rawset(state, -4);
-  }
-  lua_setglobal(state, "engine");
-  lua_pop(state, 1);
-}
-
 bool push_running_namespace(lua_State *state, int level) noexcept {
   lua_Debug frame{};
   if ((lua_getstack(state, level, &frame) == 0) ||

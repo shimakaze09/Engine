@@ -18,6 +18,10 @@ extern "C" {
 #include "runtime_binding.h"
 #include "engine/scripting/services/timer_services.h"
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "lua_timers_test_hooks.h"
+#endif
+
 namespace engine::scripting {
 namespace {
 
@@ -187,17 +191,6 @@ void clear_lua_timer_bindings(lua_State *fallbackState) noexcept {
   }
 }
 
-std::size_t active_lua_timer_ref_count() noexcept {
-  ensure_timer_refs_init();
-  std::size_t count = 0U;
-  for (const auto &timerRef : g_timerLuaRefs) {
-    if (timerRef.registryRef != LUA_NOREF) {
-      ++count;
-    }
-  }
-  return count;
-}
-
 void dispatch_lua_timers(lua_State *state) noexcept {
   if ((state == nullptr) || !runtime_bound()) {
     return;
@@ -207,5 +200,18 @@ void dispatch_lua_timers(lua_State *state) noexcept {
   static_cast<void>(
       runtime_binding().timerServices->timer_dispatch(runtime_binding().world));
 }
+
+#if defined(ENGINE_TEST_HOOKS)
+std::size_t active_timer_ref_count() noexcept {
+  ensure_timer_refs_init();
+  std::size_t count = 0U;
+  for (const auto &timerRef : g_timerLuaRefs) {
+    if (timerRef.registryRef != LUA_NOREF) {
+      ++count;
+    }
+  }
+  return count;
+}
+#endif
 
 } // namespace engine::scripting

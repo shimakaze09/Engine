@@ -63,11 +63,16 @@ extern "C" {
 #include "engine/core/logging.h"
 #include "engine/core/mem_tracker.h"
 #include "engine/core/string_util.h"
+#include "engine/core/test_counter.h"
 #include "engine/core/thread_affinity.h"
 #include "engine/core/vfs.h"
 #include "engine/math/quat.h"
 #include "engine/scripting/services/audio_services.h"
 #include "engine/scripting/services/world_services.h"
+
+#if defined(ENGINE_TEST_HOOKS)
+#include "scripting_test_hooks.h"
+#endif
 
 namespace engine::scripting {
 
@@ -96,6 +101,7 @@ struct WatchedScript final {
 constexpr std::size_t kMaxWatchedScripts = 16U;
 WatchedScript g_watchedScripts[kMaxWatchedScripts] = {};
 std::size_t g_watchedScriptCount = 0U;
+core::TestCounter g_scriptMtimeReads{};
 
 /// Returns the Lua state owned by the scripting context.
 lua_State *lua_state() noexcept { return current_lua_state(); }
@@ -117,34 +123,6 @@ int scripting_lua_panic(lua_State *state) noexcept {
                 "unprotected lua error, aborting: %s",
                 (message != nullptr) ? message : "unknown lua error");
   core::log_message(core::LogLevel::Fatal, "scripting", logBuffer);
-  return 0;
-}
-
-/// Carries one global-function invocation into the protected trampoline.
-struct GlobalCallArgs final {
-  const char *name = nullptr;
-  bool hasArg = false;
-  float arg = 0.0F;
-  bool called = false;
-};
-
-/// Protected trampoline: looks up the name among the host scripts'
-/// namespaces, pushes the optional float argument, and calls it; records
-/// whether a function was found so metamethods and allocation failures
-/// stay catchable.
-int global_call_trampoline(lua_State *state) noexcept {
-  auto *args = static_cast<GlobalCallArgs *>(lua_touserdata(state, 1));
-  push_host_global(state, args->name);
-  if (lua_isfunction(state, -1) == 0) {
-    return 0;
-  }
-  args->called = true;
-  int nargs = 0;
-  if (args->hasArg) {
-    lua_pushnumber(state, static_cast<lua_Number>(args->arg));
-    nargs = 1;
-  }
-  lua_call(state, nargs, 0);
   return 0;
 }
 
@@ -360,6 +338,7 @@ int open_libraries_trampoline(lua_State *state) noexcept {
 /// when the path is mounted, so a script under a content root away from
 /// the cwd, as every opened project's is, hot-reloads like one beside it.
 std::int64_t script_file_mtime_ns(const char *path) noexcept {
+  g_scriptMtimeReads.count();
   char osPath[1024] = {};
   if (!resolve_script_os_path(path, osPath, sizeof(osPath))) {
     return 0;
@@ -369,7 +348,7 @@ std::int64_t script_file_mtime_ns(const char *path) noexcept {
 
 } // namespace
 
-/// Accounting lua_Alloc: sandbox-gated cap, wrap-safe, counted from creation.
+/// Accounting lua_Alloc: capped, wrap-safe, counted from creation.
 void *scripting_lua_alloc(void * /*ud*/, void *ptr, std::size_t osize,
                           std::size_t nsize) noexcept {
   if (ptr == nullptr) {
@@ -387,7 +366,7 @@ void *scripting_lua_alloc(void * /*ud*/, void *ptr, std::size_t osize,
     const std::size_t growth = nsize - osize;
     const std::size_t headroom =
         std::numeric_limits<std::size_t>::max() - g_memoryUsed;
-    if (debug_sandbox_enabled() && (g_memoryLimit != 0U) &&
+    if ((g_memoryLimit != 0U) &&
         ((growth > headroom) || ((g_memoryUsed + growth) > g_memoryLimit))) {
       return nullptr;
     }
@@ -560,94 +539,6 @@ void reset_run_state() noexcept {
   g_watchedScriptCount = 0U;
 }
 
-/// Loads the requested resource for script.
-bool load_script(const char *path) noexcept {
-  ENGINE_ASSERT_MAIN_THREAD();
-  lua_State *state = lua_state();
-  if (state == nullptr) {
-    core::log_message(core::LogLevel::Error, "scripting",
-                      "scripting not initialized");
-    return false;
-  }
-
-  if (path == nullptr) {
-    core::log_message(core::LogLevel::Error, "scripting",
-                      "script path is null");
-    return false;
-  }
-
-  if (!protected_load_host_chunk(state, path, "load_script")) {
-    return false;
-  }
-
-  arm_debug_lua_hook(state);
-
-  if (!traced_pcall(state, 0, 0)) {
-    log_lua_error("load_script");
-    return false;
-  }
-
-  if (debug_instruction_budget_exhausted()) {
-    core::log_message(core::LogLevel::Error, "scripting",
-                      "load_script: CPU instruction budget exhausted");
-    return false;
-  }
-
-  return true;
-}
-
-bool call_script_function(const char *name) noexcept {
-  ENGINE_ASSERT_MAIN_THREAD();
-  lua_State *state = lua_state();
-  if (state == nullptr) {
-    core::log_message(core::LogLevel::Error, "scripting",
-                      "scripting not initialized");
-    return false;
-  }
-
-  if (name == nullptr) {
-    core::log_message(core::LogLevel::Error, "scripting",
-                      "script function name is null");
-    return false;
-  }
-
-  GlobalCallArgs args{};
-  args.name = name;
-  if (!protected_engine_dispatch(state, &global_call_trampoline, &args, 0,
-                                 "call_script_function")) {
-    return false;
-  }
-
-  return args.called;
-}
-
-bool call_script_function_float(const char *name, float arg) noexcept {
-  ENGINE_ASSERT_MAIN_THREAD();
-  lua_State *state = lua_state();
-  if (state == nullptr) {
-    core::log_message(core::LogLevel::Error, "scripting",
-                      "scripting not initialized");
-    return false;
-  }
-
-  if (name == nullptr) {
-    core::log_message(core::LogLevel::Error, "scripting",
-                      "script function name is null");
-    return false;
-  }
-
-  GlobalCallArgs args{};
-  args.name = name;
-  args.hasArg = true;
-  args.arg = arg;
-  if (!protected_engine_dispatch(state, &global_call_trampoline, &args, 0,
-                                 "call_script_function_float")) {
-    return false;
-  }
-
-  return args.called;
-}
-
 void dispatch_physics_callbacks(const core::Entity *pairData,
                                 std::size_t pairCount) noexcept {
   dispatch_collision_handlers(lua_state(), pairData, pairCount,
@@ -674,8 +565,6 @@ void set_simulation_clock(const core::SimulationClock &clock) noexcept {
     refill_debug_instruction_budget();
   }
 }
-
-const core::SimulationClock &simulation_clock() noexcept { return g_clock; }
 
 void dispatch_timers() noexcept {
   ENGINE_ASSERT_MAIN_THREAD();
@@ -713,12 +602,6 @@ void clear_coroutines() noexcept { clear_lua_coroutines(lua_state()); }
 // reset is rejected instead of aliasing a same-numbered replacement pool.
 void clear_entity_pools() noexcept { reset_entity_pool_bindings(); }
 
-std::size_t active_timer_ref_count() noexcept {
-  return active_lua_timer_ref_count();
-}
-
-std::size_t active_entity_pool_count() noexcept { return pool_slot_count(); }
-
 /// Adds a script to the hot-reload watch table (or refreshes its mtime when
 /// already watched). Watching a new file no longer drops earlier watches;
 /// the table is capped and overflow is logged.
@@ -752,32 +635,6 @@ void watch_script_file(const char *path) noexcept {
   }
   entry.mtime = script_file_mtime_ns(path);
   ++g_watchedScriptCount;
-}
-
-// #115c: portable rejection proof for watch_script_file's copy_path_strict
-// call — unlike require/load_scene/add_script_component,
-// watching a path never reads the file at registration time, so proving
-// rejection needs no on-disk fixture at the truncated length and sidesteps
-// the Windows MAX_PATH staging problem that left this call site's rejection
-// unpinned by a red regression. A synthetic over-long string leaves this
-// count unchanged; a normal path grows it by exactly one.
-std::size_t watched_script_count() noexcept { return g_watchedScriptCount; }
-
-namespace {
-
-int writable_engine_trampoline(lua_State *state) noexcept {
-  replace_engine_with_writable_copy(state);
-  return 0;
-}
-
-} // namespace
-
-bool allow_engine_stubs_for_tests() noexcept {
-  ENGINE_ASSERT_MAIN_THREAD();
-  lua_State *state = lua_state();
-  return (state != nullptr) &&
-         protected_c_operation(state, &writable_engine_trampoline, nullptr, 0,
-                               "allow_engine_stubs_for_tests");
 }
 
 /// Polls every watched script and reloads the ones whose mtime changed.
@@ -823,17 +680,7 @@ void check_script_reload() noexcept {
   }
 }
 
-// --- Sandbox configuration ---
-
-/// Enables/disables the sandbox; the creation-time allocator enforces the
-/// memory cap immediately whenever the sandbox is switched on.
-void set_sandbox_enabled(bool enabled) noexcept {
-  set_debug_sandbox_enabled(enabled);
-  refresh_lua_hook();
-}
-
-/// Returns whether is sandbox enabled.
-bool is_sandbox_enabled() noexcept { return debug_sandbox_enabled(); }
+// --- Sandbox limits ---
 
 /// Sets the requested value for instruction limit.
 void set_instruction_limit(int limit) noexcept {
@@ -841,13 +688,21 @@ void set_instruction_limit(int limit) noexcept {
   refresh_lua_hook();
 }
 
-int get_instruction_limit() noexcept { return debug_instruction_limit(); }
-
 /// Sets the requested value for memory limit.
 void set_memory_limit(std::size_t limit) noexcept { g_memoryLimit = limit; }
 
+std::size_t get_memory_used() noexcept { return g_memoryUsed; }
+
+#if defined(ENGINE_TEST_HOOKS)
+const core::SimulationClock &simulation_clock() noexcept { return g_clock; }
+
 std::size_t get_memory_limit() noexcept { return g_memoryLimit; }
 
-std::size_t get_memory_used() noexcept { return g_memoryUsed; }
+std::size_t watched_script_count() noexcept { return g_watchedScriptCount; }
+
+std::uint64_t entity_script_mtime_polls() noexcept {
+  return g_scriptMtimeReads.total();
+}
+#endif
 
 } // namespace engine::scripting

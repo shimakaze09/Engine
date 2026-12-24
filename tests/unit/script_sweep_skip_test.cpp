@@ -13,6 +13,7 @@
 #include "engine/runtime/scripting_bridge.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 namespace {
 

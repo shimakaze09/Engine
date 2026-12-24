@@ -11,7 +11,7 @@
   "runtime/src/scripting_bridge.cpp": 1171,
   "runtime/src/world_components.cpp": 1548,
   "scripting/src/dap_server.cpp": 1009,
-  "scripting/src/entity_script_bindings.cpp": 1430
+  "scripting/src/entity_script_bindings.cpp": 1426
  },
  "functions": {
   "audio/src/audio.cpp": {
@@ -996,7 +996,7 @@
     "lines": [62]
    },
    "scripting_debug_hook": {
-    "cognitive": [37],
+    "cognitive": [36],
     "lines": [92],
     "nesting": [5]
    }

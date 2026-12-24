@@ -74,6 +74,6 @@ There were three ways to do it in Lua 5.4:
   had none; the tests that did were migrated.
 - No script can stub an engine function. A test that loads a sample
   module against stubs calls `allow_engine_stubs_for_tests()`, which
-  gives the scripts loaded after it a writable copy of `engine`; the
-  player and the editor never call it.
+  gives the scripts loaded after it a writable copy of `engine`; it is a
+  test hook, which a build without the tests does not contain.
 - A Lua update re-applies the patch, or the configure stops.

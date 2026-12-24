@@ -16,6 +16,7 @@
 #include "engine/core/logging.h"
 #include "engine/core/project_data.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 namespace {
 

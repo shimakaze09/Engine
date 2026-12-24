@@ -10,6 +10,7 @@
 #include "engine/core/platform.h"
 #include "engine/core/vfs.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 #include <chrono>
 #include <cstdio>

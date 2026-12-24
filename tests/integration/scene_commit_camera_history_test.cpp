@@ -22,6 +22,7 @@
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 #include <chrono>
 #include <cstdio>

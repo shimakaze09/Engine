@@ -13,6 +13,7 @@
 #include "engine/runtime/world.h"
 #include "engine/scripting/bindable_api.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 #include <SDL3/SDL.h>
 

@@ -15,6 +15,10 @@
 #include <cstdint>
 #include <cstdio>
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "entity_pool_bindings_test_hooks.h"
+#endif
+
 namespace engine::scripting {
 namespace {
 
@@ -230,6 +234,8 @@ void reset_entity_pool_bindings() noexcept {
   g_poolsFullReported = false;
 }
 
-std::size_t pool_slot_count() noexcept { return g_entityPoolCount; }
+#if defined(ENGINE_TEST_HOOKS)
+std::size_t active_entity_pool_count() noexcept { return g_entityPoolCount; }
+#endif
 
 } // namespace engine::scripting

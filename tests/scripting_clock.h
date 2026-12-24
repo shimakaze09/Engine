@@ -9,6 +9,7 @@
 
 #include "engine/core/simulation_clock.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 namespace engine::tests {
 

@@ -11,6 +11,7 @@
 #include "../test_harness.h"
 #include "engine/scripting/scripting.h"
 #include "lua_state.h"
+#include "scripting_test_hooks.h"
 
 namespace {
 
@@ -51,12 +52,12 @@ void test_tiny_cap_fails_initialization(engine::tests::TestContext &ctx) {
   ctx.check(sc::get_memory_used() == 0U, "shutdown resets accounted bytes");
 }
 
-/// Accounting must run even when the sandbox is disabled before creation.
-void test_accounting_with_sandbox_disabled(engine::tests::TestContext &ctx) {
-  sc::set_sandbox_enabled(false);
-  ctx.check(sc::initialize_scripting(), "initialization with sandbox off");
+/// Accounting must run for a VM made without a cap too.
+void test_accounting_without_a_cap(engine::tests::TestContext &ctx) {
+  sc::set_memory_limit(0U);
+  ctx.check(sc::initialize_scripting(), "initialization without a cap");
   ctx.check(sc::get_memory_used() > 0U,
-            "allocations are accounted while the sandbox is disabled");
+            "allocations are accounted while nothing caps them");
 }
 
 /// Exact grow/in-place/shrink/free accounting on the production allocator.
@@ -85,7 +86,6 @@ void test_direct_alloc_boundaries(engine::tests::TestContext &ctx) {
 
 /// An over-limit grow is rejected leaving accounting and the block intact.
 void test_cap_rejection(engine::tests::TestContext &ctx) {
-  sc::set_sandbox_enabled(true);
   void *block = sc::scripting_lua_alloc(nullptr, nullptr, 0U, 256U);
   ctx.check(block != nullptr, "pre-cap 256-byte allocation succeeds");
   const std::size_t used = sc::get_memory_used();
@@ -159,7 +159,7 @@ int main() {
   engine::tests::TestContext ctx;
 
   test_tiny_cap_fails_initialization(ctx);
-  test_accounting_with_sandbox_disabled(ctx);
+  test_accounting_without_a_cap(ctx);
   test_direct_alloc_boundaries(ctx);
   test_cap_rejection(ctx);
   test_zero_limit_unlimited(ctx);
@@ -167,7 +167,6 @@ int main() {
   test_gc_shrink_path(ctx);
 
   sc::set_memory_limit(kDefaultLimit);
-  sc::set_sandbox_enabled(true);
   sc::shutdown_scripting();
   static_cast<void>(std::remove(kScriptPath));
   return ctx.finish("scripting_allocator");

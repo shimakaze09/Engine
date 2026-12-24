@@ -836,7 +836,7 @@ def check_stale_scripting_domains(used: set[tuple[str, str]]) -> list[Finding]:
 SCRIPTING_OPEN_CORE = frozenset({
     "asset_identity", "diagnostic", "entity", "hash", "json", "key_names",
     "logging", "mem_tracker", "simulation_clock", "string_util",
-    "text_parse", "thread_affinity",
+    "test_counter", "text_parse", "thread_affinity",
 })
 SCRIPTING_CORE_SYSTEMS: dict[str, dict[str, str]] = {
     "atomic_file": {
@@ -855,7 +855,9 @@ SCRIPTING_CORE_SYSTEMS: dict[str, dict[str, str]] = {
         "scripting/src/scripting.cpp": "the generated action and axis reads"},
     "input_map": {"scripting/src/input_bindings.cpp": "the input map bindings"},
     "loopback_socket": {
-        "scripting/src/dap_server.cpp": "the debugger's loopback transport"},
+        "scripting/src/dap_server.cpp": "the debugger's loopback transport",
+        "scripting/test_hooks/dap_server_test_hooks.h":
+            "the write to a client a suite replaces"},
     "project_data": {
         "scripting/src/input_bindings.cpp":
             "a named input config resolves under the project data folder"},

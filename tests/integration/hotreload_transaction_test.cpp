@@ -25,6 +25,7 @@
 #include "engine/runtime/world.h"
 #include "engine/scripting/runtime_services.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 namespace {
 
@@ -561,11 +562,9 @@ int main() {
 
   // --- Instruction budget failure rolls back ---
   {
-    sc::set_sandbox_enabled(true);
     sc::set_instruction_limit(5000);
     ctx.check(rewrite_script(kBudgetFailure), "write budget-failure reload");
     sc::check_script_reload();
-    sc::set_sandbox_enabled(false);
     sc::set_instruction_limit(0);
     ctx.check(world->get_name_component(marker, &name) &&
                   (std::strcmp(name.name, "Third") == 0),

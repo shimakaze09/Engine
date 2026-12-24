@@ -13,6 +13,7 @@
 #include "engine/core/logging.h"
 #include "engine/core/platform_event.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 namespace {
 

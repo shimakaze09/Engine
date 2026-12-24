@@ -62,6 +62,7 @@
 #include "engine/runtime/world.h"
 #include "engine/scripting/script_limits.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 namespace {
 

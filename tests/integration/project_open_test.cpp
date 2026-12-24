@@ -17,6 +17,7 @@
 // The bundled sample project opens and its document is in canonical form.
 
 #include "engine/project.h"
+#include "scripting_test_hooks.h"
 
 #include <cstdio>
 #include <cstring>

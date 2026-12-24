@@ -199,11 +199,11 @@ bool g_coroutineFullReported = false;
 // already copies the creating thread's hookmask/hook/basehookcount into
 // the new thread, so a raw coroutine created while the shared debug/
 // sandbox hook is armed is not fully unhooked. The gap that survives that
-// inheritance is staleness: a coroutine created before sandboxing turns on
-// (or before an instruction limit is set) freezes that no-hook state
-// forever, since nothing re-applies the CURRENT hook configuration to it
-// on a later resume the way engine.start_coroutine's tracked coroutines
-// get via refreshLuaHook before every resume. Wrapping both create (belt)
+// inheritance is staleness: a coroutine created before an instruction limit
+// is set freezes that no-hook state forever, since nothing re-applies the
+// CURRENT hook configuration to it on a later resume the way
+// engine.start_coroutine's tracked coroutines get via refreshLuaHook before
+// every resume. Wrapping both create (belt)
 // and resume (suspenders, and the one that actually closes the staleness
 // gap) gives raw coroutines the identical before-every-resume guarantee.
 

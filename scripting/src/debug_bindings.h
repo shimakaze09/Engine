@@ -43,8 +43,7 @@ bool debug_instruction_budget_exhausted() noexcept;
 /// own. The first skip in a frame logs one Warning naming `context`.
 bool skip_dispatch_for_spent_budget(const char *context) noexcept;
 /// Refills the shared per-frame instruction budget; called when the
-/// published clock's frame index changes and on limit/sandbox
-/// reconfiguration.
+/// published clock's frame index changes and when the limit does.
 void refill_debug_instruction_budget() noexcept;
 /// Applies the current hook configuration to an explicit Lua thread; hooks
 /// are per-thread in Lua 5.4, so coroutines must arm them before resuming.
@@ -76,13 +75,8 @@ void debugger_clear_breakpoints_for_source(const char *file) noexcept;
 /// False when the table is full, or `file` is empty or too long to hold.
 bool debugger_add_breakpoint(const char *file, int line) noexcept;
 
-/// Updates the sandbox-enabled flag used by the debug hook.
-void set_debug_sandbox_enabled(bool enabled) noexcept;
-/// Returns the sandbox-enabled flag used by the debug hook.
-bool debug_sandbox_enabled() noexcept;
-/// Updates the instruction limit used by the debug hook.
+/// Sets the instruction limit the debug hook enforces (0 = unlimited) and
+/// refills the frame's budget to it.
 void set_debug_instruction_limit(int limit) noexcept;
-/// Returns the instruction limit used by the debug hook.
-int debug_instruction_limit() noexcept;
 
 } // namespace engine::scripting
