@@ -1874,6 +1874,20 @@ def test_duplicate_primitive_gate():
             "constexpr float kGolden = 13.14159F / 2.5F;\n")]) == 0,
               "duplicate primitives: the shared camera and another field of "
               "view pass")
+        bake = ("// Purpose.\nstate.renderTarget = "
+                "dev->create_render_target(with_formats(desc, "
+                "kBakeFaceFormats));\n")
+        check(run([script, "--root", case(
+            "bake_copy", "renderer/src/a.cpp", bake)]) != 0,
+              "duplicate primitives: a second environment bake is a finding")
+        check(run([script, "--root", case(
+            "bake_owner", "renderer/src/command_buffer_ibl.cpp", bake)]) == 0,
+              "duplicate primitives: command_buffer_ibl.cpp owns the bake")
+        check(run([script, "--root", case(
+            "bake_formats", "renderer/src/target_formats.h",
+            "// Purpose.\ninline constexpr TargetFormats kBakeFaceFormats{\n"
+            "    .colorCount = 1U, .colors = {TextureFormat::RGB16F}};\n")]) == 0,
+              "duplicate primitives: declaring the bake's formats passes")
         framing = "// Purpose.\nchar bytes[kMaxMcpMessageBytes * 2U] = {};\n"
         check(run([script, "--root", case(
             "mcp_framing", "tools/mcp_relay/main.cpp", framing)]) != 0,

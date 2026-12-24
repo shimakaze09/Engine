@@ -144,13 +144,10 @@ bool resolve_preetham_sky_program_state(BackendState &backend,
 bool resolve_hosek_sky_program_state(BackendState &backend,
                                      const RenderDevice *dev) noexcept;
 
-/// Specular environment prefilter program.
-bool resolve_environment_prefilter_program_state(
-    BackendState &backend, const RenderDevice *dev) noexcept;
-
-/// Diffuse irradiance convolution program.
-bool resolve_environment_irradiance_program_state(
-    BackendState &backend, const RenderDevice *dev) noexcept;
+/// One environment bake's program: the specular prefilter's or the diffuse
+/// irradiance convolution's.
+bool resolve_environment_bake_program_state(EnvironmentBakeProgram &bake,
+                                            const RenderDevice *dev) noexcept;
 
 /// Split-sum BRDF LUT program: id only, no cached uniforms.
 bool resolve_environment_brdf_lut_program_state(

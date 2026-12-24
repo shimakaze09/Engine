@@ -160,10 +160,10 @@ void reset_renderer() noexcept {
   context.activeSkyboxTexture = TextureHandle{21U};
   context.backend = BackendState{};
   BackendState &backend = context.backend;
-  backend.environmentPrefilterAvailable = true;
-  backend.environmentPrefilterProgram = DeviceProgramHandle{7U};
-  backend.environmentIrradianceAvailable = true;
-  backend.environmentIrradianceProgram = DeviceProgramHandle{8U};
+  backend.environmentPrefilter.available = true;
+  backend.environmentPrefilter.program = DeviceProgramHandle{7U};
+  backend.environmentIrradiance.available = true;
+  backend.environmentIrradiance.program = DeviceProgramHandle{8U};
   backend.skyboxGeometry = DeviceGeometryHandle{3U};
   backend.brdfLutTexture = DeviceTextureHandle{900U};
   g_faceCount = 0;

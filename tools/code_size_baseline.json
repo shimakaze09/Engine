@@ -594,18 +594,9 @@
     "parameters": [7]
    }
   },
-  "renderer/src/command_buffer_ibl.cpp": {
-   "ensure_irradiance_environment": {
-    "lines": [78]
-   },
-   "ensure_prefiltered_environment": {
-    "lines": [95]
-   }
-  },
   "renderer/src/command_buffer_init_environment.cpp": {
    "init_backend_environment": {
-    "cognitive": [35],
-    "lines": [141]
+    "lines": [105]
    }
   },
   "renderer/src/command_buffer_reflection_probes.cpp": {

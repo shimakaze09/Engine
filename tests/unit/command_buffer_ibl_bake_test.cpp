@@ -152,10 +152,10 @@ int g_failures = 0;
 BackendState make_bake_backend() noexcept {
   reset_fake_device();
   BackendState backend{};
-  backend.environmentPrefilterAvailable = true;
-  backend.environmentPrefilterProgram = DeviceProgramHandle{7U};
-  backend.environmentIrradianceAvailable = true;
-  backend.environmentIrradianceProgram = DeviceProgramHandle{8U};
+  backend.environmentPrefilter.available = true;
+  backend.environmentPrefilter.program = DeviceProgramHandle{7U};
+  backend.environmentIrradiance.available = true;
+  backend.environmentIrradiance.program = DeviceProgramHandle{8U};
   backend.environmentBrdfLutAvailable = true;
   backend.environmentBrdfLutProgram = DeviceProgramHandle{9U};
   backend.skyboxGeometry = DeviceGeometryHandle{3U};
@@ -192,7 +192,7 @@ void test_prefilter_restores_state() noexcept {
       backend, render_device(), backend.skyEnvironment, bake_source(3U),
       ReflectionProbeBakeSettings{});
   CHECK(tex != kInvalidDeviceTexture, "prefilter bake succeeds");
-  CHECK(backend.skyEnvironment.prefilteredTexture == tex,
+  CHECK(backend.skyEnvironment.prefiltered.texture == tex,
         "prefilter result cached");
   CHECK(engine::tests::fake_log().draws > 0, "prefilter bake drew");
   check_state_restored("prefilter leaves the back buffer bound");
@@ -210,7 +210,7 @@ void test_prefilter_target_failure_fails_clean() noexcept {
       ReflectionProbeBakeSettings{});
   CHECK(tex == kInvalidDeviceTexture,
         "failed face target fails the prefilter bake");
-  CHECK(backend.skyEnvironment.prefilteredTexture == kInvalidDeviceTexture,
+  CHECK(backend.skyEnvironment.prefiltered.texture == kInvalidDeviceTexture,
         "no prefilter texture cached on failure");
   CHECK(engine::tests::fake_destroys(engine::tests::FakeKind::Texture) == 1,
         "staged cubemap destroyed");
@@ -236,7 +236,7 @@ void test_irradiance_contracts() noexcept {
       ReflectionProbeBakeSettings{});
   CHECK(failed == kInvalidDeviceTexture,
         "failed face target fails the irradiance bake");
-  CHECK(failing.skyEnvironment.irradianceTexture == kInvalidDeviceTexture,
+  CHECK(failing.skyEnvironment.irradiance.texture == kInvalidDeviceTexture,
         "no irradiance texture cached on failure");
   CHECK(engine::tests::fake_destroys(engine::tests::FakeKind::Texture) == 1,
         "staged irradiance destroyed");
@@ -373,12 +373,10 @@ void test_faces_are_drawn_as_read(bool bottomLeft) noexcept {
   BackendState backend = make_bake_backend();
   engine::tests::fake_device().caps.textureOriginBottomLeft = bottomLeft;
   engine::renderer::record_drawn_faces();
-  backend.environmentPrefilterViewLoc = engine::renderer::kViewParam;
-  backend.environmentPrefilterProjectionLoc =
-      engine::renderer::kProjectionParam;
-  backend.environmentIrradianceViewLoc = engine::renderer::kViewParam;
-  backend.environmentIrradianceProjectionLoc =
-      engine::renderer::kProjectionParam;
+  backend.environmentPrefilter.view = engine::renderer::kViewParam;
+  backend.environmentPrefilter.projection = engine::renderer::kProjectionParam;
+  backend.environmentIrradiance.view = engine::renderer::kViewParam;
+  backend.environmentIrradiance.projection = engine::renderer::kProjectionParam;
   const ReflectionProbeBakeSettings settings{};
   CHECK((ensure_prefiltered_environment(backend, render_device(),
                                         backend.skyEnvironment, bake_source(3U),

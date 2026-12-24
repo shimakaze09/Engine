@@ -167,17 +167,38 @@ struct IblBakeSource final {
                          const IblBakeSource &) noexcept = default;
 };
 
-/// One baked image-based-light environment: the specular prefilter chain
-/// and the diffuse irradiance cube, each with what it was baked from and
+/// One cube map baked from an environment, with what it was baked from and
 /// at which size, so a bake reruns only when one of those changes.
+struct BakedCube final {
+  DeviceTextureHandle texture{};
+  IblBakeSource source{};
+  int faceSize = 0;
+  int mipLevels = 0;
+};
+
+/// One baked image-based-light environment: the specular prefilter chain
+/// and the diffuse irradiance cube.
 struct IblEnvironmentSet final {
-  DeviceTextureHandle prefilteredTexture{};
-  IblBakeSource prefilteredSource{};
-  int prefilteredFaceSize = 0;
-  int prefilteredMipLevels = 0;
-  DeviceTextureHandle irradianceTexture{};
-  IblBakeSource irradianceSource{};
-  int irradianceFaceSize = 0;
+  BakedCube prefiltered{};
+  BakedCube irradiance{};
+};
+
+/// A program that bakes an environment into a cube map of its own, drawn on
+/// the sky's cube geometry.
+struct EnvironmentBakeProgram final {
+  /// What log lines call the bake, and the fragment shader it draws with.
+  const char *name = "";
+  const char *fragmentShader = "";
+  /// Whether the levels of its cube stand for roughnesses, smooth to rough;
+  /// `roughness` is the uniform they are drawn with, invalid without them.
+  bool roughnessLevels = false;
+  bool available = false;
+  ShaderProgramHandle shader{};
+  DeviceProgramHandle program{};
+  ShaderParam view{};
+  ShaderParam projection{};
+  ShaderParam environment{};
+  ShaderParam roughness{};
 };
 
 /// One reflection probe's GPU state: the cubemap its capture renders into,
@@ -270,20 +291,13 @@ struct BackendState final {
   ShaderParam hosekSkyTurbidityLoc{};
   ShaderParam hosekSkyGroundAlbedoLoc{};
 
-  bool environmentPrefilterAvailable = false;
-  ShaderProgramHandle environmentPrefilterShaderHandle{};
-  DeviceProgramHandle environmentPrefilterProgram{};
-  ShaderParam environmentPrefilterViewLoc{};
-  ShaderParam environmentPrefilterProjectionLoc{};
-  ShaderParam environmentPrefilterTextureLoc{};
-  ShaderParam environmentPrefilterRoughnessLoc{};
-
-  bool environmentIrradianceAvailable = false;
-  ShaderProgramHandle environmentIrradianceShaderHandle{};
-  DeviceProgramHandle environmentIrradianceProgram{};
-  ShaderParam environmentIrradianceViewLoc{};
-  ShaderParam environmentIrradianceProjectionLoc{};
-  ShaderParam environmentIrradianceTextureLoc{};
+  EnvironmentBakeProgram environmentPrefilter{.name = "environment prefilter",
+                                              .fragmentShader =
+                                                  "prefilter_environment.frag",
+                                              .roughnessLevels = true};
+  EnvironmentBakeProgram environmentIrradiance{
+      .name = "environment irradiance",
+      .fragmentShader = "irradiance_convolution.frag"};
 
   bool environmentBrdfLutAvailable = false;
   ShaderProgramHandle environmentBrdfLutShaderHandle{};

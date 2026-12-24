@@ -104,8 +104,7 @@ void release_slot(ReflectionProbeSlot &slot) noexcept {
   const RenderDevice *dev = render_device();
   destroy_texture(dev, &slot.captureCube);
   destroy_texture(dev, &slot.captureDepth);
-  release_prefiltered_environment(slot.environment);
-  release_irradiance_environment(slot.environment);
+  release_baked_environment(slot.environment);
   slot = ReflectionProbeSlot{};
 }
 
@@ -357,8 +356,7 @@ void bake_probe(const OffscreenSceneInputs &inputs, ReflectionProbeSlot &slot,
   slot.capturedGeneration = generation;
 
   if (!capture_faces(inputs, slot, request, skyCubemap, skyModel, skyIbl)) {
-    release_prefiltered_environment(slot.environment);
-    release_irradiance_environment(slot.environment);
+    release_baked_environment(slot.environment);
     return;
   }
   ++slot.captureVersion;
@@ -381,10 +379,11 @@ void bake_probe(const OffscreenSceneInputs &inputs, ReflectionProbeSlot &slot,
 
 /// True when a probe's environment can light a view.
 bool slot_baked(const ReflectionProbeSlot &slot) noexcept {
+  const BakedCube &prefiltered = slot.environment.prefiltered;
   return (slot.captureVersion > 0U) &&
-         (slot.environment.prefilteredTexture != kInvalidDeviceTexture) &&
-         (slot.environment.irradianceTexture != kInvalidDeviceTexture) &&
-         (slot.environment.prefilteredSource.version == slot.captureVersion);
+         (prefiltered.texture != kInvalidDeviceTexture) &&
+         (slot.environment.irradiance.texture != kInvalidDeviceTexture) &&
+         (prefiltered.source.version == slot.captureVersion);
 }
 
 bool box_contains(const ReflectionProbeRequest &request,
@@ -505,9 +504,10 @@ IblSelection select_view_environment(const BackendState &backend,
   // since still lights from where it was captured until it is baked again.
   const ReflectionProbeRequest &captured = chosenSlot->capturedFor;
   IblSelection selection{};
-  selection.prefiltered = chosenSlot->environment.prefilteredTexture;
-  selection.irradiance = chosenSlot->environment.irradianceTexture;
-  selection.prefilteredMipLevels = chosenSlot->environment.prefilteredMipLevels;
+  selection.prefiltered = chosenSlot->environment.prefiltered.texture;
+  selection.irradiance = chosenSlot->environment.irradiance.texture;
+  selection.prefilteredMipLevels =
+      chosenSlot->environment.prefiltered.mipLevels;
   selection.available = true;
   selection.probeBoxMin =
       math::Vec4(captured.boxMin.x, captured.boxMin.y, captured.boxMin.z,
@@ -534,7 +534,7 @@ void record_view_environment(RenderViewResources &view,
     const ReflectionProbeSlot *slot =
         find_slot(context.backend, context.reflectionProbeRequests[i].id);
     if ((slot != nullptr) && slot_baked(*slot) &&
-        (slot->environment.prefilteredTexture == environment.prefiltered)) {
+        (slot->environment.prefiltered.texture == environment.prefiltered)) {
       view.litByProbe = static_cast<int>(i);
     }
   }

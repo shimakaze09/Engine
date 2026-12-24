@@ -114,10 +114,119 @@ bool bake_device_ready(const RenderDevice *dev) noexcept {
 constexpr float kBakeNearPlane = 0.1F;
 constexpr float kBakeFarPlane = 10.0F;
 
-/// The view of a bake's camera, at the middle of the skybox cube, along face
-/// `face`.
-math::Mat4 bake_face_view(std::size_t face) noexcept {
-  return cube_face_view(math::Vec3{}, face);
+/// Destroys `cube`'s texture and forgets what it was baked from.
+void release_baked_cube(BakedCube &cube) noexcept {
+  const RenderDevice *dev = render_device();
+  if ((cube.texture != kInvalidDeviceTexture) && (dev != nullptr) &&
+      (dev->destroy_texture != nullptr)) {
+    dev->destroy_texture(cube.texture);
+  }
+  cube = BakedCube{};
+}
+
+/// Draws the six faces of level `mip` of `cube` with `bake`, the program
+/// bound. False when the device refuses one of them as a target.
+bool draw_baked_level(const BackendState &backend, const RenderDevice *dev,
+                      const EnvironmentBakeProgram &bake, const BakedCube &cube,
+                      int mip) noexcept {
+  const int size = cubemap_mip_size(cube.faceSize, mip);
+  if (bake.roughness.valid()) {
+    const float roughness =
+        (cube.mipLevels > 1)
+            ? static_cast<float>(mip) / static_cast<float>(cube.mipLevels - 1)
+            : 0.0F;
+    dev->set_param_f32(bake.roughness, roughness);
+  }
+
+  bool drawn = true;
+  std::array<RenderTargetHandle, kCubeFaceCount> faceTargets{};
+  for (std::size_t face = 0U; face < faceTargets.size(); ++face) {
+    faceTargets[face] =
+        create_face_target(dev, cube.texture, static_cast<int>(face), mip);
+    if (faceTargets[face].value == 0U) {
+      drawn = false;
+      break;
+    }
+    bind_bake_face(dev, faceTargets[face], size);
+    if (bake.view.valid()) {
+      const math::Mat4 view = cube_face_view(math::Vec3{}, face);
+      dev->set_param_mat4(bake.view, &view.columns[0].x);
+    }
+    dev->draw(backend.skyboxGeometry, PrimitiveTopology::Triangles, 0,
+              kSkyboxVertexCount);
+  }
+  release_pass_targets(dev, faceTargets);
+  return drawn;
+}
+
+/// Draws every level of `cube` from its source with `bake`, then hands the
+/// device back in the scene's state. False when a level could not be drawn.
+bool draw_baked_cube(const BackendState &backend, const RenderDevice *dev,
+                     const EnvironmentBakeProgram &bake,
+                     const BakedCube &cube) noexcept {
+  dev->apply_render_state(RenderState{DepthTest::Disabled, true,
+                                      BlendMode::Disabled, CullMode::None});
+  dev->bind_program(bake.program);
+  dev->bind_texture_slot(0U, cube.source.cubemap);
+  if (bake.environment.valid()) {
+    dev->set_param_i32(bake.environment, 0);
+  }
+  if (bake.projection.valid()) {
+    const math::Mat4 projection =
+        cube_face_projection(kBakeNearPlane, kBakeFarPlane);
+    dev->set_param_mat4(bake.projection, &projection.columns[0].x);
+  }
+
+  bool drawn = true;
+  for (int mip = 0; drawn && (mip < cube.mipLevels); ++mip) {
+    drawn = draw_baked_level(backend, dev, bake, cube, mip);
+  }
+
+  dev->bind_texture_slot(0U, kInvalidDeviceTexture);
+  dev->bind_program(kInvalidDeviceProgram);
+  restore_scene_state(dev);
+  return drawn;
+}
+
+/// Makes `cube` the one `wanted` describes, without a texture, by baking it
+/// with `bake` unless it already is, and returns its texture. Invalid when
+/// the bake is unavailable or failed; a failed one leaves `cube` empty.
+DeviceTextureHandle ensure_baked_cube(const BackendState &backend,
+                                      const RenderDevice *dev,
+                                      const EnvironmentBakeProgram &bake,
+                                      BakedCube &cube,
+                                      const BakedCube &wanted) noexcept {
+  if (!bake.available || (wanted.source.cubemap == kInvalidDeviceTexture) ||
+      !bake_device_ready(dev)) {
+    return kInvalidDeviceTexture;
+  }
+  if ((cube.texture != kInvalidDeviceTexture) &&
+      (cube.source == wanted.source) && (cube.faceSize == wanted.faceSize) &&
+      (cube.mipLevels == wanted.mipLevels)) {
+    return cube.texture;
+  }
+  // A bake is rendered once and kept, so none starts on a frame a
+  // swapchain reset applies to; the next frame bakes instead.
+  if (device_frame_applies_reset(dev)) {
+    return cube.texture;
+  }
+
+  release_baked_cube(cube);
+  BakedCube baked = wanted;
+  baked.texture = create_bake_cubemap(dev, wanted.faceSize, wanted.mipLevels);
+  if (baked.texture == kInvalidDeviceTexture) {
+    return kInvalidDeviceTexture;
+  }
+  if (!draw_baked_cube(backend, dev, bake, baked)) {
+    char message[128] = {};
+    std::snprintf(message, sizeof(message),
+                  "%s render target unavailable; bake aborted", bake.name);
+    core::log_message(core::LogLevel::Warning, "renderer", message);
+    dev->destroy_texture(baked.texture);
+    return kInvalidDeviceTexture;
+  }
+  cube = baked;
+  return cube.texture;
 }
 
 } // namespace
@@ -132,15 +241,24 @@ cvar_reflection_probe_bake_settings(const FlushCVars &cvars) noexcept {
   return normalize_reflection_probe_bake_settings(settings);
 }
 
-/// Destroys or releases the requested object, handle, or resource for environment prefilter resources.
-void destroy_environment_prefilter_resources(BackendState &backend) noexcept {
-  release_prefiltered_environment(backend.skyEnvironment);
-  if (backend.environmentPrefilterShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend.environmentPrefilterShaderHandle);
-    backend.environmentPrefilterShaderHandle = ShaderProgramHandle{};
+void release_baked_environment(IblEnvironmentSet &set) noexcept {
+  release_baked_cube(set.prefiltered);
+  release_baked_cube(set.irradiance);
+}
+
+void release_environment_bake_program(EnvironmentBakeProgram &bake) noexcept {
+  if (bake.shader != kInvalidShaderProgram) {
+    destroy_shader_program(bake.shader);
+    bake.shader = ShaderProgramHandle{};
   }
-  backend.environmentPrefilterProgram = kInvalidDeviceProgram;
-  backend.environmentPrefilterAvailable = false;
+  bake.program = kInvalidDeviceProgram;
+  bake.available = false;
+}
+
+void destroy_environment_bake_resources(BackendState &backend) noexcept {
+  release_baked_environment(backend.skyEnvironment);
+  release_environment_bake_program(backend.environmentPrefilter);
+  release_environment_bake_program(backend.environmentIrradiance);
 }
 
 DeviceTextureHandle
@@ -148,135 +266,16 @@ ensure_prefiltered_environment(BackendState &backend, const RenderDevice *dev,
                                IblEnvironmentSet &set,
                                const IblBakeSource &source,
                                ReflectionProbeBakeSettings settings) noexcept {
-  const DeviceTextureHandle sourceCubemap = source.cubemap;
-  if (!backend.environmentPrefilterAvailable ||
-      !backend.cvars.envPrefilter.get_bool(true) ||
-      (sourceCubemap == kInvalidDeviceTexture) || !bake_device_ready(dev)) {
+  if (!backend.cvars.envPrefilter.get_bool(true)) {
     return kInvalidDeviceTexture;
   }
-
   settings = normalize_reflection_probe_bake_settings(settings);
-  const int faceSize = static_cast<int>(settings.prefilteredFaceSize);
-  const int mipLevels = static_cast<int>(settings.prefilteredMipLevels);
-
-  if ((set.prefilteredTexture != kInvalidDeviceTexture) &&
-      (set.prefilteredSource == source) &&
-      (set.prefilteredFaceSize == faceSize) &&
-      (set.prefilteredMipLevels == mipLevels)) {
-    return set.prefilteredTexture;
-  }
-  // A bake is rendered once and kept, so none starts on a frame a
-  // swapchain reset applies to; the next frame bakes instead.
-  if (device_frame_applies_reset(dev)) {
-    return set.prefilteredTexture;
-  }
-
-  release_prefiltered_environment(set);
-
-  const DeviceTextureHandle prefiltered =
-      create_bake_cubemap(dev, faceSize, mipLevels);
-  if (prefiltered == kInvalidDeviceTexture) {
-    return kInvalidDeviceTexture;
-  }
-
-  const math::Mat4 projection =
-      cube_face_projection(kBakeNearPlane, kBakeFarPlane);
-
-  dev->apply_render_state(RenderState{DepthTest::Disabled, true,
-                                      BlendMode::Disabled, CullMode::None});
-  dev->bind_program(backend.environmentPrefilterProgram);
-  dev->bind_texture_slot(0U, sourceCubemap);
-  if (backend.environmentPrefilterTextureLoc.valid()) {
-    dev->set_param_i32(backend.environmentPrefilterTextureLoc, 0);
-  }
-  if (backend.environmentPrefilterProjectionLoc.valid()) {
-    dev->set_param_mat4(backend.environmentPrefilterProjectionLoc,
-                        &projection.columns[0].x);
-  }
-
-  bool baked = true;
-  for (int mip = 0; baked && (mip < mipLevels); ++mip) {
-    const int mipSize = cubemap_mip_size(faceSize, mip);
-    const float roughness =
-        (mipLevels > 1)
-            ? static_cast<float>(mip) / static_cast<float>(mipLevels - 1)
-            : 0.0F;
-    if (backend.environmentPrefilterRoughnessLoc.valid()) {
-      dev->set_param_f32(backend.environmentPrefilterRoughnessLoc, roughness);
-    }
-
-    std::array<RenderTargetHandle, 6> faceTargets{};
-    for (std::size_t face = 0U; face < faceTargets.size(); ++face) {
-      faceTargets[face] =
-          create_face_target(dev, prefiltered, static_cast<int>(face), mip);
-      if (faceTargets[face].value == 0U) {
-        baked = false;
-        break;
-      }
-      bind_bake_face(dev, faceTargets[face], mipSize);
-      if (backend.environmentPrefilterViewLoc.valid()) {
-        const math::Mat4 view = bake_face_view(face);
-        dev->set_param_mat4(backend.environmentPrefilterViewLoc,
-                            &view.columns[0].x);
-      }
-      dev->draw(backend.skyboxGeometry, PrimitiveTopology::Triangles, 0,
-                kSkyboxVertexCount);
-    }
-    release_pass_targets(dev, faceTargets);
-  }
-
-  dev->bind_texture_slot(0U, kInvalidDeviceTexture);
-  dev->bind_program(kInvalidDeviceProgram);
-  restore_scene_state(dev);
-
-  if (!baked) {
-    core::log_message(core::LogLevel::Warning, "renderer",
-                      "environment prefilter render target unavailable; bake "
-                      "aborted");
-    dev->destroy_texture(prefiltered);
-    return kInvalidDeviceTexture;
-  }
-
-  set.prefilteredTexture = prefiltered;
-  set.prefilteredSource = source;
-  set.prefilteredFaceSize = faceSize;
-  set.prefilteredMipLevels = mipLevels;
-  return prefiltered;
-} // namespace
-
-void release_prefiltered_environment(IblEnvironmentSet &set) noexcept {
-  const RenderDevice *dev = render_device();
-  if ((set.prefilteredTexture != kInvalidDeviceTexture) && (dev != nullptr) &&
-      (dev->destroy_texture != nullptr)) {
-    dev->destroy_texture(set.prefilteredTexture);
-  }
-  set.prefilteredTexture = kInvalidDeviceTexture;
-  set.prefilteredSource = IblBakeSource{};
-  set.prefilteredFaceSize = 0;
-  set.prefilteredMipLevels = 0;
-}
-
-void release_irradiance_environment(IblEnvironmentSet &set) noexcept {
-  const RenderDevice *dev = render_device();
-  if ((set.irradianceTexture != kInvalidDeviceTexture) && (dev != nullptr) &&
-      (dev->destroy_texture != nullptr)) {
-    dev->destroy_texture(set.irradianceTexture);
-  }
-  set.irradianceTexture = kInvalidDeviceTexture;
-  set.irradianceSource = IblBakeSource{};
-  set.irradianceFaceSize = 0;
-}
-
-/// Destroys or releases the requested object, handle, or resource for
-/// environment irradiance resources.
-void destroy_environment_irradiance_resources(BackendState &backend) noexcept {
-  release_irradiance_environment(backend.skyEnvironment);
-  if (backend.environmentIrradianceShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend.environmentIrradianceShaderHandle);
-    backend.environmentIrradianceShaderHandle = ShaderProgramHandle{};
-  }
-  backend.environmentIrradianceProgram = kInvalidDeviceProgram;
-  backend.environmentIrradianceAvailable = false;
+  BakedCube wanted{};
+  wanted.source = source;
+  wanted.faceSize = static_cast<int>(settings.prefilteredFaceSize);
+  wanted.mipLevels = static_cast<int>(settings.prefilteredMipLevels);
+  return ensure_baked_cube(backend, dev, backend.environmentPrefilter,
+                           set.prefiltered, wanted);
 }
 
 DeviceTextureHandle
@@ -284,83 +283,16 @@ ensure_irradiance_environment(BackendState &backend, const RenderDevice *dev,
                               IblEnvironmentSet &set,
                               const IblBakeSource &source,
                               ReflectionProbeBakeSettings settings) noexcept {
-  const DeviceTextureHandle sourceCubemap = source.cubemap;
-  if (!backend.environmentIrradianceAvailable ||
-      !backend.cvars.envIrradiance.get_bool(true) ||
-      (sourceCubemap == kInvalidDeviceTexture) || !bake_device_ready(dev)) {
+  if (!backend.cvars.envIrradiance.get_bool(true)) {
     return kInvalidDeviceTexture;
   }
-
   settings = normalize_reflection_probe_bake_settings(settings);
-  const int faceSize = static_cast<int>(settings.irradianceFaceSize);
-
-  if ((set.irradianceTexture != kInvalidDeviceTexture) &&
-      (set.irradianceSource == source) &&
-      (set.irradianceFaceSize == faceSize)) {
-    return set.irradianceTexture;
-  }
-  if (device_frame_applies_reset(dev)) {
-    return set.irradianceTexture;
-  }
-
-  release_irradiance_environment(set);
-
-  const DeviceTextureHandle irradiance = create_bake_cubemap(dev, faceSize, 1);
-  if (irradiance == kInvalidDeviceTexture) {
-    return kInvalidDeviceTexture;
-  }
-
-  const math::Mat4 projection =
-      cube_face_projection(kBakeNearPlane, kBakeFarPlane);
-
-  dev->apply_render_state(RenderState{DepthTest::Disabled, true,
-                                      BlendMode::Disabled, CullMode::None});
-  dev->bind_program(backend.environmentIrradianceProgram);
-  dev->bind_texture_slot(0U, sourceCubemap);
-  if (backend.environmentIrradianceTextureLoc.valid()) {
-    dev->set_param_i32(backend.environmentIrradianceTextureLoc, 0);
-  }
-  if (backend.environmentIrradianceProjectionLoc.valid()) {
-    dev->set_param_mat4(backend.environmentIrradianceProjectionLoc,
-                        &projection.columns[0].x);
-  }
-
-  bool baked = true;
-  std::array<RenderTargetHandle, 6> faceTargets{};
-  for (std::size_t face = 0U; face < faceTargets.size(); ++face) {
-    faceTargets[face] =
-        create_face_target(dev, irradiance, static_cast<int>(face), 0);
-    if (faceTargets[face].value == 0U) {
-      baked = false;
-      break;
-    }
-    bind_bake_face(dev, faceTargets[face], faceSize);
-    if (backend.environmentIrradianceViewLoc.valid()) {
-      const math::Mat4 view = bake_face_view(face);
-      dev->set_param_mat4(backend.environmentIrradianceViewLoc,
-                          &view.columns[0].x);
-    }
-    dev->draw(backend.skyboxGeometry, PrimitiveTopology::Triangles, 0,
-              kSkyboxVertexCount);
-  }
-  release_pass_targets(dev, faceTargets);
-
-  dev->bind_texture_slot(0U, kInvalidDeviceTexture);
-  dev->bind_program(kInvalidDeviceProgram);
-  restore_scene_state(dev);
-
-  if (!baked) {
-    core::log_message(core::LogLevel::Warning, "renderer",
-                      "environment irradiance render target unavailable; "
-                      "bake aborted");
-    dev->destroy_texture(irradiance);
-    return kInvalidDeviceTexture;
-  }
-
-  set.irradianceTexture = irradiance;
-  set.irradianceSource = source;
-  set.irradianceFaceSize = faceSize;
-  return irradiance;
+  BakedCube wanted{};
+  wanted.source = source;
+  wanted.faceSize = static_cast<int>(settings.irradianceFaceSize);
+  wanted.mipLevels = 1;
+  return ensure_baked_cube(backend, dev, backend.environmentIrradiance,
+                           set.irradiance, wanted);
 }
 
 /// Destroys or releases the requested object, handle, or resource for brdf lut resources.

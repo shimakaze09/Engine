@@ -95,45 +95,22 @@ bool resolve_hosek_sky_program_state(BackendState &backend,
   return ok;
 }
 
-// REQUIRED: view/projection, the source environment sampler, and the
-// per-mip roughness — every prefilter uniform. No OPTIONAL uniforms.
-bool resolve_environment_prefilter_program_state(
-    BackendState &backend, const RenderDevice *dev) noexcept {
-  backend.environmentPrefilterProgram =
-      shader_device_program(backend.environmentPrefilterShaderHandle);
-  const DeviceProgramHandle prefilterProgram = backend.environmentPrefilterProgram;
-  if (prefilterProgram == kInvalidDeviceProgram) {
+// REQUIRED: view/projection, the source environment sampler, and the level's
+// roughness where the levels stand for one — every uniform of both bakes. No
+// OPTIONAL uniforms.
+bool resolve_environment_bake_program_state(EnvironmentBakeProgram &bake,
+                                            const RenderDevice *dev) noexcept {
+  bake.program = shader_device_program(bake.shader);
+  if (bake.program == kInvalidDeviceProgram) {
     return false;
   }
   bool ok = true;
-  backend.environmentPrefilterViewLoc =
-      required_param(&ok, dev, prefilterProgram, "u_viewMat");
-  backend.environmentPrefilterProjectionLoc =
-      required_param(&ok, dev, prefilterProgram, "u_projection");
-  backend.environmentPrefilterTextureLoc =
-      required_param(&ok, dev, prefilterProgram, "u_environmentMap");
-  backend.environmentPrefilterRoughnessLoc =
-      required_param(&ok, dev, prefilterProgram, "u_roughness");
-  return ok;
-}
-
-// REQUIRED: view/projection and the source environment sampler — every
-// irradiance-convolution uniform. No OPTIONAL uniforms.
-bool resolve_environment_irradiance_program_state(
-    BackendState &backend, const RenderDevice *dev) noexcept {
-  backend.environmentIrradianceProgram =
-      shader_device_program(backend.environmentIrradianceShaderHandle);
-  const DeviceProgramHandle irradianceProgram = backend.environmentIrradianceProgram;
-  if (irradianceProgram == kInvalidDeviceProgram) {
-    return false;
+  bake.view = required_param(&ok, dev, bake.program, "u_viewMat");
+  bake.projection = required_param(&ok, dev, bake.program, "u_projection");
+  bake.environment = required_param(&ok, dev, bake.program, "u_environmentMap");
+  if (bake.roughnessLevels) {
+    bake.roughness = required_param(&ok, dev, bake.program, "u_roughness");
   }
-  bool ok = true;
-  backend.environmentIrradianceViewLoc =
-      required_param(&ok, dev, irradianceProgram, "u_viewMat");
-  backend.environmentIrradianceProjectionLoc =
-      required_param(&ok, dev, irradianceProgram, "u_projection");
-  backend.environmentIrradianceTextureLoc =
-      required_param(&ok, dev, irradianceProgram, "u_environmentMap");
   return ok;
 }
 
@@ -146,6 +123,33 @@ bool resolve_environment_brdf_lut_program_state(
       shader_device_program(backend.environmentBrdfLutShaderHandle);
   return backend.environmentBrdfLutProgram != kInvalidDeviceProgram;
 }
+
+namespace {
+
+/// Loads `bake`'s program and the geometry it draws on. A bake that cannot
+/// be set up is left unavailable with a warning: surfaces are then lit
+/// without an environment.
+void load_environment_bake(BackendState &backend, const RenderDevice *dev,
+                           EnvironmentBakeProgram &bake) noexcept {
+  bake.shader =
+      load_configured_shader_program("skybox.vert", bake.fragmentShader);
+  const char *problem = "shader not available";
+  if (bake.shader != kInvalidShaderProgram) {
+    bake.available = resolve_environment_bake_program_state(bake, dev) &&
+                     create_skybox_geometry(backend, dev);
+    if (bake.available) {
+      return;
+    }
+    release_environment_bake_program(bake);
+    problem = "setup failed";
+  }
+  char message[128] = {};
+  std::snprintf(message, sizeof(message), "%s %s; no image-based lighting",
+                bake.name, problem);
+  core::log_message(core::LogLevel::Warning, "renderer", message);
+}
+
+} // namespace
 
 void init_backend_environment(BackendState &backend,
                               const RenderDevice *dev) noexcept {
@@ -224,50 +228,14 @@ void init_backend_environment(BackendState &backend,
                           "Prefiltered environment cubemap face size");
   core::cvar_register_int("r_env_prefilter_mips", 5,
                           "Prefiltered environment cubemap mip levels");
-  const ShaderProgramHandle prefilterShader =
-      load_configured_shader_program("skybox.vert",
-                          "prefilter_environment.frag");
-  if (prefilterShader != kInvalidShaderProgram) {
-    backend.environmentPrefilterShaderHandle = prefilterShader;
-    if (resolve_environment_prefilter_program_state(backend, dev) &&
-        create_skybox_geometry(backend, dev)) {
-      backend.environmentPrefilterAvailable = true;
-    } else {
-      core::log_message(
-          core::LogLevel::Warning, "renderer",
-          "environment prefilter setup failed — IBL prefilter disabled");
-      destroy_environment_prefilter_resources(backend);
-      backend.environmentPrefilterProgram = kInvalidDeviceProgram;
-    }
-  } else {
-    core::log_message(core::LogLevel::Warning, "renderer",
-                      "environment prefilter shader not available");
-  }
+  load_environment_bake(backend, dev, backend.environmentPrefilter);
 
   // Diffuse irradiance convolution for cubemap IBL.
   core::cvar_register_bool("r_env_irradiance", true,
                            "Bake diffuse irradiance cubemap");
   core::cvar_register_int("r_env_irradiance_size", 32,
                           "Diffuse irradiance cubemap face size");
-  const ShaderProgramHandle irradianceShader =
-      load_configured_shader_program("skybox.vert",
-                          "irradiance_convolution.frag");
-  if (irradianceShader != kInvalidShaderProgram) {
-    backend.environmentIrradianceShaderHandle = irradianceShader;
-    if (resolve_environment_irradiance_program_state(backend, dev) &&
-        create_skybox_geometry(backend, dev)) {
-      backend.environmentIrradianceAvailable = true;
-    } else {
-      core::log_message(
-          core::LogLevel::Warning, "renderer",
-          "environment irradiance setup failed — IBL irradiance disabled");
-      destroy_environment_irradiance_resources(backend);
-      backend.environmentIrradianceProgram = kInvalidDeviceProgram;
-    }
-  } else {
-    core::log_message(core::LogLevel::Warning, "renderer",
-                      "environment irradiance shader not available");
-  }
+  load_environment_bake(backend, dev, backend.environmentIrradiance);
 
   // Split-sum BRDF LUT for image-based lighting.
   core::cvar_register_bool("r_env_brdf_lut", true,

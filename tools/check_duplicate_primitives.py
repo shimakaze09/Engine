@@ -461,6 +461,16 @@ RULES: tuple[Rule, ...] = (
                  "editor/src/editor_orientation_gizmo.cpp"),
     ),
     Rule(
+        name="the environment bake loop",
+        owner="renderer/src/command_buffer_ibl.cpp",
+        # The reflections and the diffuse irradiance were baked by a loop
+        # each, which had begun to differ (#947). Whoever draws into the
+        # bakes' faces is baking.
+        pattern=r"\bkBakeFaceFormats\b(?!\s*\{)",
+        remedy="describe the map as a BakedCube and bake it with "
+        "ensure_baked_cube",
+    ),
+    Rule(
         name="loopback sockets",
         owner="core/include/engine/core/loopback_socket.h",
         # Opening a raw TCP socket or starting Winsock is what a second

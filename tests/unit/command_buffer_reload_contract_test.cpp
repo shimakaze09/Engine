@@ -435,8 +435,8 @@ int check_init_with_missing_required_uniform() {
   if (!backend.preethamSkyAvailable || !backend.hosekSkyAvailable) {
     return 308;
   }
-  if (!backend.environmentPrefilterAvailable ||
-      !backend.environmentIrradianceAvailable ||
+  if (!backend.environmentPrefilter.available ||
+      !backend.environmentIrradiance.available ||
       !backend.environmentBrdfLutAvailable) {
     return 309;
   }
