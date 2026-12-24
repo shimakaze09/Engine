@@ -243,6 +243,12 @@ include(FetchContent)
     # the published shading-program limit admits fails at createShader.
     set(BGFX_CONFIG_MAX_SHADERS 1024 CACHE STRING
         "bgfx shader count (two per program; program_capacity.h)" FORCE)
+    # Two frame buffers for every render target the device may hold
+    # (renderer/src/render_device_bgfx_context.h, kMaxDeviceTargets): bgfx
+    # keeps a destroyed one until the frame ends, so a frame that makes
+    # its targets anew, as a resize does, needs the old and the new.
+    set(BGFX_CONFIG_MAX_FRAME_BUFFERS 512 CACHE STRING
+        "bgfx frame buffer count (two per render target)" FORCE)
     # shaderc's toolchain (glslang/spirv-*) dominates a cold bgfx build;
     # lanes that never consume cooked binaries (sanitizers, analysis,
     # benchmarks) turn it off — the cooked test sections skip

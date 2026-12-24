@@ -952,7 +952,11 @@ environment bakes and the reflection-probe captures wait for the next frame
 4,096 textures less the invalid slot, the engine's render targets included, and
 a texture the device has no room for is refused by the loader, with one error
 naming the capacity, before its file is read
-(`engine_unit_texture_loader_handles`)), command buffer frontend and backend,
+(`engine_unit_texture_loader_handles`); the target table holds 255 render
+targets, and bgfx is built with two frame buffers for each, since it keeps a
+destroyed one until the frame ends and a resize makes a view's targets anew
+within one: `engine_unit_render_device_bgfx`), command buffer frontend and
+backend,
 the one way a pass binds its render target (`pass_target.h`: the target with
 the rectangle the pass draws into, and its state when it has one, since every
 bind opens a fresh device view that would otherwise inherit an unrelated pass's

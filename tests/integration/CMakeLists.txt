@@ -163,10 +163,13 @@ engine_add_test_executable(engine_integration_render_views_isolation_gpu
 set_tests_properties(engine_integration_render_views_isolation_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
-# The renderer's worst frame against the device's pass budget.
+# The renderer's worst frame against the device's pass budget, which the
+# runtime's pipeline_warmup.h keeps the warm-up inside.
 engine_add_test_executable(engine_integration_frame_pass_budget_gpu
     SOURCES
     frame_pass_budget_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/runtime/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer

@@ -510,6 +510,43 @@ void test_render_targets(TestContext &t) {
   present_render_device();
 }
 
+/// EXPECTATION: the device holds a render target for each slot of its
+/// table, and as many again in the frame that destroys them, since bgfx
+/// keeps a destroyed frame buffer until the frame ends and a resize makes a
+/// view's targets anew within one. One target more is refused and counted.
+void test_render_target_capacity(TestContext &t) {
+  const RenderDevice *dev = render_device();
+  TextureDesc colorDesc{};
+  colorDesc.format = TextureFormat::RGBA8;
+  colorDesc.width = 4;
+  colorDesc.height = 4;
+  const DeviceTextureHandle color = dev->create_texture(colorDesc);
+  RenderTargetDesc targetDesc{};
+  targetDesc.colorCount = 1U;
+  targetDesc.colors[0].texture = color;
+  targetDesc.firstPassWritesAll = true; // so none takes a pass to clear it
+  std::vector<RenderTargetHandle> targets(255U); // 256 less the invalid slot
+  for (int round = 0; round < 2; ++round) {
+    std::size_t made = 0U;
+    for (RenderTargetHandle &target : targets) {
+      target = dev->create_render_target(targetDesc);
+      made += (target.value != 0U) ? 1U : 0U;
+    }
+    t.check(made == targets.size(),
+            (round == 0) ? "every slot of the target table can be filled"
+                         : "and again in the frame that emptied it");
+    const std::uint64_t before = dropped(dev);
+    t.check((dev->create_render_target(targetDesc).value == 0U) &&
+                (dropped(dev) == before + 1U),
+            "a target past the table is refused and counted");
+    for (const RenderTargetHandle target : targets) {
+      dev->destroy_render_target(target);
+    }
+  }
+  dev->destroy_texture(color);
+  present_render_device();
+}
+
 /// EXPECTATION: a frame starts with its whole pass budget free, each bind
 /// takes one pass of it, and with none free the next is dropped.
 void test_frame_passes_free(TestContext &t) {
@@ -1445,6 +1482,7 @@ int main() {
   test_buffer_memory(t);
   test_wide_texture_uploads(t);
   test_render_targets(t);
+  test_render_target_capacity(t);
   test_frame_passes_free(t);
   test_target_formats(t);
   test_cpu_updatable_textures(t);
