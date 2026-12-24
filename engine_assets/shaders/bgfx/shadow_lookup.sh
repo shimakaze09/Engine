@@ -153,7 +153,16 @@ float spot_tap(vec2 uv, float depth, int slot) {
 // reads, in texels: one and a half each way.
 #define PCF_REACH (1.5 * 1.4142136)
 
-// The share of 3x3 taps around `worldPos` that see the light in map `map` of
+// What a texel whose middle lies `off` texels from the place looked up counts
+// for: as much of it as a square two texels wide around the place covers. A
+// shadow's edge so fades evenly over two texels; nine texels counted alike
+// would draw it in three steps, with the texels' own outline.
+float texel_share(vec2 off) {
+    vec2 covered = clamp(vec2_splat(1.5) - abs(off), 0.0, 1.0);
+    return covered.x * covered.y;
+}
+
+// How much of the light the 3x3 texels around `worldPos` see in map `map` of
 // the spot lights' atlas or the sun's; outside the map there is no shadow.
 // `light` is the map's projection, and a texel is `width` metres across at
 // `worldPos`.
@@ -186,11 +195,12 @@ float map_light(mat4 light, vec3 worldPos, vec3 N, vec3 face, vec3 L,
             float lift = offset.y + surface_lift(off, N, face, L);
             vec4 surface = place + nearer * lift;
             float depth = ENGINE_CLIP_Z_TO_DEPTH(surface.z / surface.w);
-            lit += spot ? spot_tap(tap * texel, depth, map)
-                        : cascade_tap(tap * texel, depth, map);
+            lit += texel_share(tap - here) *
+                   (spot ? spot_tap(tap * texel, depth, map)
+                         : cascade_tap(tap * texel, depth, map));
         }
     }
-    return lit / 9.0;
+    return lit / 4.0; // the texels a square two wide covers
 }
 
 // The sun's light in cascade `cascade`.
@@ -261,10 +271,8 @@ float point_depth(int slot, vec3 direction) {
     return textureCubeLod(uPointShadowMap3, direction, 0.0).r;
 }
 
-// Metres from the place looked up to the taps around it, along each axis.
-#define POINT_TAP_STEP 0.02
-// Metres across a texel of a cube's face, at a metre from the light: a face
-// spans 90 degrees over kPointShadowMapResolution texels.
+// Metres across a texel of a cube's face, at a metre from the light along the
+// face's axis: a face spans 90 degrees over kPointShadowMapResolution texels.
 #define POINT_SHADOW_TEXEL (2.0 / 1024.0)
 
 // The direction to the middle of the cube map texel that `direction` meets.
@@ -277,43 +285,53 @@ vec3 cube_texel_middle(vec3 direction) {
     return mix(middle, at, step(vec3_splat(major), size));
 }
 
+// The same by the cube map of point light `slot`. The texels are those of the
+// cube's face that the place is seen through, laid in the plane through the
+// place that is parallel to it. Past the face's edge they are the next face's,
+// which lie closer together or farther apart in that plane, so that the shares
+// do not add up to four there.
+float cube_light(int slot, vec3 worldPos, vec3 N, vec3 face, vec3 L) {
+    vec3 at = worldPos - uPointShadowPosFar[slot].xyz;
+    vec3 size = abs(at);
+    float major = max(size.x, max(size.y, size.z));
+    vec3 axis = (size.x == major)   ? vec3(1.0, 0.0, 0.0)
+                : (size.y == major) ? vec3(0.0, 1.0, 0.0)
+                                    : vec3(0.0, 0.0, 1.0);
+    float width = POINT_SHADOW_TEXEL * major;
+    vec2 offset = shadow_offset(N, face, L, L) * (PCF_REACH * width);
+    at += N * offset.x;
+    float lit = 0.0;
+    float whole = 0.0;
+    for (int x = -1; x <= 1; ++x) {
+        for (int y = -1; y <= 1; ++y) {
+            vec3 aside = axis.yzx * float(x) + axis.zxy * float(y);
+            vec3 ray = cube_texel_middle(at + aside * width);
+            vec3 tap = ray * (dot(at, axis) / dot(ray, axis));
+            vec3 off = tap - at;
+            float lift = offset.y + surface_lift(off, N, face, L);
+            float depth = (length(tap) - lift) / uPointShadowPosFar[slot].w;
+            float share =
+                texel_share(vec2(dot(off, axis.yzx), dot(off, axis.zxy)) /
+                            width);
+            lit += (depth > point_depth(slot, ray)) ? 0.0 : share;
+            whole += share;
+        }
+    }
+    return lit / whole;
+}
+
 // Point light `lightIdx`'s light at `worldPos` of a surface lit by `N` with
 // the flat face `face`, `L` pointing to the light: all of it when the light
-// has no map, else the share of twenty taps that see it, at the corners of a
-// small cube around the place and half way along its edges.
+// has no map.
 float compute_point_shadow(vec3 worldPos, vec3 N, vec3 face, vec3 L,
                            int lightIdx) {
     if (uPointShadowEnabled.x == 0.0) {
         return 1.0;
     }
     for (int slot = 0; slot < MAX_POINT_SHADOW_LIGHTS; ++slot) {
-        if (int(round(uPointShadowLightIdxVec[slot])) != lightIdx) {
-            continue;
+        if (int(round(uPointShadowLightIdxVec[slot])) == lightIdx) {
+            return cube_light(slot, worldPos, N, face, L);
         }
-        vec3 lightPos = uPointShadowPosFar[slot].xyz;
-        // A corner tap, and half a texel's diagonal from there.
-        float reach = 1.7320508 * POINT_TAP_STEP +
-                      0.7071068 * POINT_SHADOW_TEXEL *
-                          length(worldPos - lightPos);
-        vec2 offset = shadow_offset(N, face, L, L) * reach;
-        vec3 fromLight = worldPos + N * offset.x - lightPos;
-        float range = length(fromLight);
-        float lit = 0.0;
-        for (int i = 0; i < 27; ++i) {
-            int row = i / 3;
-            vec3 tap = vec3(float(i - 3 * row), float(row - 3 * (row / 3)),
-                            float(row / 3)) - vec3_splat(1.0);
-            // Neither the middle of the cube nor a face's.
-            if (dot(tap, tap) > 1.5) {
-                vec3 ray =
-                    cube_texel_middle(fromLight + tap * POINT_TAP_STEP);
-                vec3 off = ray * (range / length(ray)) - fromLight;
-                float lift = offset.y + surface_lift(off, N, face, L);
-                float depth = (range - lift) / uPointShadowPosFar[slot].w;
-                lit += (depth > point_depth(slot, ray)) ? 0.0 : 1.0;
-            }
-        }
-        return lit / 20.0;
     }
     return 1.0;
 }
