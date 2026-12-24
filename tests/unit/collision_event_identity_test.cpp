@@ -12,6 +12,8 @@
 #include <new>
 #include <string>
 
+#include "../physics_step.h"
+
 #include "engine/core/logging.h"
 #include "engine/core/service_locator.h"
 #include "engine/runtime/physics_bridge.h"
@@ -96,7 +98,7 @@ bool start_scenario(Scenario &s, const char *script) noexcept {
       world.begin_update_phase();
     }
     if (!world.update_transforms_range(0U, world.transform_count()) ||
-        !engine::runtime::step_physics(world, kFixedDt) ||
+        !engine::tests::step_physics(world, kFixedDt) ||
         !engine::runtime::resolve_collisions(world, kFixedDt)) {
       world.end_frame_phase();
       return false;

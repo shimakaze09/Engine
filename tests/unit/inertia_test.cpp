@@ -13,6 +13,8 @@
 #include <memory>
 #include <new>
 
+#include "../physics_step.h"
+
 #include "engine/core/cvar.h"
 #include "engine/core/json.h"
 #include "engine/math/quat.h"
@@ -85,36 +87,43 @@ Collider make_capsule(float radius, float halfHeight) noexcept {
   return collider;
 }
 
+/// Inverse inertia of a body whose only collider is `collider`, at the
+/// body's origin.
+math::Vec3 inverse_inertia_for_collider(const Collider &collider,
+                                        float inverseMass) noexcept {
+  physics::InertiaAccumulator accumulator{};
+  physics::accumulate_collider_inertia(
+      &accumulator, collider, math::Vec3(0.0F, 0.0F, 0.0F), math::Quat());
+  return physics::finish_inverse_inertia(accumulator, inverseMass);
+}
+
 // ---- Shape formulas --------------------------------------------------------
 
 void test_unit_cube_and_box_axes() noexcept {
   // Unit cube of mass 1: I = (0.5^2 + 0.5^2) / 3 = 1/6 about every axis.
-  check(vec_near(physics::inverse_inertia_for_collider(
-                     make_box(0.5F, 0.5F, 0.5F), 1.0F),
+  check(vec_near(inverse_inertia_for_collider(make_box(0.5F, 0.5F, 0.5F), 1.0F),
                  math::Vec3(6.0F, 6.0F, 6.0F)),
         "unit cube inverse inertia is 6 on every axis");
   // Half extents (1, 2, 3): Ix = (4 + 9) / 3, Iy = (1 + 9) / 3,
   // Iz = (1 + 4) / 3.
-  check(vec_near(physics::inverse_inertia_for_collider(
-                     make_box(1.0F, 2.0F, 3.0F), 1.0F),
+  check(vec_near(inverse_inertia_for_collider(make_box(1.0F, 2.0F, 3.0F), 1.0F),
                  math::Vec3(3.0F / 13.0F, 3.0F / 10.0F, 3.0F / 5.0F)),
         "box inverse inertia follows (b^2 + c^2) / 3 per axis");
   // Inverse mass scales the whole tensor.
-  check(vec_near(physics::inverse_inertia_for_collider(
-                     make_box(1.0F, 2.0F, 3.0F), 0.25F),
-                 math::Vec3(0.75F / 13.0F, 0.75F / 10.0F, 0.75F / 5.0F)),
-        "box inverse inertia scales with inverse mass");
+  check(
+      vec_near(inverse_inertia_for_collider(make_box(1.0F, 2.0F, 3.0F), 0.25F),
+               math::Vec3(0.75F / 13.0F, 0.75F / 10.0F, 0.75F / 5.0F)),
+      "box inverse inertia scales with inverse mass");
 }
 
 void test_sphere_and_capsule() noexcept {
   // Sphere radius 0.5, mass 2: I = 0.4 m r^2 = 0.2 -> inverse 5.
-  check(vec_near(physics::inverse_inertia_for_collider(make_sphere(0.5F),
-                                                       0.5F),
+  check(vec_near(inverse_inertia_for_collider(make_sphere(0.5F), 0.5F),
                  math::Vec3(5.0F, 5.0F, 5.0F)),
         "sphere inverse inertia is 1 / (0.4 m r^2)");
 
   const math::Vec3 capsule =
-      physics::inverse_inertia_for_collider(make_capsule(0.5F, 1.0F), 1.0F);
+      inverse_inertia_for_collider(make_capsule(0.5F, 1.0F), 1.0F);
   check(capsule.x == capsule.z, "capsule is symmetric about its axis");
   check(capsule.y > capsule.x,
         "capsule resists rotation less about its own axis");
@@ -126,27 +135,25 @@ void test_sphere_and_capsule() noexcept {
 
   // A capsule whose cylinder vanishes is a sphere.
   const math::Vec3 degenerate =
-      physics::inverse_inertia_for_collider(make_capsule(0.5F, 1.0e-4F),
-                                            1.0F);
+      inverse_inertia_for_collider(make_capsule(0.5F, 1.0e-4F), 1.0F);
   const math::Vec3 sphere =
-      physics::inverse_inertia_for_collider(make_sphere(0.5F), 1.0F);
+      inverse_inertia_for_collider(make_sphere(0.5F), 1.0F);
   check(std::fabs(degenerate.x - sphere.x) <= 1.0e-3F * sphere.x &&
             std::fabs(degenerate.y - sphere.y) <= 1.0e-3F * sphere.y,
         "capsule with no cylinder matches the sphere within 0.1%");
 }
 
 void test_static_degenerate_and_clamp() noexcept {
-  check(vec_exact(physics::inverse_inertia_for_collider(
-                      make_box(0.5F, 0.5F, 0.5F), 0.0F),
-                  math::Vec3(0.0F, 0.0F, 0.0F)),
-        "static body answers a zero tensor");
-  check(vec_exact(physics::inverse_inertia_for_collider(
-                      make_box(0.0F, 1.0F, 1.0F), 1.0F),
-                  math::Vec3(0.0F, 0.0F, 0.0F)),
-        "zero-volume collider contributes nothing and locks rotation");
+  check(
+      vec_exact(inverse_inertia_for_collider(make_box(0.5F, 0.5F, 0.5F), 0.0F),
+                math::Vec3(0.0F, 0.0F, 0.0F)),
+      "static body answers a zero tensor");
+  check(
+      vec_exact(inverse_inertia_for_collider(make_box(0.0F, 1.0F, 1.0F), 1.0F),
+                math::Vec3(0.0F, 0.0F, 0.0F)),
+      "zero-volume collider contributes nothing and locks rotation");
   // Sphere radius 1 mm, mass 1 kg: 1 / (0.4e-6) exceeds the runaway bound.
-  check(vec_exact(physics::inverse_inertia_for_collider(make_sphere(1.0e-3F),
-                                                        1.0F),
+  check(vec_exact(inverse_inertia_for_collider(make_sphere(1.0e-3F), 1.0F),
                   math::Vec3(physics::kMaxInverseInertia,
                              physics::kMaxInverseInertia,
                              physics::kMaxInverseInertia)),
@@ -196,7 +203,7 @@ void test_rotated_collider() noexcept {
   Collider box = make_box(1.0F, 2.0F, 3.0F);
   box.localRotation = math::from_axis_angle(math::Vec3(0.0F, 0.0F, 1.0F),
                                             0.5F * 3.14159265358979F);
-  check(vec_near(physics::inverse_inertia_for_collider(box, 1.0F),
+  check(vec_near(inverse_inertia_for_collider(box, 1.0F),
                  math::Vec3(3.0F / 10.0F, 3.0F / 13.0F, 3.0F / 5.0F)),
         "collider local rotation turns the diagonal");
 }
@@ -499,7 +506,7 @@ bool step_world(World &world, Entity body) noexcept {
     rigidBody->sleepFrameCount = 0U;
   }
   world.begin_update_phase();
-  const bool ok = engine::runtime::step_physics(world, kDt) &&
+  const bool ok = engine::tests::step_physics(world, kDt) &&
                   engine::runtime::resolve_collisions(world, kDt);
   world.commit_update_phase();
   world.begin_render_prep_phase();

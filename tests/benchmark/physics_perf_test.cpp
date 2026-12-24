@@ -10,6 +10,8 @@
 #include <memory>
 #include <new>
 
+#include "../physics_step.h"
+
 #include "engine/math/vec3.h"
 #include "engine/runtime/physics_bridge.h"
 #include "engine/runtime/world.h"
@@ -143,7 +145,7 @@ bool measure_run(bool (*setup)(engine::runtime::World *), int steps,
 
   for (int step = 0; step < steps; ++step) {
     world->begin_update_phase();
-    if (!engine::runtime::step_physics(*world, 1.0F / 60.0F)) {
+    if (!engine::tests::step_physics(*world, 1.0F / 60.0F)) {
       return false;
     }
     if (!engine::runtime::resolve_collisions(*world)) {

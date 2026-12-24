@@ -22,6 +22,7 @@
 #include "engine/runtime/physics_bridge.h"
 #include "engine/runtime/world.h"
 
+#include "../physics_step.h"
 #include "../test_harness.h"
 
 namespace {
@@ -38,7 +39,7 @@ constexpr int kSettleSteps = 360;
 /// Advances one fixed step in the runtime pipeline's phase order.
 bool step_world(runtime::World &world) {
   world.begin_update_phase();
-  const bool ok = runtime::step_physics(world, kDt) &&
+  const bool ok = engine::tests::step_physics(world, kDt) &&
                   runtime::resolve_collisions(world, kDt);
   world.commit_update_phase();
   world.begin_render_prep_phase();

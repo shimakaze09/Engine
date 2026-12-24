@@ -6,6 +6,8 @@
 #include <memory>
 #include <new>
 
+#include "../physics_step.h"
+
 #include "engine/math/quat.h"
 #include "engine/math/vec3.h"
 #include "engine/physics/ccd.h"
@@ -73,7 +75,7 @@ static float run_bullet_vs_wall(float speed) noexcept {
 
   const float dt = 1.0F / 60.0F;
   world->begin_update_phase();
-  engine::runtime::step_physics(*world, dt);
+  engine::tests::step_physics(*world, dt);
   engine::runtime::resolve_collisions(*world);
   world->commit_update_phase();
   world->begin_render_prep_phase();
@@ -126,7 +128,7 @@ static void test_slow_body_normal_integration() noexcept {
 
   const float dt = 1.0F / 60.0F;
   world->begin_update_phase();
-  engine::runtime::step_physics(*world, dt);
+  engine::tests::step_physics(*world, dt);
   world->commit_update_phase();
   world->begin_render_prep_phase();
   world->end_frame_phase();
@@ -180,7 +182,7 @@ static void test_ccd_velocity_reflects_on_hit() noexcept {
   world->add_rigid_body(wall, wallRB);
 
   world->begin_update_phase();
-  engine::runtime::step_physics(*world, 1.0F / 60.0F);
+  engine::tests::step_physics(*world, 1.0F / 60.0F);
   engine::runtime::resolve_collisions(*world);
   world->commit_update_phase();
   world->begin_render_prep_phase();
@@ -297,7 +299,7 @@ static void test_ccd_compound_child_clamps_root() noexcept {
   world->add_collider(wall, wallCollider);
 
   world->begin_update_phase();
-  engine::runtime::step_physics(*world, 1.0F / 60.0F);
+  engine::tests::step_physics(*world, 1.0F / 60.0F);
   world->commit_update_phase();
   world->begin_render_prep_phase();
   world->end_frame_phase();
@@ -369,7 +371,7 @@ static void test_ccd_snapshot_survives_collider_reorder() noexcept {
   const float dt = 1.0F / 60.0F;
   for (int frame = 0; frame < 4; ++frame) {
     world->begin_update_phase();
-    engine::runtime::step_physics(*world, dt);
+    engine::tests::step_physics(*world, dt);
     engine::runtime::resolve_collisions(*world);
     world->commit_update_phase();
     world->begin_render_prep_phase();
@@ -385,7 +387,7 @@ static void test_ccd_snapshot_survives_collider_reorder() noexcept {
   world->get_transform(mover, &beforeT);
 
   world->begin_update_phase();
-  engine::runtime::step_physics(*world, dt);
+  engine::tests::step_physics(*world, dt);
   engine::runtime::resolve_collisions(*world);
   world->commit_update_phase();
   world->begin_render_prep_phase();
@@ -499,7 +501,7 @@ static void test_ccd_stops_on_heightfield_cells() noexcept {
   world->add_rigid_body(ball, ballRB);
 
   world->begin_update_phase();
-  engine::runtime::step_physics(*world, 1.0F / 60.0F);
+  engine::tests::step_physics(*world, 1.0F / 60.0F);
   engine::runtime::resolve_collisions(*world);
   world->commit_update_phase();
   world->begin_render_prep_phase();

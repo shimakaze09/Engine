@@ -9,6 +9,8 @@
 #include <memory>
 #include <new>
 
+#include "../physics_step.h"
+
 #include "engine/core/cvar.h"
 #include "engine/math/quat.h"
 #include "engine/math/vec3.h"
@@ -122,7 +124,7 @@ int check_gravity_step() {
   }
 
   world->begin_update_phase();
-  if (!engine::runtime::step_physics(*world, 1.0F / 60.0F)) {
+  if (!engine::tests::step_physics(*world, 1.0F / 60.0F)) {
     world->end_frame_phase();
     return 5;
   }
@@ -326,7 +328,7 @@ int check_angular_velocity_integration() {
   }
 
   world->begin_update_phase();
-  if (!engine::runtime::step_physics(*world, 1.0F / 60.0F)) {
+  if (!engine::tests::step_physics(*world, 1.0F / 60.0F)) {
     world->end_frame_phase();
     return 34;
   }
@@ -455,7 +457,7 @@ int check_zero_inverse_inertia_prevents_rotation() {
   }
 
   world->begin_update_phase();
-  if (!engine::runtime::step_physics(*world, 1.0F / 60.0F)) {
+  if (!engine::tests::step_physics(*world, 1.0F / 60.0F)) {
     world->end_frame_phase();
     return 54;
   }
@@ -1130,7 +1132,7 @@ int check_distance_joint_maintains_distance() {
 
   for (int step = 0; step < 10; ++step) {
     world->begin_update_phase();
-    if (!engine::runtime::step_physics(*world, 1.0F / 60.0F)) {
+    if (!engine::tests::step_physics(*world, 1.0F / 60.0F)) {
       world->end_frame_phase();
       return 136;
     }
@@ -1216,7 +1218,7 @@ int check_ccd_catches_fast_projectile() {
   engine::runtime::set_gravity(*world, 0.0F, 0.0F, 0.0F);
 
   world->begin_update_phase();
-  if (!engine::runtime::step_physics(*world, 1.0F / 60.0F)) {
+  if (!engine::tests::step_physics(*world, 1.0F / 60.0F)) {
     engine::runtime::set_gravity(*world, 0.0F, -9.8F, 0.0F);
     world->end_frame_phase();
     return 145;
@@ -1383,7 +1385,7 @@ int check_body_falls_asleep() {
   const float dt = 1.0F / 60.0F;
   for (int frame = 0; frame < 200; ++frame) {
     world->begin_update_phase();
-    engine::runtime::step_physics(*world, dt);
+    engine::tests::step_physics(*world, dt);
     engine::runtime::resolve_collisions(*world);
     world->commit_update_phase();
     world->begin_render_prep_phase();
@@ -1456,7 +1458,7 @@ int check_collision_wakes_body() {
   const float dt = 1.0F / 60.0F;
   for (int frame = 0; frame < 30; ++frame) {
     world->begin_update_phase();
-    engine::runtime::step_physics(*world, dt);
+    engine::tests::step_physics(*world, dt);
     engine::runtime::resolve_collisions(*world);
     world->commit_update_phase();
     world->begin_render_prep_phase();
@@ -1549,7 +1551,7 @@ int check_bridge_phase_misuse_rejected() {
     return 182;
   }
 
-  if (engine::runtime::step_physics(*world, 1.0F / 60.0F)) {
+  if (engine::tests::step_physics(*world, 1.0F / 60.0F)) {
     return 183;
   }
 
@@ -1669,11 +1671,10 @@ int check_step_rejects_invalid_delta() {
   };
   for (const float delta : invalidDeltas) {
     world->begin_update_phase();
-    const bool anyAccepted =
-        engine::runtime::step_physics(*world, delta) ||
-        engine::runtime::step_physics_range(*world, 0U,
-                                            world->transform_count(), delta) ||
-        engine::runtime::resolve_collisions(*world, delta);
+    const bool anyAccepted = engine::tests::step_physics(*world, delta) ||
+                             engine::runtime::step_physics_range(
+                                 *world, 0U, world->transform_count(), delta) ||
+                             engine::runtime::resolve_collisions(*world, delta);
     world->commit_update_phase();
     world->begin_render_prep_phase();
     world->end_frame_phase();
@@ -1704,7 +1705,7 @@ int check_step_rejects_invalid_delta() {
   // The refusals left the world able to take a valid step: gravity and the
   // authored velocity integrate, and every result stays finite.
   world->begin_update_phase();
-  if (!engine::runtime::step_physics(*world, 1.0F / 60.0F) ||
+  if (!engine::tests::step_physics(*world, 1.0F / 60.0F) ||
       !engine::runtime::resolve_collisions(*world, 1.0F / 60.0F)) {
     world->end_frame_phase();
     return 197;
@@ -1771,8 +1772,8 @@ int check_multi_world_physics_isolation() {
 
   worldA->begin_update_phase();
   worldB->begin_update_phase();
-  const bool stepA = engine::runtime::step_physics(*worldA, 1.0F / 60.0F);
-  const bool stepB = engine::runtime::step_physics(*worldB, 1.0F / 60.0F);
+  const bool stepA = engine::tests::step_physics(*worldA, 1.0F / 60.0F);
+  const bool stepB = engine::tests::step_physics(*worldB, 1.0F / 60.0F);
   worldA->commit_update_phase();
   worldB->commit_update_phase();
   worldA->begin_render_prep_phase();
@@ -1834,7 +1835,7 @@ int check_collision_bookkeeping_scale() {
 
   const auto start = std::chrono::steady_clock::now(); // wall-clock: diagnostic
   world->begin_update_phase();
-  const bool stepped = engine::runtime::step_physics(*world, 1.0F / 60.0F);
+  const bool stepped = engine::tests::step_physics(*world, 1.0F / 60.0F);
   const bool resolved = engine::runtime::resolve_collisions(*world);
   world->commit_update_phase();
   world->begin_render_prep_phase();
@@ -3817,7 +3818,7 @@ int check_collision_pair_cap_loud() {
   // A full fixed step, so gravity keeps each ball pressed into its base.
   auto run_resolve = [&world]() noexcept -> bool {
     world->begin_update_phase();
-    const bool resolved = engine::runtime::step_physics(*world, 1.0F / 60.0F) &&
+    const bool resolved = engine::tests::step_physics(*world, 1.0F / 60.0F) &&
                           engine::runtime::resolve_collisions(*world);
     world->commit_update_phase();
     world->begin_render_prep_phase();

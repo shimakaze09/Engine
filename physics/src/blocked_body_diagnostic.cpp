@@ -14,7 +14,6 @@
 #include "engine/core/diagnostic.h"
 #include "engine/core/logging.h"
 #include "engine/math/vec3.h"
-#include "engine/physics/blocked_body_stats.h"
 #include "engine/physics/physics_context.h"
 
 namespace engine::physics {
@@ -50,8 +49,7 @@ std::uint32_t find_blocking_partner(const PhysicsContext &ctx,
   const std::size_t elementCount = ctx.collisionPairCount * 2U;
   for (std::size_t i = 0U; i < elementCount; ++i) {
     // Index-only on purpose: this diagnostic reads the step buffer within
-    // the same step it was recorded, where no index can be recycled, and
-    // its published stats carry bare indices.
+    // the same step it was recorded, where no index can be recycled.
     if (ctx.collisionPairData[i].index == entityIndex) {
       return ctx.collisionPairData[i ^ 1U].index;
     }
@@ -149,9 +147,6 @@ void report_blocked_bodies(PhysicsWorldView &world,
 
     const std::uint32_t partnerIndex =
         find_blocking_partner(physicsCtx, entityIndex);
-    ++store->blockedWarningCount;
-    store->blockedLastEntityIndex = entityIndex;
-    store->blockedLastBlockerIndex = partnerIndex;
 
     char message[160];
     if (partnerIndex != 0U) {
@@ -176,18 +171,6 @@ void report_blocked_bodies(PhysicsWorldView &world,
     record.entityPersistentId = world.persistent_id(entity);
     core::log_diagnostic(record);
   }
-}
-
-BlockedBodyWarningStats
-blocked_body_warning_stats(const PhysicsWorldView &world) noexcept {
-  BlockedBodyWarningStats stats{};
-  const PhysicsShapeStore *store = world.physics_context().shapeStore.get();
-  if (store != nullptr) {
-    stats.totalWarnings = store->blockedWarningCount;
-    stats.lastBlockedEntityIndex = store->blockedLastEntityIndex;
-    stats.lastBlockingEntityIndex = store->blockedLastBlockerIndex;
-  }
-  return stats;
 }
 
 } // namespace engine::physics

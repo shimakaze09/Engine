@@ -11,6 +11,8 @@
 #include <memory>
 #include <new>
 
+#include "../physics_step.h"
+
 #include "engine/math/vec3.h"
 #include "engine/runtime/physics_bridge.h"
 #include "engine/runtime/world.h"
@@ -140,7 +142,7 @@ DriveResult run_driven_platform(bool withRider) noexcept {
     }
 
     world->begin_update_phase();
-    const bool ok = engine::runtime::step_physics(*world, kDt) &&
+    const bool ok = engine::tests::step_physics(*world, kDt) &&
                     engine::runtime::resolve_collisions(*world, kDt);
     world->commit_update_phase();
     world->begin_render_prep_phase();

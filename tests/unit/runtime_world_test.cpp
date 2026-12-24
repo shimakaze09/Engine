@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "../physics_step.h"
+
 #include "engine/physics/physics.h"
 #include "engine/physics/physics_context.h"
 #include "engine/runtime/physics_bridge.h"
@@ -625,7 +627,7 @@ int verify_physics_follows_transform_hierarchy() {
   // the root control body advances by exactly velocity.x * dt.
   const float dt = 1.0F / 60.0F;
   world->begin_update_phase();
-  if (!engine::runtime::step_physics(*world, dt)) {
+  if (!engine::tests::step_physics(*world, dt)) {
     world->commit_update_phase();
     return 101;
   }
@@ -1302,7 +1304,7 @@ int verify_physics_ingress_clamps() {
     live->acceleration = engine::math::Vec3(0.0F, 0.0F, 60000.0F);
   }
   world->begin_update_phase();
-  if (!step_physics(*world, 1.0F / 60.0F)) {
+  if (!engine::tests::step_physics(*world, 1.0F / 60.0F)) {
     return 929;
   }
   world->commit_update_phase();

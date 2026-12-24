@@ -71,14 +71,4 @@ ContactManifold *manifold_acquire(PhysicsContext &context, Entity entityA,
 void manifold_evict_stale(PhysicsContext &context,
                           std::uint32_t frameNumber) noexcept;
 
-// Get current manifold count (for testing).
-std::size_t manifold_count(const PhysicsContext &context) noexcept;
-
-// Reset all manifolds (for testing).
-void manifold_reset(PhysicsContext &context) noexcept;
-
-// Get manifold by index (for testing).
-const ContactManifold *manifold_get(const PhysicsContext &context,
-                                    std::size_t index) noexcept;
-
 } // namespace engine::physics

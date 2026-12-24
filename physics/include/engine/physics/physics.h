@@ -5,7 +5,6 @@
 
 #pragma once
 
-#include "engine/physics/blocked_body_stats.h"
 #include "engine/physics/physics_payloads.h"
 #include "engine/physics/physics_types.h"
 

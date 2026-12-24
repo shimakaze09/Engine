@@ -10,6 +10,8 @@
 #include <memory>
 #include <new>
 
+#include "../physics_step.h"
+
 #include "engine/math/vec3.h"
 #include "engine/physics/ccd.h"
 #include "engine/physics/physics.h"
@@ -197,7 +199,7 @@ static void test_extent_gated_target_no_one_sided_velocity_change() noexcept {
   world->add_rigid_body(target, targetBody);
 
   world->begin_update_phase();
-  engine::runtime::step_physics(*world, 1.0F / 60.0F);
+  engine::tests::step_physics(*world, 1.0F / 60.0F);
   // No resolve_collisions here: isolates the CCD-only response.
   world->commit_update_phase();
   world->begin_render_prep_phase();

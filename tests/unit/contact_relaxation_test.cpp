@@ -9,6 +9,9 @@
 #include <memory>
 #include <new>
 
+#include "../contact_manifolds.h"
+#include "../physics_step.h"
+
 #include "engine/core/cvar.h"
 #include "engine/math/vec3.h"
 #include "engine/physics/constraint_solver.h"
@@ -32,7 +35,7 @@ static void check(bool condition, const char *name) noexcept {
 
 static void run_step(engine::runtime::World &world) noexcept {
   world.begin_update_phase();
-  engine::runtime::step_physics(world, 1.0F / 60.0F);
+  engine::tests::step_physics(world, 1.0F / 60.0F);
   engine::runtime::resolve_collisions(world);
   world.commit_update_phase();
   world.begin_render_prep_phase();
@@ -99,16 +102,16 @@ static void test_sphere_on_floor_enters_manifold_cache() noexcept {
   }
 
   const engine::physics::PhysicsContext &ctx = world->physics_context();
-  check(engine::physics::manifold_count(ctx) > 0U,
+  check(engine::tests::manifold_count(ctx) > 0U,
         "Production resolve populates the manifold cache for a "
         "single-point sphere-vs-floor contact");
 
   bool sphereManifold = false;
   bool singlePoint = false;
   bool warmImpulse = false;
-  for (std::size_t m = 0U; m < engine::physics::manifold_count(ctx); ++m) {
+  for (std::size_t m = 0U; m < engine::tests::manifold_count(ctx); ++m) {
     const engine::physics::ContactManifold *manifold =
-        engine::physics::manifold_get(ctx, m);
+        engine::tests::manifold_get(ctx, m);
     if (manifold == nullptr) {
       continue;
     }

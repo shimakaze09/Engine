@@ -13,6 +13,7 @@
 #include <memory>
 #include <new>
 
+#include "../physics_step.h"
 #include "../test_harness.h"
 #include "engine/core/logging.h"
 #include "engine/physics/physics.h"
@@ -195,7 +196,7 @@ void test_physics_step() noexcept {
     }
     engine::runtime::set_gravity(*world, 0.0F, -8.0F, 0.0F);
     world->begin_update_phase();
-    check(engine::runtime::step_physics(*world, 0.25F), "the step runs");
+    check(engine::tests::step_physics(*world, 0.25F), "the step runs");
     world->commit_update_phase();
     world->begin_render_prep_phase();
     world->end_frame_phase();

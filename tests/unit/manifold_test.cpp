@@ -14,6 +14,9 @@
 #include <memory>
 #include <new>
 
+#include "../contact_manifolds.h"
+#include "../physics_step.h"
+
 #include "engine/math/quat.h"
 #include "engine/math/vec3.h"
 #include "engine/physics/constraint_solver.h"
@@ -75,7 +78,7 @@ physics::Entity add_box(runtime::World &world, const math::Vec3 &halfExtents,
 void run_step(runtime::World &world, bool integrate) noexcept {
   world.begin_update_phase();
   if (integrate) {
-    runtime::step_physics(world, 1.0F / 60.0F);
+    engine::tests::step_physics(world, 1.0F / 60.0F);
   }
   runtime::resolve_collisions(world);
   world.commit_update_phase();
@@ -88,8 +91,8 @@ void run_step(runtime::World &world, bool integrate) noexcept {
 const physics::ContactManifold *
 manifold_between(const physics::PhysicsContext &ctx, physics::Entity a,
                  physics::Entity b) noexcept {
-  for (std::size_t i = 0U; i < physics::manifold_count(ctx); ++i) {
-    const physics::ContactManifold *m = physics::manifold_get(ctx, i);
+  for (std::size_t i = 0U; i < engine::tests::manifold_count(ctx); ++i) {
+    const physics::ContactManifold *m = engine::tests::manifold_get(ctx, i);
     if ((m != nullptr) && (((m->entityA == a) && (m->entityB == b)) ||
                            ((m->entityA == b) && (m->entityB == a)))) {
       return m;
@@ -114,9 +117,9 @@ int test_manifold_add_and_fill() noexcept {
   run_step(*world, /*integrate=*/false);
 
   const physics::PhysicsContext &ctx = world->physics_context();
-  if (physics::manifold_count(ctx) != 1U) {
+  if (engine::tests::manifold_count(ctx) != 1U) {
     std::printf("FAIL add_and_fill: manifold_count=%zu (expected 1)\n",
-                physics::manifold_count(ctx));
+                engine::tests::manifold_count(ctx));
     return 1;
   }
   const physics::ContactManifold *m = manifold_between(ctx, floor, box);
@@ -241,7 +244,6 @@ int test_manifold_evict_stale() noexcept {
     return 90;
   }
   physics::PhysicsContext &ctx = *ctxPtr;
-  physics::manifold_reset(ctx);
 
   const physics::Entity kept = make_entity(3U, 1U);
   if ((physics::manifold_acquire(ctx, make_entity(1U, 1U), make_entity(2U, 1U),
@@ -251,19 +253,19 @@ int test_manifold_evict_stale() noexcept {
     return 91;
   }
 
-  if (physics::manifold_count(ctx) != 2U) {
+  if (engine::tests::manifold_count(ctx) != 2U) {
     return 1;
   }
 
   // Evict manifolds last used before frame 6.
   physics::manifold_evict_stale(ctx, 6U);
 
-  if (physics::manifold_count(ctx) != 1U) {
+  if (engine::tests::manifold_count(ctx) != 1U) {
     std::printf("FAIL evict_stale: count=%zu (expected 1)\n",
-                physics::manifold_count(ctx));
+                engine::tests::manifold_count(ctx));
     return 2;
   }
-  return (physics::manifold_get(ctx, 0U)->entityA == kept) ? 0 : 3;
+  return (engine::tests::manifold_get(ctx, 0U)->entityA == kept) ? 0 : 3;
 }
 
 /// Gives all of what the cache's contacts between the box `m` holds and the
@@ -363,26 +365,25 @@ int test_manifold_contact_match() noexcept {
   return 0;
 }
 
-// Test: reset clears all manifolds.
-int test_manifold_reset() noexcept {
+// Test: a frame none of the cache's pairs touched in leaves it empty.
+int test_manifold_evict_all() noexcept {
   auto ctxPtr = make_ctx();
   if (ctxPtr == nullptr) {
     return 90;
   }
   physics::PhysicsContext &ctx = *ctxPtr;
-  physics::manifold_reset(ctx);
 
   static_cast<void>(physics::manifold_acquire(ctx, make_entity(1U, 1U),
                                               make_entity(2U, 1U), 1U));
   static_cast<void>(physics::manifold_acquire(ctx, make_entity(3U, 1U),
                                               make_entity(4U, 1U), 1U));
 
-  if (physics::manifold_count(ctx) != 2U) {
+  if (engine::tests::manifold_count(ctx) != 2U) {
     return 1;
   }
 
-  physics::manifold_reset(ctx);
-  if (physics::manifold_count(ctx) != 0U) {
+  physics::manifold_evict_stale(ctx, /*frameNumber=*/2U);
+  if (engine::tests::manifold_count(ctx) != 0U) {
     return 2;
   }
   return 0;
@@ -396,7 +397,6 @@ int test_manifold_generation_reuse_isolated() noexcept {
     return 90;
   }
   physics::PhysicsContext &ctx = *ctxPtr;
-  physics::manifold_reset(ctx);
 
   const physics::Entity oldEntity = make_entity(7U, 1U);
   const physics::Entity partner = make_entity(2U, 1U);
@@ -435,18 +435,16 @@ int test_manifold_world_scoped() noexcept {
   }
   physics::PhysicsContext &ctxA = *ctxPtrA;
   physics::PhysicsContext &ctxB = *ctxPtrB;
-  physics::manifold_reset(ctxA);
-  physics::manifold_reset(ctxB);
 
   static_cast<void>(physics::manifold_acquire(ctxA, make_entity(1U, 1U),
                                               make_entity(2U, 1U), 1U));
 
-  if (physics::manifold_count(ctxA) != 1U) {
+  if (engine::tests::manifold_count(ctxA) != 1U) {
     return 1;
   }
-  if (physics::manifold_count(ctxB) != 0U) {
+  if (engine::tests::manifold_count(ctxB) != 0U) {
     std::printf("FAIL world_scoped: context B sees %zu manifolds\n",
-                physics::manifold_count(ctxB));
+                engine::tests::manifold_count(ctxB));
     return 2;
   }
   return 0;
@@ -460,7 +458,6 @@ int test_manifold_flipped_order_restarts() noexcept {
     return 90;
   }
   physics::PhysicsContext &ctx = *ctxPtr;
-  physics::manifold_reset(ctx);
 
   const physics::Entity a = make_entity(1U, 1U);
   const physics::Entity b = make_entity(2U, 1U);
@@ -498,7 +495,7 @@ int main() {
       {"manifold_overflow_reduces", test_manifold_overflow_reduces},
       {"manifold_evict_stale", test_manifold_evict_stale},
       {"manifold_contact_match", test_manifold_contact_match},
-      {"manifold_reset", test_manifold_reset},
+      {"manifold_evict_all", test_manifold_evict_all},
       {"manifold_generation_reuse_isolated",
        test_manifold_generation_reuse_isolated},
       {"manifold_world_scoped", test_manifold_world_scoped},

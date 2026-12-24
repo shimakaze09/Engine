@@ -37,12 +37,6 @@ void accumulate_collider_inertia(InertiaAccumulator *accumulator,
 finish_inverse_inertia(const InertiaAccumulator &accumulator,
                        float inverseMass) noexcept;
 
-/// Inverse inertia of a body whose only collider is `collider`, placed at
-/// the body origin with the collider's own local placement.
-[[nodiscard]] math::Vec3
-inverse_inertia_for_collider(const math::Collider &collider,
-                             float inverseMass) noexcept;
-
 /// Applies the world-space inverse inertia tensor to `v`:
 /// R * diag(inverseInertia) * R^T * v for a unit `rotation`.
 [[nodiscard]] math::Vec3 apply_inverse_inertia(const math::Vec3 &inverseInertia,

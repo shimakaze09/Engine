@@ -328,7 +328,7 @@
   },
   "physics/src/blocked_body_diagnostic.cpp": {
    "report_blocked_bodies": {
-    "lines": [88]
+    "lines": [85]
    }
   },
   "physics/src/ccd.cpp": {

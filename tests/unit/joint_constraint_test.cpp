@@ -10,6 +10,8 @@
 #include <memory>
 #include <new>
 
+#include "../physics_step.h"
+
 #include "engine/core/cvar.h"
 #include "engine/math/quat.h"
 #include "engine/math/vec3.h"
@@ -57,7 +59,7 @@ bool step_world(World &w, Entity *bodies, int count) noexcept {
     }
   }
   w.begin_update_phase();
-  const bool ok = engine::runtime::step_physics(w, kDt) &&
+  const bool ok = engine::tests::step_physics(w, kDt) &&
                   engine::runtime::resolve_collisions(w, kDt);
   w.commit_update_phase();
   w.begin_render_prep_phase();

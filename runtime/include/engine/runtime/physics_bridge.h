@@ -18,10 +18,9 @@ namespace engine::runtime {
 // re-exported here for runtime callers.
 using engine::physics::PhysicsRaycastHit;
 
-/// Integrates all rigid bodies for one fixed step (full range).
-bool step_physics(World &world, float deltaSeconds) noexcept;
-/// Integrates rigid bodies in one dense-index chunk; parallel-safe with
-/// disjoint ranges.
+/// Integrates one fixed step of the rigid bodies in one dense-index chunk;
+/// parallel-safe with disjoint ranges. False, with nothing moved, outside
+/// the Simulation phase and for a step that is not finite and positive.
 bool step_physics_range(World &world, std::size_t startIndex, std::size_t count,
                         float deltaSeconds) noexcept;
 /// Broadphase + narrow phase + constraint solve + sleep pass.

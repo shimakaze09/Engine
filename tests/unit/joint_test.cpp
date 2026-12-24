@@ -6,6 +6,8 @@
 #include <limits>
 #include <new>
 
+#include "../physics_step.h"
+
 #include "engine/core/cvar.h"
 #include "engine/math/quat.h"
 #include "engine/math/vec3.h"
@@ -384,7 +386,7 @@ int test_spring_stiffness_iteration_invariant() noexcept {
 
     for (int i = 0; i < 300; ++i) {
       world->begin_update_phase();
-      engine::runtime::step_physics(*world, 1.0F / 60.0F);
+      engine::tests::step_physics(*world, 1.0F / 60.0F);
       physics::solve_constraints(*world, 1.0F / 60.0F);
       world->commit_update_phase();
       world->begin_render_prep_phase();
@@ -472,7 +474,7 @@ int test_spring_bodyless_anchor_damps() noexcept {
 
   for (int i = 0; i < 600; ++i) {
     world->begin_update_phase();
-    engine::runtime::step_physics(*world, 1.0F / 60.0F);
+    engine::tests::step_physics(*world, 1.0F / 60.0F);
     physics::solve_constraints(*world, 1.0F / 60.0F);
     world->commit_update_phase();
     world->begin_render_prep_phase();
@@ -597,7 +599,7 @@ int test_hinge_limit_wrap_stop() noexcept {
   double accumulated = 0.0;
   for (int i = 0; i < 300; ++i) {
     world->begin_update_phase();
-    engine::runtime::step_physics(*world, 1.0F / 60.0F);
+    engine::tests::step_physics(*world, 1.0F / 60.0F);
     physics::solve_constraints(*world, 1.0F / 60.0F);
     world->commit_update_phase();
     world->begin_render_prep_phase();

@@ -9,9 +9,12 @@
 #include <memory>
 #include <new>
 
+#include "../physics_step.h"
+
 #include "engine/core/cvar.h"
 #include "engine/core/diagnostic.h"
 #include "engine/core/logging.h"
+#include "engine/core/string_util.h"
 #include "engine/math/vec3.h"
 #include "engine/physics/physics.h"
 #include "engine/runtime/physics_bridge.h"
@@ -33,14 +36,34 @@ static void check(bool condition, const char *name) noexcept {
 
 namespace {
 
-/// The entity the last physics warning record named.
-engine::runtime::PersistentId g_lastPhysicsEntityId = 0U;
+/// The physics warnings logged since the scenario's world was made, and
+/// what the last of them said and named.
+struct LoggedWarnings final {
+  std::uint32_t count = 0U;
+  engine::runtime::PersistentId lastEntityId = 0U;
+  char lastMessage[256] = {};
+};
+LoggedWarnings g_warnings{};
 
 void note_physics_record(const engine::core::Diagnostic &record,
                          void *) noexcept {
-  if (std::strcmp(record.channel, "physics") == 0) {
-    g_lastPhysicsEntityId = record.entityPersistentId;
+  if ((record.level == engine::core::LogLevel::Warning) &&
+      (std::strcmp(record.channel, "physics") == 0)) {
+    ++g_warnings.count;
+    g_warnings.lastEntityId = record.entityPersistentId;
+    engine::core::copy_string(g_warnings.lastMessage,
+                              sizeof(g_warnings.lastMessage), record.message);
   }
+}
+
+/// Whether the last warning's text holds `before`, then the index of
+/// `entity`, then `after`.
+bool last_warning_names(const char *before, engine::runtime::Entity entity,
+                        const char *after) noexcept {
+  char expected[64] = {};
+  std::snprintf(expected, sizeof(expected), "%s%u%s", before, entity.index,
+                after);
+  return std::strstr(g_warnings.lastMessage, expected) != nullptr;
 }
 
 constexpr float kDt = 1.0F / 60.0F;
@@ -57,6 +80,7 @@ struct DrivenBoxWorld final {
 
 /// Builds the driven box (and wall when requested) in a zero-gravity world.
 DrivenBoxWorld make_driven_box_world(bool withWall) noexcept {
+  g_warnings = LoggedWarnings{};
   DrivenBoxWorld setup{};
   setup.world.reset(new (std::nothrow) engine::runtime::World());
   if (setup.world == nullptr) {
@@ -112,19 +136,13 @@ bool step_once(DrivenBoxWorld &setup, float commandX) noexcept {
   body->sleepFrameCount = 0U;
 
   setup.world->begin_update_phase();
-  const bool ok = engine::runtime::step_physics(*setup.world, kDt) &&
+  const bool ok = engine::tests::step_physics(*setup.world, kDt) &&
                   engine::runtime::resolve_collisions(*setup.world, kDt);
   setup.world->commit_update_phase();
   setup.world->begin_render_prep_phase();
   setup.world->begin_render_phase();
   setup.world->end_frame_phase();
   return ok;
-}
-
-/// Total warnings currently recorded for the setup's world.
-std::uint32_t warning_count(const DrivenBoxWorld &setup) noexcept {
-  return engine::physics::blocked_body_warning_stats(*setup.world)
-      .totalWarnings;
 }
 
 } // namespace
@@ -143,7 +161,7 @@ static void test_blocked_box_warns_once_per_episode() noexcept {
   for (int i = 0; i < 20; ++i) {
     stepsOk = stepsOk && step_once(setup, kDriveSpeed);
   }
-  check(stepsOk && (warning_count(setup) == 0U),
+  check(stepsOk && (g_warnings.count == 0U),
         "No warning after 20 blocked steps");
 
   for (int i = 0; i < 2; ++i) {
@@ -152,26 +170,24 @@ static void test_blocked_box_warns_once_per_episode() noexcept {
   for (int i = 0; i < kWarnSteps - 1; ++i) {
     stepsOk = stepsOk && step_once(setup, kDriveSpeed);
   }
-  check(stepsOk && (warning_count(setup) == 0U),
+  check(stepsOk && (g_warnings.count == 0U),
         "Command pause resets the consecutive-blocked count");
 
   stepsOk = stepsOk && step_once(setup, kDriveSpeed);
-  check(stepsOk && (warning_count(setup) == 1U),
+  check(stepsOk && (g_warnings.count == 1U),
         "Exactly one warning at the threshold step");
 
-  const engine::physics::BlockedBodyWarningStats stats =
-      engine::physics::blocked_body_warning_stats(*setup.world);
-  check(stats.lastBlockedEntityIndex == setup.box.index,
+  check(last_warning_names("body (entity ", setup.box, ") blocked"),
         "Warning names the blocked body");
-  check(stats.lastBlockingEntityIndex == setup.wall.index,
+  check(last_warning_names("touching entity ", setup.wall, ")"),
         "Warning names the blocking wall");
-  check(g_lastPhysicsEntityId == setup.world->persistent_id(setup.box),
+  check(g_warnings.lastEntityId == setup.world->persistent_id(setup.box),
         "Warning record names the blocked body by persistent id");
 
   for (int i = 0; i < 100; ++i) {
     stepsOk = stepsOk && step_once(setup, kDriveSpeed);
   }
-  check(stepsOk && (warning_count(setup) == 1U),
+  check(stepsOk && (g_warnings.count == 1U),
         "No repeat warning while the episode continues");
 }
 
@@ -186,7 +202,7 @@ static void test_free_box_never_warns() noexcept {
   for (int i = 0; i < 120; ++i) {
     stepsOk = stepsOk && step_once(setup, kDriveSpeed);
   }
-  check(stepsOk && (warning_count(setup) == 0U),
+  check(stepsOk && (g_warnings.count == 0U),
         "Unobstructed driven box never warns");
 }
 
@@ -203,7 +219,7 @@ static void test_cvar_zero_disables() noexcept {
   for (int i = 0; i < 120; ++i) {
     stepsOk = stepsOk && step_once(setup, kDriveSpeed);
   }
-  check(stepsOk && (warning_count(setup) == 0U),
+  check(stepsOk && (g_warnings.count == 0U),
         "Diagnostic disabled at threshold 0");
   check(engine::core::cvar_set_float("physics.blocked_warn_steps",
                                      static_cast<float>(kWarnSteps)),

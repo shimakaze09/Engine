@@ -7,6 +7,8 @@
 #include <memory>
 #include <new>
 
+#include "../physics_step.h"
+
 #include "engine/math/vec3.h"
 #include "engine/runtime/physics_bridge.h"
 #include "engine/runtime/world.h"
@@ -70,7 +72,7 @@ static BulletResult run_bullet(float bulletRestitution, float wallRestitution,
   world->add_rigid_body(wall, wallRB);
 
   world->begin_update_phase();
-  engine::runtime::step_physics(*world, 1.0F / 60.0F);
+  engine::tests::step_physics(*world, 1.0F / 60.0F);
   engine::runtime::resolve_collisions(*world);
   world->commit_update_phase();
   world->begin_render_prep_phase();
@@ -171,7 +173,7 @@ static void test_heavy_dynamic_target_shares_impulse() noexcept {
 
   for (int i = 0; i < 3; ++i) {
     world->begin_update_phase();
-    engine::runtime::step_physics(*world, 1.0F / 60.0F);
+    engine::tests::step_physics(*world, 1.0F / 60.0F);
     engine::runtime::resolve_collisions(*world);
     world->commit_update_phase();
     world->begin_render_prep_phase();
