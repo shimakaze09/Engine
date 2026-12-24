@@ -612,11 +612,6 @@ void bgfx_set_param_mat4_array(ShaderParam param, const float *values,
   record->pendingNum = 0U;
 }
 
-bool bgfx_bind_program_uniform_block(DeviceProgramHandle, const char *,
-                                     std::uint32_t) noexcept {
-  return false;
-}
-
 void fill_bgfx_program_entries(RenderDevice *device) noexcept {
   device->create_program_binary = &bgfx_create_program_binary;
   device->create_program_binary_introspected =
@@ -634,7 +629,6 @@ void fill_bgfx_program_entries(RenderDevice *device) noexcept {
   device->set_param_vec4 = &bgfx_set_param_vec4;
   device->set_param_vec4_array = &bgfx_set_param_vec4_array;
   device->set_param_mat4_array = &bgfx_set_param_mat4_array;
-  device->bind_program_uniform_block = &bgfx_bind_program_uniform_block;
 }
 
 } // namespace engine::renderer::bgfx_backend

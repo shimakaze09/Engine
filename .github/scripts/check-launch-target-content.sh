@@ -24,9 +24,9 @@ build_dir=$1
 IFS=',' read -r -a targets <<<"$2"
 shift 2
 
-# What each run printed when its content was missing, at the commit #1215
-# was observed on.
-readonly missing_content='is not a directory|cooked shader binaries unavailable|failed to load default shader program|could not start'
+# What a run prints when its content is missing: the engine content root, or
+# the cooked binaries of a shader.
+readonly missing_content='is not a directory|missing or unreadable|could not start'
 # What a run that really started logs. A launcher or timeout stand-in that
 # cannot start the binary may exit 0 with nothing logged, which would
 # otherwise pass.

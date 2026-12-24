@@ -306,33 +306,6 @@ bool queue_mesh_load(AssetManager *manager, AssetDatabase *database,
   return content::push_asset_request(manager, AssetRequestType::Load, id, sourcePath);
 }
 
-bool queue_mesh_unload(AssetManager *manager, AssetDatabase *database,
-                       content::AssetId id) noexcept {
-  if ((manager == nullptr) || (database == nullptr) ||
-      (id == content::kInvalidAssetId)) {
-    return false;
-  }
-
-  const std::size_t slot = find_record_slot(database, id);
-  if (slot == database->meshAssets.size()) {
-    return false;
-  }
-
-  MeshAssetRecord &record = database->meshAssets[slot];
-  record.requestedResident = false;
-  record.refCount = 0U;
-
-  if (record.state == content::AssetState::Unloaded) {
-    return true;
-  }
-
-  if (content::has_pending_asset_request(manager, AssetRequestType::Unload, id)) {
-    return true;
-  }
-
-  return content::push_asset_request(manager, AssetRequestType::Unload, id, nullptr);
-}
-
 bool queue_mesh_reload(AssetManager *manager, AssetDatabase *database,
                        content::AssetId id, const char *sourcePath) noexcept {
   if ((manager == nullptr) || (database == nullptr) ||

@@ -5,6 +5,7 @@
 #include "gbuffer_pass.h"
 
 #include "command_buffer_init_internal.h"
+#include "shader_defines.h"
 
 #include "engine/core/logging.h"
 
@@ -51,7 +52,6 @@ bool resolve_program(GBufferProgram &program, const RenderDevice *dev,
   program.albedo = required_param(&ok, dev, p, "uAlbedo");
   program.renderLayers = required_param(&ok, dev, p, "uRenderLayers");
   program.surfaceFlags = required_param(&ok, dev, p, "uSurfaceFlags");
-  program.useInstancing = dev->shader_param(p, "uUseInstancing");
   program.time = dev->shader_param(p, "uTime");
   program.foliageWindStrength = dev->shader_param(p, "uFoliageWindStrength");
   program.foliageWindFrequency = dev->shader_param(p, "uFoliageWindFrequency");
@@ -70,18 +70,16 @@ bool resolve_program(GBufferProgram &program, const RenderDevice *dev,
   return ok;
 }
 
-/// Loads the static program's INSTANCED sibling, where the static program
-/// has no instancing toggle and the device instances. Its uniforms
-/// resolve through the device's global-by-name registry, so it caches
-/// none.
+/// Loads the static program's INSTANCED sibling, where the device
+/// instances. Its uniforms resolve through the device's global-by-name
+/// registry, so it caches none.
 void load_instanced(GBufferPassResources &pass,
                     const RenderDevice *dev) noexcept {
-  if (pass.base.useInstancing.valid() || !dev->caps.instancing) {
+  if (!dev->caps.instancing) {
     return;
   }
-  const ShaderDefine instanced{"INSTANCED", "1"};
   pass.instancedShader = load_configured_shader_variant(
-      "gbuffer.vert", "gbuffer.frag", &instanced, 1U);
+      "gbuffer.vert", "gbuffer.frag", &kInstancedDefine, 1U);
   pass.instancedProgram = shader_device_program(pass.instancedShader);
   if (pass.instancedProgram == kInvalidDeviceProgram) {
     core::log_message(core::LogLevel::Info, "renderer",
@@ -111,9 +109,8 @@ void load_list(GBufferPassResources &pass, const RenderDevice *dev) noexcept {
   if (!dev->caps.compute || !dev->caps.drawIndirect) {
     return;
   }
-  const ShaderDefine list{"INSTANCE_LIST", "1"};
-  pass.listShader =
-      load_configured_shader_variant("gbuffer.vert", "gbuffer.frag", &list, 1U);
+  pass.listShader = load_configured_shader_variant(
+      "gbuffer.vert", "gbuffer.frag", &kInstanceListDefine, 1U);
   resolve_list(pass, dev);
   if (pass.listProgram == kInvalidDeviceProgram) {
     core::log_message(core::LogLevel::Warning, "renderer",
@@ -129,9 +126,8 @@ void load_skinned(GBufferPassResources &pass,
   if (dev->set_param_mat4_array == nullptr) {
     return;
   }
-  const ShaderDefine skinned{"SKINNED", "1"};
   pass.skinned.shader = load_configured_shader_variant(
-      "gbuffer.vert", "gbuffer.frag", &skinned, 1U);
+      "gbuffer.vert", "gbuffer.frag", &kSkinnedDefine, 1U);
   pass.skinnedAvailable = resolve_program(pass.skinned, dev, true);
   if (!pass.skinnedAvailable) {
     core::log_message(core::LogLevel::Warning, "renderer",

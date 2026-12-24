@@ -139,8 +139,10 @@ void open_document(void *context, const char *virtualPath) noexcept {
   const bool wasUndoTarget = state.undoTarget;
   asset_document_clear(state);
   state.history.clear();
-  // A named value, not a prvalue assigned in place: GCC 13 crashes on the
-  // latter inside a noexcept function for these aggregates.
+  // WORKAROUND: GCC 13.3 and 14.2 crash on the second `x = T{}` in one file
+  // when T holds a defaulted array of structs with a default that is no
+  // literal, as a particle system's color keys; 13.4 and 15.1 do not.
+  // Assigning a named value is safe with all of them.
   const typename State::Value defaults{};
   state.buffer = defaults;
   state.open = true;

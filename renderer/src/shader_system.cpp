@@ -16,7 +16,6 @@
 #include "engine/core/logging.h"
 #include "engine/core/string_util.h"
 #include "engine/core/vfs.h"
-#include "engine/renderer/material.h"
 #include "engine/renderer/render_device.h"
 #include "program_capacity.h"
 
@@ -37,6 +36,7 @@ constexpr const char *kEnabledDefineValue = "1";
 struct ShaderDefineCopy final {
   char name[kMaxDefineNameLength] = {};
   char value[kMaxDefineValueLength] = {};
+  ShaderStages stages = ShaderStages::Both;
 };
 
 /// Copies a shader VFS path into a registry entry.
@@ -86,10 +86,21 @@ std::uint32_t next_generation(std::uint32_t generation) noexcept {
   return generation == 0U ? 1U : generation;
 }
 
+/// Empties `entry`, whose program the caller has released, and gives it
+/// `generation`.
+void clear_shader_entry(ShaderEntry &entry, std::uint32_t generation) noexcept {
+  // WORKAROUND: GCC 13.3 and 14.2 crash on the second `x = T{}` in one file
+  // when T holds a defaulted array of structs with a default that is no
+  // literal, here ShaderDefineCopy::stages; 13.4 and 15.1 do not. Assigning
+  // a named value is safe with all of them.
+  const ShaderEntry empty{};
+  entry = empty;
+  entry.generation = generation;
+}
+
 void reset_shader_entry(std::size_t index) noexcept {
-  const std::uint32_t generation = next_generation(g_entries[index].generation);
-  g_entries[index] = ShaderEntry{};
-  g_entries[index].generation = generation;
+  clear_shader_entry(g_entries[index],
+                     next_generation(g_entries[index].generation));
 }
 
 bool is_current_handle(ShaderProgramHandle handle) noexcept {
@@ -100,24 +111,6 @@ bool is_current_handle(ShaderProgramHandle handle) noexcept {
 
   const ShaderEntry &entry = g_entries[handle.id - 1U];
   return entry.active && (entry.generation == handle.generation);
-}
-
-/// Adds one enabled material shader define to the selection.
-void append_material_shader_define(MaterialShaderVariantSelection &selection,
-                                   const char *name) noexcept {
-  if (selection.defineCount >= kMaxMaterialShaderDefines) {
-    return;
-  }
-
-  selection.defines[selection.defineCount] = ShaderDefine{name,
-                                                          kEnabledDefineValue};
-  ++selection.defineCount;
-}
-
-/// Returns whether any emissive channel contributes light.
-bool has_emissive_value(const math::Vec3 &emissive) noexcept {
-  return (emissive.x != 0.0F) || (emissive.y != 0.0F) ||
-         (emissive.z != 0.0F);
 }
 
 /// Returns the effective value used for valueless shader defines.
@@ -226,6 +219,7 @@ void copy_shader_defines(ShaderEntry &entry, const ShaderDefine *defines,
                      defines[i].name);
     core::copy_string(entry.defines[i].value, kMaxDefineValueLength,
                      normalized_define_value(defines[i]));
+    entry.defines[i].stages = defines[i].stages;
   }
 }
 
@@ -242,7 +236,8 @@ void remove_variants_for_handle(ShaderProgramHandle handle) noexcept {
 ShaderVariantKey entry_variant_key(const ShaderEntry &entry) noexcept {
   ShaderDefine defines[kMaxShaderDefines] = {};
   for (std::size_t i = 0U; i < entry.defineCount; ++i) {
-    defines[i] = ShaderDefine{entry.defines[i].name, entry.defines[i].value};
+    defines[i] = ShaderDefine{entry.defines[i].name, entry.defines[i].value,
+                              entry.defines[i].stages};
   }
   return shader_variant_key(ShaderVariantDesc{entry.vertPath, entry.fragPath,
                                               defines, entry.defineCount});
@@ -259,6 +254,13 @@ const ShaderSourceMove *find_source_move(const ShaderSourceMove *moves,
     }
   }
   return nullptr;
+}
+
+/// Whether `define` changes `stage`, one of a program's two.
+bool changes_stage(const ShaderDefineCopy &define,
+                   ShaderStages stage) noexcept {
+  return (static_cast<std::uint8_t>(define.stages) &
+          static_cast<std::uint8_t>(stage)) != 0U;
 }
 
 /// Points one stage of an entry where `move`, the one of its source, puts
@@ -289,24 +291,38 @@ void relocate_stage(const ShaderSourceMove *move, char (&path)[kMaxPathLength],
   core::copy_string(watch, sizeof(watch), moved);
 }
 
+/// One stage to find the cooked binary of: its source, which of a program's
+/// stages it is, and the defines the program is asked for with. A compute
+/// program's one stage has none.
+struct StageSource final {
+  const char *path = nullptr;
+  ShaderStages stage = ShaderStages::Both;
+  const ShaderDefineCopy *defines = nullptr;
+  std::size_t defineCount = 0U;
+};
+
 /// Builds the cooked shader binary path beside a source path:
 /// "<dir>/bgfx/cooked/<file>.<variantKey>.<profile>.bin",
-/// where variantKey is the entry's define names sorted and joined with
-/// '-' ("default" when none). False when a define carries a value (the
-/// cook keys flag defines only) or the result would not fit.
-bool build_cooked_shader_path(const char *sourcePath,
-                              const ShaderDefineCopy *defines,
-                              std::size_t defineCount, const char *profile,
+/// where variantKey is the names of the defines that change the stage,
+/// sorted and joined with '-' ("default" when none does). False when one
+/// of them carries a value (the cook keys flag defines only) or the result
+/// would not fit.
+bool build_cooked_shader_path(const StageSource &source, const char *profile,
                               char *out, std::size_t outSize) noexcept {
-  if (defineCount > kMaxShaderDefines) {
+  if (source.defineCount > kMaxShaderDefines) {
     return false;
   }
   const char *sorted[kMaxShaderDefines] = {};
-  for (std::size_t i = 0U; i < defineCount; ++i) {
-    if (std::strcmp(defines[i].value, kEnabledDefineValue) != 0) {
+  std::size_t defineCount = 0U;
+  for (std::size_t i = 0U; i < source.defineCount; ++i) {
+    const ShaderDefineCopy &define = source.defines[i];
+    if (!changes_stage(define, source.stage)) {
+      continue;
+    }
+    if (std::strcmp(define.value, kEnabledDefineValue) != 0) {
       return false;
     }
-    sorted[i] = defines[i].name;
+    sorted[defineCount++] = define.name;
   }
   // Insertion sort: at most kMaxShaderDefines entries, and GCC 16's
   // -Werror=array-bounds false-positives on std::sort's inlined
@@ -340,45 +356,12 @@ bool build_cooked_shader_path(const char *sourcePath,
   }
 
   char base[kMaxPathLength * 2U] = {};
-  if (!cooked_shader_base_path(sourcePath, base, sizeof(base))) {
+  if (!cooked_shader_base_path(source.path, base, sizeof(base))) {
     return false;
   }
   const int written =
       std::snprintf(out, outSize, "%s.%s.%s.bin", base, key, profile);
   return (written > 0) && (static_cast<std::size_t>(written) < outSize);
-}
-
-/// Reads one stage's cooked binary for a variant, falling back to the
-/// "default" (no-define) cook when the flagged binary does not exist —
-/// the manifest only cooks a variant for the stages its defines touch
-/// (e.g. SKINNED changes the vertex stage; the fragment stage is the
-/// default binary). *usedDefaultKey reports which cook satisfied the
-/// read so the caller can pair introspection sidecars consistently.
-bool read_cooked_stage(const char *sourcePath,
-                       const ShaderDefineCopy *defines,
-                       std::size_t defineCount, const char *profile,
-                       void **outData, std::size_t *outSize,
-                       bool *usedDefaultKey,
-                       char *outLoadedPath) noexcept {
-  char path[kMaxPathLength * 2U] = {};
-  if (build_cooked_shader_path(sourcePath, defines, defineCount, profile,
-                               path, sizeof(path)) &&
-      core::vfs_read_binary(path, outData, outSize)) {
-    *usedDefaultKey = (defineCount == 0U);
-    core::copy_string(outLoadedPath, kMaxPathLength * 2U, path);
-    return true;
-  }
-  if (defineCount == 0U) {
-    return false;
-  }
-  if (build_cooked_shader_path(sourcePath, nullptr, 0U, profile, path,
-                               sizeof(path)) &&
-      core::vfs_read_binary(path, outData, outSize)) {
-    *usedDefaultKey = true;
-    core::copy_string(outLoadedPath, kMaxPathLength * 2U, path);
-    return true;
-  }
-  return false;
 }
 
 /// Whether the backend's `profile` binaries need their spirv siblings as
@@ -394,55 +377,99 @@ bool needs_spirv_sidecar(const char *profile) noexcept {
          (std::strcmp(profile, "dxil") == 0);
 }
 
-/// Cooked-binary compute path: loads the compute stage's cooked binary
-/// for the backend's profile, with its spirv sidecar where the profile
-/// needs one, and links it via create_compute_program_binary. Invalid
-/// when the backend has no compute or a binary is missing.
-DeviceProgramHandle try_cooked_compute(const char *computePath,
-                                       char *outCooked) noexcept {
+/// A stage's cooked binary, and its spirv sibling where the profile needs
+/// one and it is there. Both are the VFS's memory (free_cooked_stage).
+struct CookedStage final {
+  void *data = nullptr;
+  std::size_t size = 0U;
+  void *meta = nullptr;
+  std::size_t metaSize = 0U;
+};
+
+void free_cooked_stage(const CookedStage &stage) noexcept {
+  core::vfs_free(stage.data);
+  core::vfs_free(stage.meta);
+}
+
+/// Reads the binary cooked for `source` in `profile` into `out`, and the
+/// path it came from into `loadedPath`. False, with nothing to free and
+/// that path as it was, when it is missing or unreadable.
+bool read_cooked_stage(const StageSource &source, const char *profile,
+                       CookedStage *out,
+                       char (&loadedPath)[kMaxPathLength * 2U]) noexcept {
+  char path[kMaxPathLength * 2U] = {};
+  if (!build_cooked_shader_path(source, profile, path, sizeof(path)) ||
+      !core::vfs_read_binary(path, &out->data, &out->size)) {
+    return false;
+  }
+  core::copy_string(loadedPath, sizeof(loadedPath), path);
+  if (needs_spirv_sidecar(profile) &&
+      (!build_cooked_shader_path(source, "spirv", path, sizeof(path)) ||
+       !core::vfs_read_binary(path, &out->meta, &out->metaSize))) {
+    out->meta = nullptr;
+    out->metaSize = 0U;
+  }
+  return true;
+}
+
+/// The vertex stage of `entry`, or the compute stage of one that has no
+/// other.
+StageSource first_stage(const ShaderEntry &entry) noexcept {
+  return StageSource{entry.vertPath, ShaderStages::Vertex, entry.defines,
+                     entry.defineCount};
+}
+
+StageSource fragment_stage(const ShaderEntry &entry) noexcept {
+  return StageSource{entry.fragPath, ShaderStages::Fragment, entry.defines,
+                     entry.defineCount};
+}
+
+/// Links `entry`'s compute stage from its cooked binary, noting the path it
+/// was read from; invalid when the device has no compute or the binary is
+/// missing.
+DeviceProgramHandle try_cooked_compute(ShaderEntry &entry) noexcept {
   const RenderDevice *dev = render_device();
   if ((dev == nullptr) || !dev->caps.compute || !dev->caps.cookedPrograms ||
       (dev->create_compute_program_binary == nullptr) ||
       (dev->cooked_program_profile == nullptr)) {
     return kInvalidDeviceProgram;
   }
-  const char *profile = dev->cooked_program_profile();
-  bool usedDefault = false;
-  void *data = nullptr;
-  std::size_t size = 0U;
-  if (!read_cooked_stage(computePath, nullptr, 0U, profile, &data, &size,
-                         &usedDefault, outCooked)) {
+  CookedStage stage{};
+  if (!read_cooked_stage(first_stage(entry), dev->cooked_program_profile(),
+                         &stage, entry.watchVertPath)) {
     return kInvalidDeviceProgram;
   }
-  void *meta = nullptr;
-  std::size_t metaSize = 0U;
-  char metaPath[kMaxPathLength * 2U] = {};
-  if (needs_spirv_sidecar(profile) &&
-      build_cooked_shader_path(computePath, nullptr, 0U, "spirv", metaPath,
-                               sizeof(metaPath)) &&
-      !core::vfs_read_binary(metaPath, &meta, &metaSize)) {
-    meta = nullptr;
-    metaSize = 0U;
-  }
   const DeviceProgramHandle program = dev->create_compute_program_binary(
-      data, static_cast<std::ptrdiff_t>(size), meta,
-      static_cast<std::ptrdiff_t>(metaSize));
-  core::vfs_free(data);
-  core::vfs_free(meta);
+      stage.data, static_cast<std::ptrdiff_t>(stage.size), stage.meta,
+      static_cast<std::ptrdiff_t>(stage.metaSize));
+  free_cooked_stage(stage);
   return program;
 }
 
-/// Cooked-binary program path: loads both stages'
-/// cooked binaries for the backend's profile through the VFS and links
-/// them via create_program_binary. Invalid when the backend does not
-/// consume cooked programs or a binary is missing (the caller falls
-/// back to source compilation).
-DeviceProgramHandle try_cooked_program(const char *vertPath,
-                                       const char *fragPath,
-                                       const ShaderDefineCopy *defines,
-                                       std::size_t defineCount,
-                                       char *outVertCooked,
-                                       char *outFragCooked) noexcept {
+/// Links two cooked stages, through their spirv siblings' uniform tables
+/// where `profile` needs those and the device takes them.
+DeviceProgramHandle link_cooked_stages(const RenderDevice *dev,
+                                       const char *profile,
+                                       const CookedStage &vertex,
+                                       const CookedStage &fragment) noexcept {
+  const auto size = [](std::size_t bytes) noexcept {
+    return static_cast<std::ptrdiff_t>(bytes);
+  };
+  if (needs_spirv_sidecar(profile) &&
+      (dev->create_program_binary_introspected != nullptr)) {
+    return dev->create_program_binary_introspected(
+        vertex.data, size(vertex.size), fragment.data, size(fragment.size),
+        vertex.meta, size(vertex.metaSize), fragment.meta,
+        size(fragment.metaSize));
+  }
+  return dev->create_program_binary(vertex.data, size(vertex.size),
+                                    fragment.data, size(fragment.size));
+}
+
+/// Links `entry`'s two stages from their cooked binaries, noting the paths
+/// they were read from; invalid when the backend does not consume cooked
+/// programs or a binary is missing.
+DeviceProgramHandle try_cooked_program(ShaderEntry &entry) noexcept {
   const RenderDevice *dev = render_device();
   if ((dev == nullptr) || !dev->caps.cookedPrograms ||
       (dev->create_program_binary == nullptr) ||
@@ -450,60 +477,17 @@ DeviceProgramHandle try_cooked_program(const char *vertPath,
     return kInvalidDeviceProgram;
   }
   const char *profile = dev->cooked_program_profile();
-  bool vertUsedDefault = false;
-  bool fragUsedDefault = false;
-  void *vertData = nullptr;
-  std::size_t vertSize = 0U;
-  if (!read_cooked_stage(vertPath, defines, defineCount, profile, &vertData,
-                         &vertSize, &vertUsedDefault, outVertCooked)) {
-    return kInvalidDeviceProgram;
-  }
-  void *fragData = nullptr;
-  std::size_t fragSize = 0U;
-  if (!read_cooked_stage(fragPath, defines, defineCount, profile, &fragData,
-                         &fragSize, &fragUsedDefault, outFragCooked)) {
-    core::vfs_free(vertData);
-    return kInvalidDeviceProgram;
-  }
-
-  const bool needsSidecar = needs_spirv_sidecar(profile);
+  CookedStage vertex{};
+  CookedStage fragment{};
   DeviceProgramHandle program = kInvalidDeviceProgram;
-  if (needsSidecar && (dev->create_program_binary_introspected != nullptr)) {
-    char vertMetaPath[kMaxPathLength * 2U] = {};
-    char fragMetaPath[kMaxPathLength * 2U] = {};
-    void *vertMeta = nullptr;
-    void *fragMeta = nullptr;
-    std::size_t vertMetaSize = 0U;
-    std::size_t fragMetaSize = 0U;
-    // Each sidecar pairs with the cook that satisfied its stage: a
-    // stage that fell back to the default binary takes the default
-    // spirv table.
-    const std::size_t vertMetaDefines = vertUsedDefault ? 0U : defineCount;
-    const std::size_t fragMetaDefines = fragUsedDefault ? 0U : defineCount;
-    if (build_cooked_shader_path(vertPath, defines, vertMetaDefines, "spirv",
-                                 vertMetaPath, sizeof(vertMetaPath)) &&
-        build_cooked_shader_path(fragPath, defines, fragMetaDefines, "spirv",
-                                 fragMetaPath, sizeof(fragMetaPath)) &&
-        core::vfs_read_binary(vertMetaPath, &vertMeta, &vertMetaSize)) {
-      if (!core::vfs_read_binary(fragMetaPath, &fragMeta, &fragMetaSize)) {
-        core::vfs_free(vertMeta);
-        vertMeta = nullptr;
-      }
-    }
-    program = dev->create_program_binary_introspected(
-        vertData, static_cast<std::ptrdiff_t>(vertSize), fragData,
-        static_cast<std::ptrdiff_t>(fragSize), vertMeta,
-        static_cast<std::ptrdiff_t>(vertMetaSize), fragMeta,
-        static_cast<std::ptrdiff_t>(fragMetaSize));
-    core::vfs_free(vertMeta);
-    core::vfs_free(fragMeta);
-  } else {
-    program = dev->create_program_binary(
-        vertData, static_cast<std::ptrdiff_t>(vertSize), fragData,
-        static_cast<std::ptrdiff_t>(fragSize));
+  if (read_cooked_stage(first_stage(entry), profile, &vertex,
+                        entry.watchVertPath) &&
+      read_cooked_stage(fragment_stage(entry), profile, &fragment,
+                        entry.watchFragPath)) {
+    program = link_cooked_stages(dev, profile, vertex, fragment);
   }
-  core::vfs_free(vertData);
-  core::vfs_free(fragData);
+  free_cooked_stage(vertex);
+  free_cooked_stage(fragment);
   return program;
 }
 
@@ -513,15 +497,15 @@ void log_shader_path_error(const char *path, const char *reason) noexcept {
                             path, reason);
 }
 
-/// The stage of `entry` no cooked binary was read for, or null when the
-/// device was given one for each.
-const char *uncooked_stage(const ShaderEntry &entry) noexcept {
+/// The first stage of `entry` no cooked binary was read for; one without a
+/// path when the device was given a binary for each.
+StageSource uncooked_stage(const ShaderEntry &entry) noexcept {
   if (entry.watchVertPath[0] == '\0') {
-    return entry.vertPath;
+    return first_stage(entry);
   }
   return ((entry.fragPath[0] != '\0') && (entry.watchFragPath[0] == '\0'))
-             ? entry.fragPath
-             : nullptr;
+             ? fragment_stage(entry)
+             : StageSource{};
 }
 
 /// What cooks the shader source at `path`: a project's surface is an asset
@@ -548,8 +532,8 @@ const char *describe_failed_load(const ShaderEntry &entry, char *out,
           ? dev->cooked_program_profile()
           : "unknown";
   const char *between = (entry.fragPath[0] != '\0') ? " " : "";
-  const char *uncooked = uncooked_stage(entry);
-  if (uncooked == nullptr) {
+  const StageSource uncooked = uncooked_stage(entry);
+  if (uncooked.path == nullptr) {
     std::snprintf(out, capacity,
                   "%s%s%s: the device did not link the cooked shader binaries "
                   "for the '%s' profile",
@@ -557,16 +541,16 @@ const char *describe_failed_load(const ShaderEntry &entry, char *out,
     return entry.vertPath;
   }
   char expected[kMaxPathLength * 2U] = {};
-  if (!build_cooked_shader_path(uncooked, entry.defines, entry.defineCount,
-                                profile, expected, sizeof(expected))) {
+  if (!build_cooked_shader_path(uncooked, profile, expected,
+                                sizeof(expected))) {
     expected[0] = '\0';
   }
   std::snprintf(out, capacity,
                 "%s%s%s: the cooked binary of %s for the '%s' profile is "
                 "missing or unreadable (looked for %s); %s",
-                entry.vertPath, between, entry.fragPath, uncooked, profile,
-                expected, cook_advice(uncooked));
-  return uncooked;
+                entry.vertPath, between, entry.fragPath, uncooked.path, profile,
+                expected, cook_advice(uncooked.path));
+  return uncooked.path;
 }
 
 bool try_reload_entry(ShaderEntry &entry) noexcept {
@@ -575,12 +559,9 @@ bool try_reload_entry(ShaderEntry &entry) noexcept {
   // cooked binaries the successful link read, so
   // a recook hot-reloads; a failed load keeps the old program.
   // A compute program is an entry with no fragment stage.
-  const DeviceProgramHandle cooked =
-      (entry.fragPath[0] == '\0')
-          ? try_cooked_compute(entry.vertPath, entry.watchVertPath)
-          : try_cooked_program(entry.vertPath, entry.fragPath, entry.defines,
-                               entry.defineCount, entry.watchVertPath,
-                               entry.watchFragPath);
+  const DeviceProgramHandle cooked = (entry.fragPath[0] == '\0')
+                                         ? try_cooked_compute(entry)
+                                         : try_cooked_program(entry);
   if (cooked == kInvalidDeviceProgram) {
     // The failed generation is recorded as attempted so the per-frame
     // watcher does not retry (and re-log) it every frame; the next recook
@@ -635,9 +616,7 @@ ShaderProgramHandle load_shader_program_internal(
   }
 
   ShaderEntry &entry = g_entries[slot];
-  const std::uint32_t generation = entry.generation;
-  entry = ShaderEntry{};
-  entry.generation = generation;
+  clear_shader_entry(entry, entry.generation);
   safe_copy_path(entry.vertPath, vertPath);
   safe_copy_path(entry.fragPath, fragPath);
   if (defineCount > 0U) {
@@ -733,6 +712,8 @@ ShaderVariantKey shader_variant_key(const ShaderVariantDesc &desc) noexcept {
   for (std::size_t i = 0U; i < desc.defineCount; ++i) {
     hash_string(hash, sorted[i]->name);
     hash_string(hash, normalized_define_value(*sorted[i]));
+    hash = core::fnv1a_64_append(hash,
+                                 static_cast<std::uint8_t>(sorted[i]->stages));
   }
 
   return ShaderVariantKey{hash != 0U ? hash : 1U};
@@ -777,30 +758,6 @@ ShaderProgramHandle load_shader_variant(const ShaderVariantDesc &desc) noexcept 
   g_variants[variantSlot].key = key;
   g_variants[variantSlot].handle = handle;
   return handle;
-}
-
-/// Selects shader defines required by a material and mesh skinning state.
-MaterialShaderVariantSelection select_material_shader_defines(
-    const Material &material, bool skinned) noexcept {
-  MaterialShaderVariantSelection selection{};
-
-  if (material.albedoTexture != kInvalidTextureHandle) {
-    append_material_shader_define(selection, "HAS_ALBEDO_TEXTURE");
-  }
-  if (material.normalTexture != kInvalidTextureHandle) {
-    append_material_shader_define(selection, "HAS_NORMAL_MAP");
-  }
-  if (has_emissive_value(material.emissive)) {
-    append_material_shader_define(selection, "HAS_EMISSIVE");
-  }
-  if (material_is_transparent(material)) {
-    append_material_shader_define(selection, "MATERIAL_TRANSLUCENT");
-  }
-  if (skinned) {
-    append_material_shader_define(selection, "SKINNED");
-  }
-
-  return selection;
 }
 
 /// Destroys or releases the requested object, handle, or resource for shader program.
@@ -858,6 +815,19 @@ bool cooked_shader_base_path(const char *sourcePath, char *out,
                                     static_cast<int>(file - sourcePath),
                                     sourcePath, kCookedShaderFolder, file);
   return (written > 0) && (static_cast<std::size_t>(written) < capacity);
+}
+
+bool shader_is_cooked(const char *sourcePath) noexcept {
+  const RenderDevice *dev = render_device();
+  if ((sourcePath == nullptr) || (dev == nullptr) ||
+      (dev->cooked_program_profile == nullptr)) {
+    return false;
+  }
+  char path[kMaxPathLength * 2U] = {};
+  return build_cooked_shader_path(StageSource{sourcePath},
+                                  dev->cooked_program_profile(), path,
+                                  sizeof(path)) &&
+         core::vfs_file_exists(path);
 }
 
 bool cooked_surface_index_path(const char *surfacePath, char *out,

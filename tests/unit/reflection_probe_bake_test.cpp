@@ -88,14 +88,6 @@ void draw_hosek_sky(const BackendState &, const RenderDevice *,
 }
 void destroy_shader_program(ShaderProgramHandle) noexcept {}
 SkyModel selected_sky_model() noexcept { return g_skyModel; }
-bool initialize_backend() noexcept { return true; }
-DeviceTextureHandle
-active_skybox_device_texture(const BackendState &) noexcept {
-  return kInvalidDeviceTexture;
-}
-DeviceTextureHandle texture_device_handle(TextureHandle) noexcept {
-  return kInvalidDeviceTexture;
-}
 
 } // namespace engine::renderer
 

@@ -15,7 +15,9 @@ material editor too), the renderer registers it past the presets, and
 the editor's hot reload follows its recook, and a surface declares
 parameters a material carries values for, up to two of them textures on
 units 5 and 6, the forward pass's free ones. Its variants still cook from
-the command line rather than on demand (#421).
+the command line rather than on demand (#421). A missing variant no longer
+falls back to a stage default, as the context below has it: the program
+does not load, with an error.
 
 ## Context
 

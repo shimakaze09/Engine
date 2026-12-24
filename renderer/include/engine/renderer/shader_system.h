@@ -9,8 +9,6 @@
 
 namespace engine::renderer {
 
-struct Material;
-
 /// Opaque id of a linked shader program (0 = invalid).
 struct ShaderProgramHandle final {
   std::uint32_t id = 0U;
@@ -22,10 +20,20 @@ struct ShaderProgramHandle final {
 
 inline constexpr ShaderProgramHandle kInvalidShaderProgram{};
 
-/// Stores one preprocessor definition requested by a shader variant.
+/// The stages of a program a define changes. A stage is cooked in, and
+/// looked up by, only the defines that change it, so a define that names a
+/// stage its source does not read asks for a binary no cook writes.
+enum class ShaderStages : std::uint8_t {
+  Vertex = 1U,
+  Fragment = 2U,
+  Both = 3U,
+};
+
+/// One preprocessor definition a shader variant is asked for with.
 struct ShaderDefine final {
   const char *name = nullptr;
   const char *value = nullptr;
+  ShaderStages stages = ShaderStages::Both;
 };
 
 /// Stores the deterministic cache key for a shader source and define set.
@@ -41,14 +49,6 @@ struct ShaderVariantDesc final {
   const char *vertPath = nullptr;
   const char *fragPath = nullptr;
   const ShaderDefine *defines = nullptr;
-  std::size_t defineCount = 0U;
-};
-
-inline constexpr std::size_t kMaxMaterialShaderDefines = 5U;
-
-/// Stores shader defines selected from material properties.
-struct MaterialShaderVariantSelection final {
-  ShaderDefine defines[kMaxMaterialShaderDefines] = {};
   std::size_t defineCount = 0U;
 };
 
@@ -73,13 +73,13 @@ ShaderProgramHandle load_compute_program(const char *computePath) noexcept;
 /// Computes a stable key for a shader path pair and unordered define set.
 ShaderVariantKey shader_variant_key(const ShaderVariantDesc &desc) noexcept;
 
-/// Loads a shader variant, compiling and caching it when the key is absent.
+/// Loads a shader variant and caches it under its key; the same variant
+/// asked for again is the same program. Each stage loads the binary cooked
+/// for the defines that change it. kInvalidShaderProgram, with an Error
+/// naming the stage and where it was looked for, when that is missing: no
+/// other variant stands in for it. Main thread.
 ShaderProgramHandle load_shader_variant(
     const ShaderVariantDesc &desc) noexcept;
-
-/// Selects shader defines required by a material and mesh skinning state.
-MaterialShaderVariantSelection select_material_shader_defines(
-    const Material &material, bool skinned) noexcept;
 
 /// Destroys or releases the requested object, handle, or resource for shader program.
 void destroy_shader_program(ShaderProgramHandle handle) noexcept;
@@ -135,6 +135,12 @@ inline constexpr const char *kCookedSurfaceIndexSuffix = ".index";
 /// fit `capacity`. Cannot fail otherwise; allocates nothing.
 bool cooked_shader_base_path(const char *sourcePath, char *out,
                              std::size_t capacity) noexcept;
+
+/// Whether the shader source at VFS path `sourcePath` is cooked for the open
+/// device: its binary without defines is there for the device's profile.
+/// False with no device open, or one that names no profile. Logs nothing;
+/// allocates nothing.
+bool shader_is_cooked(const char *sourcePath) noexcept;
 
 /// Writes the path of the index the cook of the authored surface at
 /// `surfacePath` writes after every binary: the cook's primary output,

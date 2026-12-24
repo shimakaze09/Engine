@@ -1,6 +1,6 @@
 // Declares the backend initialization stages command_buffer.cpp sequences:
-// the hard-fail core (device, shader system, default program),
-// then the soft-fail environment, lighting, and post/overlay groups whose
+// the hard-fail core (device, shader system, cooked shaders), then the
+// soft-fail environment, lighting, and post/overlay groups whose
 // availability flags gate their passes.
 
 #pragma once
@@ -35,9 +35,13 @@ load_configured_vertex_variant(const char *vertFileName, const char *fragPath,
                                const ShaderDefine *defines,
                                std::size_t defineCount) noexcept;
 
-/// Hard-fail core: render device, shader system, the default program, and
-/// the fullscreen attribute-less geometry. On any failure the partial state is
-/// unwound and the backend is marked failed.
+/// Whether the configured shader root's `fileName` is cooked for the open
+/// device (shader_is_cooked).
+bool configured_shader_is_cooked(const char *fileName) noexcept;
+
+/// Hard-fail core: render device, shader system, the engine's shaders being
+/// cooked at all, and the fullscreen attribute-less geometry. On any failure
+/// the partial state is unwound and the backend is marked failed.
 bool init_backend_core(BackendState &backend) noexcept;
 
 /// Whether `dev` can run the deferred path's programs: the deferred
@@ -77,14 +81,13 @@ void release_post_passes(BackendState &backend,
                          const RenderDevice *dev) noexcept;
 
 // Per-program resolvers shared by initialization and hot-reload refresh:
-// each re-reads the device program from its stored handle
-// and re-queries every cached shader param (and uniform-block binding
-// where the program uses one). Every queried name is classified REQUIRED
+// each re-reads the device program from its stored handle and re-queries
+// every cached shader param. Every queried name is classified REQUIRED
 // (looked up through required_param; the pass cannot render meaningfully
 // without it) or OPTIONAL (safe shader default or conditionally used;
 // plain shader_param). A resolver returns false when any REQUIRED param
-// is invalid or a required block is absent, so init leaves the family
-// unavailable and refresh downgrades it.
+// is invalid, so init leaves the family unavailable and refresh downgrades
+// it.
 
 /// Looks up a REQUIRED shader parameter: returns the param and clears *ok
 /// when the current link no longer exposes it, so resolvers accumulate one
@@ -129,10 +132,6 @@ inline void recompute_availability(bool *availability, bool reflectionOk,
   *availability = nowAvailable;
 }
 
-/// Default fallback program: id only, no cached uniforms.
-bool resolve_default_program_state(BackendState &backend,
-                                   const RenderDevice *dev) noexcept;
-
 /// Cubemap skybox program.
 bool resolve_skybox_program_state(BackendState &backend,
                                   const RenderDevice *dev) noexcept;
@@ -157,10 +156,10 @@ bool resolve_environment_irradiance_program_state(
 bool resolve_environment_brdf_lut_program_state(
     BackendState &backend, const RenderDevice *dev) noexcept;
 
-/// Re-resolves every cached device program, shader param, and uniform-
-/// block binding from the shader-system handles after a hot reload, and
-/// downgrades availability flags whose program lost a required param.
-/// Called by flush_renderer when shader_reload_epoch() moves past
+/// Re-resolves every cached device program and shader param from the
+/// shader-system handles after a hot reload, and downgrades availability
+/// flags whose program lost a required param.
+/// Called by flush_renderer_view when shader_reload_epoch() moves past
 /// BackendState::programCacheEpoch.
 void refresh_backend_program_state(BackendState &backend,
                                    const RenderDevice *dev) noexcept;

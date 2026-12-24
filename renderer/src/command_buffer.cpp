@@ -29,7 +29,6 @@
 #include "engine/renderer/light_culling.h"
 #include "engine/renderer/mesh_loader.h"
 #include "engine/renderer/pass_resources.h"
-#include "engine/renderer/post_process_stack.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shader_system.h"
 #include "engine/renderer/shadow_map.h"
@@ -78,6 +77,12 @@ load_configured_compute_program(const char *computeShader) noexcept {
     return ShaderProgramHandle{};
   }
   return load_compute_program(computePath);
+}
+
+bool configured_shader_is_cooked(const char *fileName) noexcept {
+  char path[512]{};
+  return make_shader_path(fileName, path, sizeof(path)) &&
+         shader_is_cooked(path);
 }
 
 /// Loads a shader-pair variant from the configured shader root with the
@@ -191,7 +196,6 @@ void refresh_backend_program_state(BackendState &backend,
     return;
   }
 
-  static_cast<void>(resolve_default_program_state(backend, dev));
   backend.depthCopyProgram =
       shader_device_program(backend.depthCopyShaderHandle);
   if ((backend.depthCopyProgram != kInvalidDeviceProgram) &&
@@ -201,9 +205,9 @@ void refresh_backend_program_state(BackendState &backend,
   }
 
   // Every family recomputes availability from scratch: reflection is
-  // re-evaluated on each reload while resource readiness (geometry,
-  // FBOs, UBOs) is reload-invariant, so a corrected shader re-enables
-  // its feature instead of latching it off.
+  // re-evaluated on each reload while resource readiness (geometry and
+  // targets) is reload-invariant, so a corrected shader re-enables its
+  // feature instead of latching it off.
   refresh_sky_program_state(backend, dev);
 
   // The frame passes re-read the programs they own, each recomputing its
@@ -213,17 +217,15 @@ void refresh_backend_program_state(BackendState &backend,
 
 namespace {
 
-/// Destroys `shader` when it is loaded and resets it, and invalidates the
-/// device program cached from it, when the caller keeps one.
+/// Destroys `shader` when it is loaded and resets it, and invalidates
+/// `program`, the device program cached from it.
 void release_shader(ShaderProgramHandle &shader,
-                    DeviceProgramHandle *program = nullptr) noexcept {
+                    DeviceProgramHandle &program) noexcept {
   if (shader != kInvalidShaderProgram) {
     destroy_shader_program(shader);
     shader = ShaderProgramHandle{};
   }
-  if (program != nullptr) {
-    *program = kInvalidDeviceProgram;
-  }
+  program = kInvalidDeviceProgram;
 }
 
 /// Destroys `texture` when it exists and the device can, and resets it.
@@ -278,12 +280,10 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   backend->instanceAttributes.clear();
   backend->staticMeshBatches.clear();
 
-  release_shader(backend->depthCopyShaderHandle, &backend->depthCopyProgram);
+  release_shader(backend->depthCopyShaderHandle, backend->depthCopyProgram);
 
-  release_shader(backend->defaultShaderHandle);
   release_texture(backend->fallbackTexture2D, dev);
   release_texture(backend->fallbackCubemap, dev);
-  backend->defaultProgram = kInvalidDeviceProgram;
   backend->initialized = false;
   shutdown_gpu_profiler();
 }

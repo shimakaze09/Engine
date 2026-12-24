@@ -121,7 +121,6 @@ struct TextureSlot final {
   DeviceTextureHandle device{};
   std::uint32_t generation = 1U;
   bool occupied = false;
-  bool hdr = false;
   bool cubemap = false;
   // External slots alias a device texture owned elsewhere (e.g. a scene
   // capture target); the texture system never destroys their object.
@@ -173,7 +172,6 @@ struct SlotFill final {
   DeviceTextureHandle device{};
   int width = 0;
   int height = 0;
-  bool hdr = false;
   bool cubemap = false;
   bool external = false;
   bool colorSpaceAuthored = false;
@@ -184,7 +182,6 @@ struct SlotFill final {
 void occupy_texture_slot(TextureSlot &slot, const SlotFill &fill) noexcept {
   slot.device = fill.device;
   slot.occupied = true;
-  slot.hdr = fill.hdr;
   slot.cubemap = fill.cubemap;
   slot.external = fill.external;
   slot.colorSpaceAuthored = fill.colorSpaceAuthored;
@@ -635,7 +632,6 @@ TextureHandle load_texture(const char *virtualPath,
   int width = 0;
   int height = 0;
   int channels = 0;
-  bool isHdr = false;
   DeviceTextureHandle deviceTexture{};
   int stbFileSize = 0;
   if (!texture_input_size_fits_stb(fileSize, &stbFileSize)) {
@@ -683,7 +679,6 @@ TextureHandle load_texture(const char *virtualPath,
       deviceTexture = dev->create_texture(desc);
     }
     stbi_image_free(pixels);
-    isHdr = true;
   } else {
     unsigned char *pixels = stbi_load_from_memory(
         fileBytes, stbFileSize, &width, &height, &channels, desiredChannels);
@@ -725,7 +720,7 @@ TextureHandle load_texture(const char *virtualPath,
 
   occupy_texture_slot(g_texState.slots[freeSlot],
                       {.device = deviceTexture, .width = width,
-                       .height = height, .hdr = isHdr,
+                       .height = height,
                        .colorSpaceAuthored = colorSpaceAuthored,
                        .path = virtualPath});
 
@@ -847,7 +842,7 @@ TextureHandle load_hdr_equirect_cubemap(const char *virtualPath,
 
   occupy_texture_slot(g_texState.slots[freeSlot],
                       {.device = deviceTexture, .width = faceSize,
-                       .height = faceSize, .hdr = true, .cubemap = true,
+                       .height = faceSize, .cubemap = true,
                        .path = virtualPath});
 
   return make_texture_handle(freeSlot);
@@ -922,16 +917,6 @@ bool texture_size(TextureHandle handle, int *outWidth,
   *outWidth = slot->width;
   *outHeight = slot->height;
   return true;
-}
-
-/// Returns whether is texture hdr.
-bool is_texture_hdr(TextureHandle handle) noexcept {
-  const TextureSlot *slot = lookup_texture_slot(handle);
-  if (slot == nullptr) {
-    return false;
-  }
-
-  return slot->hdr;
 }
 
 /// Returns whether is texture cubemap.

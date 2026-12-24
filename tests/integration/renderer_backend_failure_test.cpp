@@ -14,16 +14,32 @@
 // and the target that cooks it, for the editor's views to show in place of
 // a black image; the report is clear before the backend tries and after
 // shutdown.
+//
+// A build whose shaders were never cooked says so in one line, not in one
+// for each program the renderer would have loaded (#476).
 
 #include "../asset_root.h"
+#include "engine/core/logging.h"
 #include "engine/engine.h"
 #include "engine/renderer/command_buffer.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 
 namespace {
+
+/// Counts what the renderer and its shader system log as a Warning or worse
+/// into the std::size_t behind `userData`.
+void count_problems(engine::core::LogLevel level, const char *channel,
+                    const char *, void *userData) noexcept {
+  if ((level >= engine::core::LogLevel::Warning) &&
+      ((std::strcmp(channel, "renderer") == 0) ||
+       (std::strcmp(channel, "shader") == 0))) {
+    ++*static_cast<std::size_t *>(userData);
+  }
+}
 
 } // namespace
 
@@ -36,7 +52,7 @@ int main() {
 
   engine::EngineConfig config{};
   // Deliberately absent: the device initializes at bootstrap, and the
-  // backend's first flush then fails to load its default program.
+  // backend's first flush then finds no cooked shaders.
   config.shaderRootPath = "tests/data/no_cooked_shaders_here";
   std::error_code ec{};
   if (std::filesystem::exists(config.shaderRootPath, ec)) {
@@ -57,11 +73,15 @@ int main() {
                          "has tried to build\n");
     return 5;
   }
+  std::size_t problems = 0U;
+  const bool counted =
+      engine::core::log_register_sink(&count_problems, &problems);
   const engine::RunResult result = engine::run(3U);
+  engine::core::log_unregister_sink(&count_problems, &problems);
   const char *failure = engine::renderer::scene_rendering_failure();
   const bool namesCause =
       (failure != nullptr) &&
-      (std::strstr(failure, "default shader program") != nullptr) &&
+      (std::strstr(failure, "forward path shader program") != nullptr) &&
       (std::strstr(failure, "no_cooked_shaders_here/bgfx/cooked") != nullptr) &&
       (std::strstr(failure, "bgfx_shader_cook") != nullptr);
   std::printf("scene rendering failure: %s\n",
@@ -76,6 +96,13 @@ int main() {
   if (engine::renderer::scene_rendering_failure() != nullptr) {
     std::fprintf(stderr, "FAIL: shutdown leaves the failure reported\n");
     return 7;
+  }
+  if (!counted || (problems != 1U)) {
+    std::fprintf(stderr,
+                 "FAIL: %zu lines of the log tell of the missing shaders; "
+                 "want one\n",
+                 problems);
+    return 8;
   }
 
   if (result != engine::RunResult::Stopped) {

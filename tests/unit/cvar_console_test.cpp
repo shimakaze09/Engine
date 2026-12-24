@@ -664,7 +664,7 @@ static bool test_cvar_ref_steady_state_scans_nothing() noexcept {
   // A null name never resolves and never scans.
   CVarRef none{nullptr};
   const std::size_t beforeNull = cvar_name_lookup_count();
-  ok = ok && (none.get_int(6) == 6) && (none.name() == nullptr) &&
+  ok = ok && (none.get_int(6) == 6) &&
        (cvar_name_lookup_count() == beforeNull);
 
   // Reset: the reference re-resolves against the new registration.

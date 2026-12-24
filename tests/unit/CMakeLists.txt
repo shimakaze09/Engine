@@ -3061,7 +3061,6 @@ engine_add_test_executable(engine_unit_command_buffer_reload_contract
     ${CMAKE_SOURCE_DIR}/renderer/src/view_textures.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/shader_system.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/shadow_map.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/post_process_stack.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/render_settings.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/render_settings_table.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/texture_loader.cpp
@@ -3213,6 +3212,21 @@ engine_add_test_executable(engine_unit_shader_load_report
     engine_core
 )
 
+# What every pass asks the shader system for, against the engine's own cook
+# manifest; bgfx for the device context whose table the suite adjusts.
+engine_add_test_executable(engine_unit_shader_requests
+    SOURCES
+    shader_requests_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_renderer
+    engine_core
+    bgfx
+    COMPILE_DEFINITIONS
+    ENGINE_TEST_SHADER_MANIFEST="${ENGINE_ENGINE_ASSET_SOURCE_DIR}/shaders/bgfx/shaders.manifest"
+)
+
 engine_add_test_executable(engine_unit_project_assets
     SOURCES
     project_assets_test.cpp
@@ -3278,15 +3292,6 @@ engine_add_test_executable(engine_unit_point_shadow
     PRIVATE_DEPS
     engine_renderer
     engine_math
-)
-
-# ---- P1-M5-D: Post-Processing ----
-
-engine_add_test_executable(engine_unit_post_process_stack
-    SOURCES
-    post_process_stack_test.cpp
-    PRIVATE_DEPS
-    engine_renderer
 )
 
 engine_add_test_executable(engine_unit_shadow_cascade_constants

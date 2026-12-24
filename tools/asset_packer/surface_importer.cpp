@@ -44,11 +44,11 @@ constexpr int kSurfaceParametersMalformed = 30;
 constexpr std::size_t kMaxSurfaceSourceBytes = 256U * 1024U;
 
 /// The variants the engine asks a shading program's fragment stage for:
-/// the forward program and its skinned sibling, each with and without
-/// the shadow and image-based sampling of a device that has the samplers
-/// (forward_programs.cpp, variant_defines).
+/// without and with the shadow and image-based sampling of a device that
+/// has the samplers (forward_programs.cpp, variant_defines). The program's
+/// skinned sibling links the same fragment to another vertex stage.
 std::vector<std::vector<std::string>> surface_variants() {
-  return {{}, {"PBR_FULL"}, {"SKINNED"}, {"PBR_FULL", "SKINNED"}};
+  return {{}, {"PBR_FULL"}};
 }
 
 /// "<dir>/bgfx/cooked/<file>": where the shader system looks for the
@@ -198,7 +198,7 @@ CookResult cook_surface(const CookRequest &request) {
 
 const Importer kSurfaceImporter{"surface",
                                 content::AssetTypeTag::Surface,
-                                "surface-cook-3",
+                                "surface-cook-4",
                                 &hash_surface_settings,
                                 &discover_surface_dependencies,
                                 &cook_surface,

@@ -480,8 +480,8 @@ See the `serialization` skill for the procedure.
   presets' look is held by `engine_integration_shading_models_gpu`. An
   authored fragment is a `.surface` source asset: the packer compiles
   `pbr.fs.sc` around it (under `ENGINE_SHADING_AUTHORED`, the fragment on
-  the include path as `authored_surface.sh`) in each variant a program is
-  asked for, into `bgfx/cooked/` beside it, behind its cook stamp
+  the include path as `authored_surface.sh`) in each variant a program's
+  fragment is asked for, into `bgfx/cooked/` beside it, behind its cook stamp
   (`engine_integration_asset_packer_surface`). A material names one by
   the surface's identity under "program", written only when set,
   inherited through its parent chain and cleared by null in a child; the
@@ -509,13 +509,20 @@ See the `serialization` skill for the procedure.
   Adding a program means registering it and its run, never a global mode,
   a cvar or an engine code change
   ([0018](decisions/0018-authors-compose-shading.md)). A model's program is the shared forward source
-  cooked with that model's define, which picks its surface fragment. Every
-  define set the engine can request must be cooked: a missing stage
-  variant falls back to that stage's default binary in silence, which
-  would shade a model physically based while the engine believed
-  otherwise; `tools/check_shader_variants.py` enforces it, for the
-  presets against the manifest and for an authored surface's program
-  against the surface cook's variant list. The G-buffer carries no shading-model channel, so a model
+  cooked with that model's define, which picks its surface fragment. A
+  define names the stages it changes (`renderer/src/shader_defines.h`), and
+  a stage is cooked in, and looked up by, only the defines that change it.
+  A program with a stage whose variant is not cooked does not load, with an
+  error naming the file; no other variant stands in for it, which would
+  shade a model as another while the engine believed otherwise
+  (`engine_unit_shader_load_report`). `tools/check_shader_variants.py`
+  holds the presets to the manifest and an authored surface's program to
+  the surface cook's list, and refuses a variant with a define that does
+  not change its stage. `engine_unit_shader_requests` holds every pass to
+  the manifest both ways: as a desktop device, as one with few samplers and
+  as a web page, each stage asked for is cooked, and each stage cooked is
+  linked by one of them.
+  The G-buffer carries no shading-model channel, so a model
   the deferred path cannot express draws forward over the deferred
   depth, and instanced batching belongs to the model whose instanced
   sibling program is cooked.
@@ -976,7 +983,9 @@ forward path row's programs (`engine_forward_programs`); a pass no view can be
 finished without, the forward path and the tonemap, is required, so a backend
 whose set lacks one fails as a failed init does, its report naming the program
 (`engine_integration_tonemap_required_gpu`), and losing one on a reload is an
-Error; the deferred path's G-buffer a row of its own ahead of SSAO, SSAO, bloom and auto
+Error; shaders that were never cooked fail the backend before any program is
+loaded, with one report (`engine_integration_renderer_backend_failure`);
+the deferred path's G-buffer a row of its own ahead of SSAO, SSAO, bloom and auto
 exposure writing their occlusion, chain and adapted exposure as frame resources
 the passes after them read, the deferred and forward paths ending at their
 opaque surfaces, with the sky and the forward draws over them (the deferred

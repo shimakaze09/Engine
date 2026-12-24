@@ -13,7 +13,8 @@
 
 namespace engine::renderer {
 
-// Scene capture (render-to-texture) requests consumed by flush_renderer.
+// Scene capture (render-to-texture) requests, which the Game view's flush
+// renders.
 inline constexpr std::size_t kMaxSceneCaptures = 8U;
 inline constexpr std::uint32_t kMinSceneCaptureSize = 16U;
 inline constexpr std::uint32_t kMaxSceneCaptureSize = 2048U;
@@ -34,7 +35,7 @@ struct SceneCaptureRequest final {
 /// Clamps and fills the request into a safe runtime range for scene capture.
 SceneCaptureRequest
 normalize_scene_capture_request(const SceneCaptureRequest &request) noexcept;
-/// Stores up to kMaxSceneCaptures requests for the next flush_renderer call;
+/// Stores up to kMaxSceneCaptures requests for the Game view's next flush;
 /// excess requests are dropped with a log. Pass count 0 to disable captures.
 void set_scene_capture_requests(const SceneCaptureRequest *requests,
                                 std::size_t count) noexcept;

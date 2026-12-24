@@ -6,8 +6,8 @@ $output v_worldpos, v_normal, v_texcoord0, v_texcoord1, v_color0
 // the set instance the view's list names (instance_list_fetch.sh), its
 // model columns and its foliage phase (parameters .x) read from the set.
 // The normal matrix is the cofactor/determinant inverse-transpose, as in
-// pbr_instanced.vs.sc. Shares pbr.fs.sc's INSTANCED variant; a separate
-// source because shaderc cannot guard $input lines.
+// pbr_instanced.vs.sc. Shares pbr.fs.sc; a separate source because shaderc
+// cannot guard $input lines.
 
 // bgfx_compute.sh, which includes bgfx_shader.sh, declares the buffer
 // macros the list is read with.

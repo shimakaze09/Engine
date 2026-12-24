@@ -194,8 +194,6 @@ public:
   void reset() noexcept;
   /// Submits work to the owning buffer or system.
   bool submit(const DrawCommand &command) noexcept;
-  /// Appends another builder's commands; false on capacity overflow.
-  bool append_from(const CommandBufferBuilder &other) noexcept;
   /// Sorts by DrawKey (opaque front-to-back, transparent back-to-front).
   void sort_by_key() noexcept;
   /// Number of submitted commands.

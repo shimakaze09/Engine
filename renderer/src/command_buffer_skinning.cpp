@@ -1,6 +1,6 @@
 // Implements the renderer's per-frame skin-palette store: bone palettes
 // submitted by render prep, clamped to the fixed slot and joint budgets,
-// and consumed by the skinned draw paths during flush_renderer.
+// and consumed by the skinned draw paths of every view flushed.
 
 #include "engine/renderer/command_buffer.h"
 

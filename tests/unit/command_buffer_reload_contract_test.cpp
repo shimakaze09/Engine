@@ -16,8 +16,8 @@
 // pins the dx11 profile's sidecar contract (#301): DXBC uniform tables
 // lose Load-only samplers to fxc stripping, so dx11 programs must link
 // through the spirv-introspected entry, never the plain one. A device
-// without texture arrays is never asked for one: both array-backed shadow
-// sets stay unavailable while the cubemap point shadows still initialize.
+// without texture arrays is never asked for one and still gets every
+// shadow set.
 
 #include "auto_exposure_pass.h"
 #include "bloom_pass.h"
@@ -57,8 +57,6 @@ constexpr const char *kShaderMount = "cbshdr";
 // Every shader file initialize_backend loads, so no family soft-fails
 // for a missing file; the fake device never inspects the source text.
 constexpr const char *kShaderFiles[] = {
-    "default.vert",
-    "default.frag",
     "pbr.vert",
     "pbr.frag",
     "fullscreen.vert",
@@ -73,6 +71,7 @@ constexpr const char *kShaderFiles[] = {
     "gbuffer.vert",
     "gbuffer.frag",
     "deferred_lighting.frag",
+    "depth_copy.frag",
     "gbuffer_debug.frag",
     "shadow_depth.vert",
     "shadow_depth.frag",
@@ -88,6 +87,34 @@ constexpr const char *kShaderFiles[] = {
     "debug_line.frag",
     "luminance.frag",
     "exposure_adapt.frag",
+};
+
+// The variants cooked beside a file's default one, as the cook manifest
+// lists them: a program loads only from the variants of its own defines.
+struct CookedVariant final {
+  const char *fileName = nullptr;
+  const char *key = nullptr;
+};
+constexpr CookedVariant kVariants[] = {
+    {"pbr.vert", "INSTANCED"},
+    {"pbr.vert", "INSTANCE_LIST"},
+    {"pbr.vert", "SKINNED"},
+    {"pbr.frag", "PBR_FULL"},
+    {"pbr.frag", "ENGINE_SHADING_TOON"},
+    {"pbr.frag", "ENGINE_SHADING_TOON-PBR_FULL"},
+    {"pbr.frag", "ENGINE_SHADING_UNLIT"},
+    {"pbr.frag", "ENGINE_SHADING_UNLIT-PBR_FULL"},
+    {"gbuffer.vert", "INSTANCED"},
+    {"gbuffer.vert", "INSTANCE_LIST"},
+    {"gbuffer.vert", "SKINNED"},
+    {"shadow_depth.vert", "SKINNED"},
+    {"shadow_depth.vert", "INSTANCE_LIST"},
+    {"shadow_depth.vert", "MASKED"},
+    {"shadow_depth.vert", "MASKED-SKINNED"},
+    {"shadow_depth.frag", "MASKED"},
+    {"shadow_depth_point.vert", "MASKED"},
+    {"shadow_depth_point.vert", "INSTANCE_LIST"},
+    {"shadow_depth_point.frag", "MASKED"},
 };
 
 std::uint32_t g_nextProgram = 100U;
@@ -173,9 +200,7 @@ fake_shader_param(engine::renderer::DeviceProgramHandle program,
 
 /// Installs the fake function table: the program/parameter seam plus the
 /// resource creators the init paths need (skybox geometry, debug line
-/// buffers, SSAO noise, shadow targets). Uniform-block entries stay null
-/// (and caps.uniformBlocks false) so the skinning family is skipped,
-/// keeping the harness scoped to issue #56.
+/// buffers, SSAO noise, shadow targets).
 void configure_fake_device() noexcept {
   engine::tests::reset_fake_device();
   engine::renderer::RenderDevice &device = engine::tests::fake_device();
@@ -198,12 +223,30 @@ void configure_fake_device() noexcept {
   device.destroy_render_target = &engine::tests::fake::destroy_render_target;
 }
 
-bool write_profile_shader_file(const char *fileName, const char *profile,
-                               const char *text) noexcept {
-  // Cooked layout (#296): the loader reads the bgfx cook's binaries.
-  char path[256] = {};
-  std::snprintf(path, sizeof(path), "%s/bgfx/cooked/%s.default.%s.bin",
-                kShaderDir, fileName, profile);
+/// The path of `fileName`'s variant `key` for `profile` in the cooked
+/// layout (#296): the loader reads the bgfx cook's binaries.
+std::string cooked_path(const char *fileName, const char *key,
+                        const char *profile) {
+  return std::string(kShaderDir) + "/bgfx/cooked/" + fileName + "." + key +
+         "." + profile + ".bin";
+}
+
+/// Runs `visit` with the key of each variant `fileName` is cooked in;
+/// false once a call fails.
+template <typename Visit>
+bool each_variant(const char *fileName, const Visit &visit) {
+  if (!visit("default")) {
+    return false;
+  }
+  for (const CookedVariant &variant : kVariants) {
+    if ((std::strcmp(variant.fileName, fileName) == 0) && !visit(variant.key)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool write_cooked_file(const char *path, const char *text) noexcept {
   FILE *file = nullptr;
 #ifdef _WIN32
   if (fopen_s(&file, path, "wb") != 0) {
@@ -221,31 +264,40 @@ bool write_profile_shader_file(const char *fileName, const char *profile,
   return ok;
 }
 
-bool write_shader_file(const char *fileName, const char *text) noexcept {
+/// Writes `text` as every variant of `fileName` for `profile`.
+bool write_profile_shader_file(const char *fileName, const char *profile,
+                               const char *text) {
+  return each_variant(fileName, [&](const char *key) {
+    return write_cooked_file(cooked_path(fileName, key, profile).c_str(), text);
+  });
+}
+
+bool write_shader_file(const char *fileName, const char *text) {
   return write_profile_shader_file(fileName, "spirv", text);
 }
 
-/// Advances the file's recorded mtime by a strictly growing number of
-/// whole seconds so every edit is observably newer than the previous one
-/// (a plain rewrite lands in the same second as the prior bumped stamp)
-/// without any wall-clock sleep.
-bool bump_shader_mtime(const char *fileName, int seconds) noexcept {
-  char path[256] = {};
-  std::snprintf(path, sizeof(path), "%s/bgfx/cooked/%s.default.spirv.bin",
-                kShaderDir, fileName);
-  std::error_code ec{};
-  const auto current = std::filesystem::last_write_time(path, ec);
-  if (ec) {
-    return false;
-  }
-  std::filesystem::last_write_time(
-      path, current + std::chrono::seconds(seconds), ec);
-  return !ec;
+/// Advances the recorded mtime of each of the file's variants by a
+/// strictly growing number of whole seconds so every edit is observably
+/// newer than the previous one (a plain rewrite lands in the same second as
+/// the prior bumped stamp) without any wall-clock sleep.
+bool bump_shader_mtime(const char *fileName, int seconds) {
+  return each_variant(fileName, [&](const char *key) {
+    const std::string path = cooked_path(fileName, key, "spirv");
+    std::error_code ec{};
+    const auto current = std::filesystem::last_write_time(path, ec);
+    if (ec) {
+      return false;
+    }
+    std::filesystem::last_write_time(
+        path, current + std::chrono::seconds(seconds), ec);
+    return !ec;
+  });
 }
 
-/// Rewrites the file with fresh content and bumps its mtime so the next
-/// check_shader_reload re-links its program through the fake device.
-bool touch_shader_file(const char *fileName) noexcept {
+/// Rewrites the file's variants with fresh content, as a recook does, and
+/// bumps their mtimes so the next check_shader_reload re-links its programs
+/// through the fake device.
+bool touch_shader_file(const char *fileName) {
   static int edit = 0;
   char text[64] = {};
   std::snprintf(text, sizeof(text), "// edit %d\n", ++edit);

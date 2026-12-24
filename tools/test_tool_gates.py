@@ -1062,14 +1062,24 @@ def test_asset_identity_gate():
         check_checkout([script], "identity: this checkout passes")
 
 
-SURFACE_COOK_SETS = '{}, {"PBR_FULL"}, {"SKINNED"}, {"PBR_FULL", "SKINNED"}'
+SURFACE_COOK_SETS = '{}, {"PBR_FULL"}'
+
+# The engine's variant defines as shader_defines.h names them: constant,
+# define and the stages it changes.
+VARIANT_DEFINES = [("kSkinnedDefine", "SKINNED", "Vertex"),
+                   ("kPbrFullDefine", "PBR_FULL", "Fragment"),
+                   ("kToonDefine", "ENGINE_SHADING_TOON", "Fragment"),
+                   ("kUnlitDefine", "ENGINE_SHADING_UNLIT", "Fragment")]
 
 
 def write_variant_fixture(root, models, rows, variants,
-                          surface_sets=SURFACE_COOK_SETS):
+                          surface_sets=SURFACE_COOK_SETS,
+                          vertex_variants=(["SKINNED"],),
+                          defines=VARIANT_DEFINES):
     """A tree with just the files the shader-variant gate reads: the
-    ShadingModel enum, the engine's variant table and its authored-surface
-    requests, the cook manifest, and the surface cook's variant list."""
+    engine's defines, the ShadingModel enum, the engine's variant table and
+    its authored-surface requests, the cook manifest, and the surface cook's
+    variant list."""
     header = root / "renderer" / "include" / "engine" / "renderer"
     header.mkdir(parents=True, exist_ok=True)
     enumerators = ", ".join("%s = %dU" % (name, index)
@@ -1080,14 +1090,18 @@ def write_variant_fixture(root, models, rows, variants,
 
     source = root / "renderer" / "src"
     source.mkdir(parents=True, exist_ok=True)
+    (source / "shader_defines.h").write_text(
+        "".join('inline constexpr ShaderDefine %s{"%s", "1",\n'
+                '    ShaderStages::%s};\n' % define for define in defines),
+        encoding="utf-8")
     table = ",\n".join(
-        '        {ShadingModel::%s, "%s", "%s"}' % (model, define,
-                                                    model.lower())
+        '        {ShadingModel::%s, &%s, "%s"}' % (model, define,
+                                                   model.lower())
         for model, define in rows)
     (source / "forward_programs.cpp").write_text(
         "    const ModelVariant kModelVariants[] = {\n%s};\n" % table +
         "  load_authored_variant(programs, surfacePath, nullptr);\n"
-        "  load_authored_variant(programs, surfacePath, \"SKINNED\");\n",
+        "  load_authored_variant(programs, surfacePath, &kSkinnedDefine);\n",
         encoding="utf-8")
     packer = root / "tools" / "asset_packer"
     packer.mkdir(parents=True, exist_ok=True)
@@ -1099,6 +1113,8 @@ def write_variant_fixture(root, models, rows, variants,
     manifest.mkdir(parents=True, exist_ok=True)
     (manifest / "shaders.manifest").write_text(
         json.dumps({"shaders": [
+            {"source": "pbr_skinned.vs.sc", "type": "vertex",
+             "output": "pbr.vert", "variants": list(vertex_variants)},
             {"source": "pbr.fs.sc", "type": "fragment",
              "output": "pbr.frag", "variants": variants}]}),
         encoding="utf-8")
@@ -1107,15 +1123,15 @@ def write_variant_fixture(root, models, rows, variants,
 
 def test_shader_variant_gate():
     """The shader-variant gate must fail when the engine can request a
-    define set the manifest does not cook, and when a shading model has no
-    row in the variant table at all -- both of which fall back to a stage's
-    default binary in silence (#635/#615). It must pass on this checkout."""
+    define set the manifest does not cook, when a shading model has no row
+    in the variant table at all (#635/#615), and when a variant is cooked
+    that no program can ask for, which is a copy of another under a second
+    name (#479). It must pass on this checkout."""
     script = str(TOOLS / "check_shader_variants.py")
     every = [[], ["PBR_FULL"],
              ["ENGINE_SHADING_TOON"], ["ENGINE_SHADING_TOON", "PBR_FULL"],
              ["ENGINE_SHADING_UNLIT"], ["ENGINE_SHADING_UNLIT", "PBR_FULL"]]
-    rows = [("Toon", "ENGINE_SHADING_TOON"),
-            ("Unlit", "ENGINE_SHADING_UNLIT")]
+    rows = [("Toon", "kToonDefine"), ("Unlit", "kUnlitDefine")]
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -1125,7 +1141,7 @@ def test_shader_variant_gate():
               "variants: every requestable set cooked passes")
 
         # PBR_FULL is chosen at runtime by the sampler budget, so cooking
-        # only one form of a model's set still leaves a silent fallback.
+        # only one form of a model's set leaves a device without its program.
         check(run([script, "--root", str(write_variant_fixture(
             tmp / "half", ["Pbr", "Toon", "Unlit"], rows,
             [v for v in every if v != ["ENGINE_SHADING_TOON", "PBR_FULL"]]
@@ -1144,7 +1160,7 @@ def test_shader_variant_gate():
               "variants: the finding names the uncooked define")
 
         # A model in the enum with no variant-table row loads no program of
-        # its own, which is the same silent fallback one layer earlier.
+        # its own, which is the same gap one layer earlier.
         untabled = write_variant_fixture(
             tmp / "untabled", ["Pbr", "Toon", "Unlit", "Sketch"], rows,
             every)
@@ -1156,19 +1172,67 @@ def test_shader_variant_gate():
         check("Sketch" in completed.stdout,
               "variants: the finding names the untabled model")
 
-        # A surface's program is asked for its skinned sibling with and
-        # without PBR_FULL, so a surface cook missing one falls back in
-        # silence as a preset would.
+        # A surface's program is asked for with and without PBR_FULL, so a
+        # surface cook missing one leaves a device without it.
         uncooked = write_variant_fixture(
-            tmp / "surface", ["Pbr", "Toon", "Unlit"], rows, every,
-            '{}, {"PBR_FULL"}, {"SKINNED"}')
+            tmp / "surface", ["Pbr", "Toon", "Unlit"], rows, every, "{}")
         completed = subprocess.run(
             [sys.executable, script, "--root", str(uncooked)],
             capture_output=True, text=True)
         check(completed.returncode != 0,
               "variants: a surface cook missing a requested set fails")
-        check("PBR_FULL, SKINNED" in completed.stdout,
+        check('"PBR_FULL"' in completed.stdout,
               "variants: the finding names the uncooked surface set")
+
+        # A sibling of the surface's program that changes its fragment too
+        # is asked for as a variant of that fragment.
+        masked = write_variant_fixture(
+            tmp / "sibling", ["Pbr", "Toon", "Unlit"], rows, every,
+            defines=[("kSkinnedDefine", "SKINNED", "Both")] +
+            VARIANT_DEFINES[1:])
+        completed = subprocess.run(
+            [sys.executable, script, "--root", str(masked)],
+            capture_output=True, text=True)
+        check((completed.returncode != 0) and
+              ('"PBR_FULL-SKINNED"' in completed.stdout),
+              "variants: a surface sibling's fragment define must be cooked")
+
+        # A define its stage does not read makes a second copy of another
+        # variant, which nothing looks up.
+        copies = [
+            ("a fragment cooked with a vertex define",
+             dict(variants=every + [["SKINNED"]]), "pbr.fs.sc"),
+            ("a vertex stage cooked with a fragment define",
+             dict(vertex_variants=(["SKINNED"], ["PBR_FULL", "SKINNED"])),
+             "pbr_skinned.vs.sc"),
+            ("a surface cooked with a vertex define",
+             dict(surface_sets='{}, {"PBR_FULL"}, {"SKINNED"}'),
+             "surface_variants()"),
+            ("a variant with a define the engine does not have",
+             dict(variants=every + [["ENGINE_SHADING_CLOTH"]]),
+             "ENGINE_SHADING_CLOTH")]
+        for index, (what, lists, named) in enumerate(copies):
+            fixture = dict(models=["Pbr", "Toon", "Unlit"], rows=rows,
+                           variants=every)
+            fixture.update(lists)
+            completed = subprocess.run(
+                [sys.executable, script, "--root", str(write_variant_fixture(
+                    tmp / ("copy%d" % index), **fixture))],
+                capture_output=True, text=True)
+            check((completed.returncode != 0) and
+                  (named in completed.stdout),
+                  "variants: %s fails, named" % what)
+
+        # A define nothing is cooked with fails every program that asks for
+        # it, whichever pass that is.
+        completed = subprocess.run(
+            [sys.executable, script, "--root", str(write_variant_fixture(
+                tmp / "nowhere", ["Pbr", "Toon", "Unlit"], rows, every,
+                vertex_variants=([],)))],
+            capture_output=True, text=True)
+        check((completed.returncode != 0) and
+              ("SKINNED" in completed.stdout),
+              "variants: a define no source is cooked with fails")
 
         # The default model is what everything else falls back to, so it
         # needs no define and no row.

@@ -20,11 +20,10 @@ namespace engine::renderer {
 /// projection and normal matrices, the albedo, the render layers and the
 /// surface flags (left unset, every surface would read as on no layer,
 /// which no light reaches, and as receiving no shadow), and the palette
-/// for the skinned program. The rest are optional:
-/// the instancing toggle (bgfx's ports omit it, and instanced submission is
-/// gated on it), time and the foliage wind, the albedo texture
-/// (uHasAlbedoTexture 0 falls back to the flat colour), the scalar material
-/// channels, the texture-backed material slots and the mesh's optional streams.
+/// for the skinned program. The rest are optional: time and the foliage
+/// wind, the albedo texture (uHasAlbedoTexture 0 falls back to the flat
+/// colour), the scalar material channels, the texture-backed material slots
+/// and the mesh's optional streams.
 struct GBufferProgram final {
   ShaderProgramHandle shader{};
   DeviceProgramHandle program{};
@@ -32,7 +31,6 @@ struct GBufferProgram final {
   ShaderParam view{};
   ShaderParam projection{};
   ShaderParam normalMatrix{};
-  ShaderParam useInstancing{};
   ShaderParam time{};
   ShaderParam foliageWindStrength{};
   ShaderParam foliageWindFrequency{};
@@ -56,8 +54,8 @@ struct GBufferProgram final {
 
 /// The pass's programs, shared by every view. The static program is the
 /// pass: without it the pass is unavailable and the view draws forward.
-/// The INSTANCED sibling is loaded only where the static program has no
-/// instancing toggle; without it batches draw a command at a time. The
+/// The INSTANCED sibling, loaded where the device instances, draws a batch
+/// in one draw; without it batches draw a command at a time. The
 /// INSTANCE_LIST sibling, loaded where the device has compute, draws GPU
 /// instance sets through their views' lists (`listParam` its
 /// u_instanceList); without it they are not drawn. The skinned program

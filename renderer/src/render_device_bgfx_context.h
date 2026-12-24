@@ -152,11 +152,9 @@ struct BgfxGeometryRecord final {
   std::uint64_t instancedInput = 0U;
 };
 
-/// Frame buffer behind one engine render-target handle; the depth
-/// attachment's engine handle backs copy_depth blits.
+/// Frame buffer behind one engine render-target handle.
 struct BgfxTargetRecord final {
   bgfx::FrameBufferHandle handle = BGFX_INVALID_HANDLE;
-  std::uint32_t depthTexture = 0U;
   /// The one extent every attachment renders at, kept so binding the
   /// target can give its view a rect covering the whole thing. Without
   /// that a pass which binds and never sets a viewport inherits whatever
@@ -259,8 +257,6 @@ struct BgfxDeviceContext final {
   std::uint32_t frameDraws = 0U;
   // Vertex staging blocks live records hold (render_device_bgfx_buffers.cpp).
   std::size_t liveStagingBlocks = 0U;
-  // Whether create_buffer has logged that uniform buffers are unavailable.
-  bool uniformBuffersLogged = false;
   RenderState currentState{};
   std::uint32_t currentProgram = 0U;
   std::uint16_t currentView = 0U;
@@ -475,8 +471,5 @@ void bgfx_set_param_vec4_array(ShaderParam param, const float *values,
                                std::int32_t count) noexcept;
 void bgfx_set_param_mat4_array(ShaderParam param, const float *values,
                                std::int32_t count) noexcept;
-bool bgfx_bind_program_uniform_block(DeviceProgramHandle program,
-                                     const char *blockName,
-                                     std::uint32_t slot) noexcept;
 
 } // namespace engine::renderer::bgfx_backend

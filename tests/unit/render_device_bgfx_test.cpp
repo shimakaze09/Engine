@@ -16,6 +16,7 @@
 #include "frame_pass.h"
 #include "render_device_bgfx.h"
 #include "render_device_bgfx_internal.h"
+#include "shader_defines.h"
 #include "view_textures.h"
 
 #include "../test_harness.h"
@@ -51,7 +52,6 @@ void test_lifecycle(TestContext &t) {
   const RenderDevice *dev = render_device();
   t.check(dev != nullptr, "device table published");
   t.check(dev->caps.instancing, "caps: instancing available");
-  t.check(!dev->caps.uniformBlocks, "caps: uniform blocks unavailable");
   t.check(!dev->caps.timestampQueries, "caps: timestamp queries unavailable");
 
   shutdown_render_device();
@@ -121,7 +121,7 @@ void test_partial_updates_before_realization(TestContext &t) {
 }
 
 /// Buffers: create/update/destroy, range overflow, stale handles,
-/// uniform-buffer refusal, idempotent destroy.
+/// idempotent destroy.
 void test_buffers(TestContext &t) {
   const RenderDevice *dev = render_device();
   const float vertices[12] = {};
@@ -139,12 +139,6 @@ void test_buffers(TestContext &t) {
   indexDesc.data = indices;
   const DeviceBufferHandle index = dev->create_buffer(indexDesc);
   t.check(index.value != 0U, "index buffer created");
-
-  BufferDesc uniformDesc{};
-  uniformDesc.usage = BufferUsage::Uniform;
-  uniformDesc.sizeBytes = 64;
-  t.check(dev->create_buffer(uniformDesc).value == 0U,
-          "uniform buffer creation reports failure (caps false)");
 
   const std::uint64_t before = dropped(dev);
   dev->update_buffer(vertex, vertices, sizeof(vertices));
@@ -449,9 +443,9 @@ void test_wide_texture_uploads(TestContext &t) {
   dev->destroy_texture(updatable);
 }
 
-/// Render targets: empty-created color+depth attachments compose, a
-/// sampled (texel-created) texture is rejected as an attachment, and
-/// copy_depth between two depth-carrying targets is accepted.
+/// Render targets: empty-created color+depth attachments compose, as does
+/// a depth-only target, and a sampled (texel-created) texture is rejected
+/// as an attachment.
 void test_render_targets(TestContext &t) {
   const RenderDevice *dev = render_device();
   TextureDesc colorDesc{};
@@ -486,8 +480,7 @@ void test_render_targets(TestContext &t) {
   dev->bind_render_target(target);
   dev->set_viewport(0, 0, 8, 8);
   dev->clear(ClearFlags::ColorDepth, 0.0f, 0.0f, 0.0f, 1.0f);
-  dev->copy_depth(target, target2, 8, 8);
-  t.check(dropped(dev) == before, "bind/viewport/clear/copy_depth accepted");
+  t.check(dropped(dev) == before, "bind/viewport/clear accepted");
 
   const std::uint8_t texels[4] = {};
   TextureDesc sampledDesc{};
@@ -771,8 +764,6 @@ void test_programs_and_draws(TestContext &t) {
   const ShaderParam param = dev->shader_param(kInvalidDeviceProgram, "u_x");
   t.check(!param.valid(), "shader params resolve invalid");
   dev->set_param_f32(param, 1.0f); // defined no-op
-  t.check(!dev->bind_program_uniform_block(kInvalidDeviceProgram, "B", 0U),
-          "uniform block binding reports failure");
   t.check(dev->create_timestamp_query().value == 0U,
           "timestamp queries unavailable");
 
@@ -1154,12 +1145,11 @@ void test_index_ranges(TestContext &t) {
   render_device_bgfx_frame();
 }
 
-/// Variant stage fallback: SKINNED only recooks the vertex stage, so the
-/// production loader must pair the flagged vertex binary with the
-/// default fragment cook instead of failing the program (a fresh cook
-/// exposed this: stale dev-era fragment-variant files had been masking
-/// the miss).
-void test_cooked_variant_stage_fallback(TestContext &t) {
+/// SKINNED only changes the vertex stage, so the production loader must
+/// pair the flagged vertex binary with the default fragment cook instead of
+/// failing the program (a fresh cook exposed this: stale dev-era
+/// fragment-variant files had been masking the miss).
+void test_cooked_vertex_only_variant(TestContext &t) {
   namespace fs = std::filesystem;
   const fs::path tree =
       fs::temp_directory_path() / "engine_bgfx_cooked_vfs";
@@ -1181,11 +1171,10 @@ void test_cooked_variant_stage_fallback(TestContext &t) {
           "cooked tree mounted");
   t.check(initialize_shader_system(), "shader system initialized");
 
-  const ShaderDefine skinned{"SKINNED", "1"};
   ShaderVariantDesc desc{};
   desc.vertPath = "assets/shaders/gbuffer.vert";
   desc.fragPath = "assets/shaders/gbuffer.frag";
-  desc.defines = &skinned;
+  desc.defines = &kSkinnedDefine;
   desc.defineCount = 1U;
   const ShaderProgramHandle variant = load_shader_variant(desc);
   t.check(variant.id != 0U,
@@ -1198,8 +1187,7 @@ void test_cooked_variant_stage_fallback(TestContext &t) {
 
 /// PBR_FULL variant: the forward shadow/IBL sampling program must cook,
 /// load through the production variant loader, and expose its shadow
-/// and IBL uniforms — on a cook without the variant, the stage fallback
-/// silently loads the reduced fragment and these names do not resolve.
+/// and IBL uniforms, which the reduced fragment does not have.
 void test_cooked_pbr_full_variant(TestContext &t) {
   namespace fs = std::filesystem;
   const fs::path tree =
@@ -1221,11 +1209,10 @@ void test_cooked_pbr_full_variant(TestContext &t) {
           "PBR_FULL cooked tree mounted");
   t.check(initialize_shader_system(), "shader system initialized (PBR_FULL)");
 
-  const ShaderDefine fullDefine{"PBR_FULL", "1"};
   ShaderVariantDesc desc{};
   desc.vertPath = "assets/shaders/pbr.vert";
   desc.fragPath = "assets/shaders/pbr.frag";
-  desc.defines = &fullDefine;
+  desc.defines = &kPbrFullDefine;
   desc.defineCount = 1U;
   const ShaderProgramHandle full = load_shader_variant(desc);
   t.check(full.id != 0U, "PBR_FULL variant links (default vertex cook)");
@@ -1249,8 +1236,7 @@ void test_cooked_pbr_full_variant(TestContext &t) {
 
 /// INSTANCED variant: the instanced sibling programs must cook, load
 /// through the production variant loader, and resolve their shared
-/// uniforms — the flush binds them for batches on backends without a
-/// runtime instancing toggle.
+/// uniforms — the flush binds them for batches.
 void test_cooked_instanced_variant(TestContext &t) {
   namespace fs = std::filesystem;
   const fs::path tree =
@@ -1260,8 +1246,8 @@ void test_cooked_instanced_variant(TestContext &t) {
   fs::create_directories(tree / "shaders" / "bgfx" / "cooked", ec);
   const fs::path src{ENGINE_TEST_COOKED_SHADER_DIR};
   bool copied = true;
-  for (const char *name : {"gbuffer.vert.INSTANCED.spirv.bin",
-                           "gbuffer.frag.INSTANCED.spirv.bin"}) {
+  for (const char *name :
+       {"gbuffer.vert.INSTANCED.spirv.bin", "gbuffer.frag.default.spirv.bin"}) {
     fs::copy_file(src / name, tree / "shaders" / "bgfx" / "cooked" / name,
                   fs::copy_options::overwrite_existing, ec);
     copied = copied && !ec;
@@ -1273,11 +1259,10 @@ void test_cooked_instanced_variant(TestContext &t) {
   t.check(initialize_shader_system(),
           "shader system initialized (INSTANCED)");
 
-  const ShaderDefine instanced{"INSTANCED", "1"};
   ShaderVariantDesc desc{};
   desc.vertPath = "assets/shaders/gbuffer.vert";
   desc.fragPath = "assets/shaders/gbuffer.frag";
-  desc.defines = &instanced;
+  desc.defines = &kInstancedDefine;
   desc.defineCount = 1U;
   const ShaderProgramHandle handle = load_shader_variant(desc);
   t.check(handle.id != 0U, "INSTANCED variant links");
@@ -1414,7 +1399,7 @@ int main() {
   test_cooked_programs(t);
   test_frame_pipelines(t);
   test_index_ranges(t);
-  test_cooked_variant_stage_fallback(t);
+  test_cooked_vertex_only_variant(t);
   test_cooked_pbr_full_variant(t);
   test_cooked_instanced_variant(t);
 #endif

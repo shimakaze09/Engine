@@ -163,8 +163,6 @@ public:
   const char *get_string(const char *fallback = "") const noexcept;
   /// The cvar's change stamp (see cvar_change_stamp); lock-free.
   std::uint64_t change_stamp() const noexcept;
-  /// The bound name (may be null).
-  const char *name() const noexcept { return m_name; }
 
 private:
   /// The live handle, re-resolving after a registry reset. An unknown

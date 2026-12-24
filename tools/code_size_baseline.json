@@ -607,11 +607,6 @@
     "lines": [98]
    }
   },
-  "renderer/src/command_buffer_init_core.cpp": {
-   "init_backend_core": {
-    "lines": [92]
-   }
-  },
   "renderer/src/command_buffer_init_environment.cpp": {
    "init_backend_environment": {
     "cognitive": [35],
@@ -685,14 +680,6 @@
     "parameters": [7]
    }
   },
-  "renderer/src/shader_system.cpp": {
-   "read_cooked_stage": {
-    "parameters": [8]
-   },
-   "try_cooked_program": {
-    "lines": [63]
-   }
-  },
   "renderer/src/shadow_caster_draw.cpp": {
    "draw_shadow_caster": {
     "lines": [68]
@@ -721,7 +708,7 @@
    },
    "load_texture": {
     "cognitive": [45],
-    "lines": [145]
+    "lines": [143]
    }
   },
   "runtime/src/animation_assets.cpp": {

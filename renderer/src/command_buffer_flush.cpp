@@ -42,7 +42,6 @@
 #include "engine/renderer/light_culling.h"
 #include "engine/renderer/mesh_loader.h"
 #include "engine/renderer/pass_resources.h"
-#include "engine/renderer/post_process_stack.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shader_system.h"
 #include "engine/renderer/shadow_map.h"
@@ -399,17 +398,6 @@ void clear_for_ui(std::size_t viewIndex) noexcept {
 }
 
 } // namespace
-
-void flush_renderer(CommandBufferView commandBufferView,
-                    const GpuMeshRegistry *registry, float timeSeconds,
-                    const SceneLightData &lights,
-                    CommandBufferView auxiliaryView) noexcept {
-  RenderViewDesc game{};
-  game.id = RenderViewId::Game;
-  game.camera = renderer_context().activeCamera;
-  flush_renderer_view(game, commandBufferView, registry, timeSeconds, lights,
-                      auxiliaryView);
-}
 
 void flush_renderer_view(const RenderViewDesc &view,
                          CommandBufferView commandBufferView,

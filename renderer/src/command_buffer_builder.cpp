@@ -157,24 +157,6 @@ bool CommandBufferBuilder::submit(const DrawCommand &command) noexcept {
   return true;
 }
 
-/// Appends all commands from another builder if capacity allows.
-bool CommandBufferBuilder::append_from(
-    const CommandBufferBuilder &other) noexcept {
-  if (other.m_commandCount == 0U) {
-    return true;
-  }
-
-  if ((m_commandCount + other.m_commandCount) > kMaxDrawCommands) {
-    return false;
-  }
-
-  std::memcpy(m_commands.data() + m_commandCount, other.m_commands.data(),
-              sizeof(DrawCommand) * other.m_commandCount);
-  m_commandCount += other.m_commandCount;
-
-  return true;
-}
-
 /// Sorts submitted commands by transparency, state, material, depth and
 /// finally draw identity, so the order is total and input-independent.
 void CommandBufferBuilder::sort_by_key() noexcept {

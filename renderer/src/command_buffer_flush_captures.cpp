@@ -34,7 +34,6 @@
 #include "engine/renderer/light_culling.h"
 #include "engine/renderer/mesh_loader.h"
 #include "engine/renderer/pass_resources.h"
-#include "engine/renderer/post_process_stack.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shader_system.h"
 #include "engine/renderer/shadow_map.h"
@@ -98,9 +97,6 @@ void begin_offscreen_programs(const OffscreenSceneInputs &inputs,
   if (programs.viewProjectionLocation.valid()) {
     dev->set_param_mat4(programs.viewProjectionLocation,
                         &viewProjection.columns[0].x);
-  }
-  if (programs.useInstancingLocation.valid()) {
-    dev->set_param_i32(programs.useInstancingLocation, 0);
   }
   upload_pbr_lighting_uniforms(programs, backend, dev, *inputs.lights);
   upload_pbr_distance_fog_uniforms(programs, dev, inputs.fogSettings);

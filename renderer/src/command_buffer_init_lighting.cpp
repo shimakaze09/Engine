@@ -27,7 +27,6 @@
 #include "engine/renderer/light_culling.h"
 #include "engine/renderer/mesh_loader.h"
 #include "engine/renderer/pass_resources.h"
-#include "engine/renderer/post_process_stack.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shader_system.h"
 #include "engine/renderer/shadow_map.h"
@@ -117,10 +116,10 @@ void init_backend_lighting(BackendState &backend,
                   static_cast<unsigned>(dev->caps.maxTextureSamplers),
                   static_cast<unsigned>(kIblBrdfLutUnit + 1));
     core::log_message(core::LogLevel::Info, "renderer", msg);
-  } else if (!dev->caps.depthBlit) {
-    // Depth-seed pass for backends without a depth blit (seed_scene_depth):
-    // without it the sky depth-tests against a cleared buffer and covers
-    // the deferred world. Soft-fail.
+  } else {
+    // The deferred path's depth-seed pass (seed_scene_depth). Soft-fail:
+    // without it the path draws no sky, and its forward and transparent
+    // draws test against a depth its opaque surfaces are not in.
     const ShaderProgramHandle depthCopy =
         load_configured_shader_program("fullscreen.vert", "depth_copy.frag");
     if (depthCopy != kInvalidShaderProgram) {
@@ -130,8 +129,9 @@ void init_backend_lighting(BackendState &backend,
           dev->shader_param(backend.depthCopyProgram, "uDepth");
     } else {
       core::log_message(core::LogLevel::Warning, "renderer",
-                        "depth-seed program unavailable — sky will "
-                        "overdraw deferred output on this backend");
+                        "depth-seed program unavailable — the deferred path "
+                        "draws no sky, and no surface hides what it draws "
+                        "after its lighting");
     }
   }
 

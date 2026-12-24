@@ -1,7 +1,7 @@
 // Implements the hard-fail backend core initialization: render device,
-// shader system, the default program, and the fullscreen attribute-less
-// geometry. The forward programs are the forward path row's
-// (forward_programs.h), required as the core's are.
+// shader system, the engine's shaders being cooked at all, and the
+// fullscreen attribute-less geometry. The forward programs are the forward
+// path row's (forward_programs.h), required as the core's are.
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_ibl.h"
 #include "command_buffer_math.h"
@@ -29,32 +29,13 @@
 #include "engine/renderer/light_culling.h"
 #include "engine/renderer/mesh_loader.h"
 #include "engine/renderer/pass_resources.h"
-#include "engine/renderer/post_process_stack.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shader_system.h"
 #include "engine/renderer/shadow_map.h"
 #include "engine/renderer/texture_loader.h"
+#include "forward_programs.h"
 
 namespace engine::renderer {
-
-bool resolve_default_program_state(BackendState &backend,
-                                   const RenderDevice *dev) noexcept {
-  static_cast<void>(dev);
-  backend.defaultProgram = shader_device_program(backend.defaultShaderHandle);
-  return backend.defaultProgram != kInvalidDeviceProgram;
-}
-
-/// Releases the render device on a backend-init failure only when that
-/// initialization opened it. A device bootstrap opened for a windowed run
-/// already carries the editor overlay's device objects; tearing it down
-/// from under them left the overlay submitting to a bgfx that was gone.
-/// The device then stays up for its owner, which releases it in
-/// shutdown_renderer.
-void release_device_if_opened(bool backendOpenedDevice) noexcept {
-  if (backendOpenedDevice) {
-    shutdown_render_device();
-  }
-}
 
 void describe_shader_failure(const char *what, char *out,
                              std::size_t capacity) noexcept {
@@ -77,6 +58,59 @@ void describe_shader_failure(const char *what, char *out,
       what, profile, osRoot, kCookedShaderFolder));
 }
 
+namespace {
+
+/// Releases the render device on a backend-init failure only when that
+/// initialization opened it. A device bootstrap opened for a windowed run
+/// already carries the editor overlay's device objects; tearing it down
+/// from under them left the overlay submitting to a bgfx that was gone.
+/// The device then stays up for its owner, which releases it in
+/// shutdown_renderer.
+void release_device_if_opened(bool backendOpenedDevice) noexcept {
+  if (backendOpenedDevice) {
+    shutdown_render_device();
+  }
+}
+
+/// The 1x1 textures bound to disabled sampler slots. Soft-fail: without
+/// them, Vulkan-family backends render undefined output whenever a declared
+/// shadow/IBL sampler has no live texture.
+void create_fallback_textures(BackendState &backend,
+                              const RenderDevice *dev) noexcept {
+  const std::uint8_t whiteTexel[4] = {255U, 255U, 255U, 255U};
+  TextureDesc fallback2D{};
+  fallback2D.width = 1;
+  fallback2D.height = 1;
+  fallback2D.pixels = whiteTexel;
+  backend.fallbackTexture2D = dev->create_texture(fallback2D);
+
+  const void *facePixels[6] = {whiteTexel, whiteTexel, whiteTexel,
+                               whiteTexel, whiteTexel, whiteTexel};
+  TextureDesc fallbackCube{};
+  fallbackCube.kind = TextureKind::Cube;
+  fallbackCube.width = 1;
+  fallbackCube.height = 1;
+  fallbackCube.facePixels = facePixels;
+  backend.fallbackCubemap = dev->create_texture(fallbackCube);
+
+  if ((backend.fallbackTexture2D == kInvalidDeviceTexture) ||
+      (backend.fallbackCubemap == kInvalidDeviceTexture)) {
+    core::log_message(core::LogLevel::Warning, "renderer",
+                      "fallback sampler textures unavailable — disabled "
+                      "shadow/IBL slots may render undefined on "
+                      "Vulkan-family backends");
+  }
+}
+
+/// Fails the core for `reason` once its shader system is up.
+void fail_core(bool backendOpenedDevice, const char *reason) noexcept {
+  shutdown_shader_system();
+  release_device_if_opened(backendOpenedDevice);
+  reset_backend_on_failure(reason);
+}
+
+} // namespace
+
 bool init_backend_core(BackendState &backend) noexcept {
   const bool backendOpenedDevice = (render_device() == nullptr);
   if (!initialize_render_device()) {
@@ -96,27 +130,15 @@ bool init_backend_core(BackendState &backend) noexcept {
 
   const RenderDevice *dev = render_device();
 
-  // Load default fallback shader.
-  const ShaderProgramHandle defaultShaderHandle = load_configured_shader_program(
-      "default.vert", "default.frag");
-  if (defaultShaderHandle == kInvalidShaderProgram) {
-    core::log_message(core::LogLevel::Error, "renderer",
-                      "failed to load default shader program");
+  // Asked of the program no scene draws without, before any is loaded: a
+  // build whose shaders were never cooked says so once, not once for each.
+  if (!configured_shader_is_cooked(kForwardVertexShader)) {
     char reason[640] = {};
-    describe_shader_failure("default", reason, sizeof(reason));
-    shutdown_shader_system();
-    release_device_if_opened(backendOpenedDevice);
-    reset_backend_on_failure(reason);
-    return false;
-  }
-
-  backend.defaultShaderHandle = defaultShaderHandle;
-  if (!resolve_default_program_state(backend, dev)) {
-    destroy_shader_program(defaultShaderHandle);
-    shutdown_shader_system();
-    release_device_if_opened(backendOpenedDevice);
-    reset_backend_on_failure("the default shader program lacks uniforms the "
-                             "renderer needs; recook the engine's shaders");
+    describe_shader_failure(kForwardPathRow, reason, sizeof(reason));
+    core::log_message(dev->caps.draws ? core::LogLevel::Error
+                                      : core::LogLevel::Info,
+                      "renderer", reason);
+    fail_core(backendOpenedDevice, reason);
     return false;
   }
 
@@ -132,42 +154,13 @@ bool init_backend_core(BackendState &backend) noexcept {
   if (backend.emptyGeometry == kInvalidDeviceGeometry) {
     core::log_message(core::LogLevel::Error, "renderer",
                       "failed to create fullscreen-pass geometry");
-    destroy_shader_program(defaultShaderHandle);
-    shutdown_shader_system();
-    release_device_if_opened(backendOpenedDevice);
-    reset_backend_on_failure(
-        "the render device could not create the fullscreen-pass geometry");
+    fail_core(backendOpenedDevice,
+              "the render device could not create the fullscreen-pass "
+              "geometry");
     return false;
   }
 
-  // Fallback textures for disabled sampler slots (soft-fail: without
-  // them, Vulkan-family backends render undefined output whenever a
-  // declared shadow/IBL sampler has no live texture).
-  {
-    const std::uint8_t whiteTexel[4] = {255U, 255U, 255U, 255U};
-    TextureDesc fallback2D{};
-    fallback2D.width = 1;
-    fallback2D.height = 1;
-    fallback2D.pixels = whiteTexel;
-    backend.fallbackTexture2D = dev->create_texture(fallback2D);
-
-    const void *facePixels[6] = {whiteTexel, whiteTexel, whiteTexel,
-                                 whiteTexel, whiteTexel, whiteTexel};
-    TextureDesc fallbackCube{};
-    fallbackCube.kind = TextureKind::Cube;
-    fallbackCube.width = 1;
-    fallbackCube.height = 1;
-    fallbackCube.facePixels = facePixels;
-    backend.fallbackCubemap = dev->create_texture(fallbackCube);
-
-    if ((backend.fallbackTexture2D == kInvalidDeviceTexture) ||
-        (backend.fallbackCubemap == kInvalidDeviceTexture)) {
-      core::log_message(core::LogLevel::Warning, "renderer",
-                        "fallback sampler textures unavailable — disabled "
-                        "shadow/IBL slots may render undefined on "
-                        "Vulkan-family backends");
-    }
-  }
+  create_fallback_textures(backend, dev);
   return true;
 }
 

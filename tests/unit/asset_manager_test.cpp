@@ -297,6 +297,20 @@ int verify_reload_stages_replacement() {
   return failure;
 }
 
+/// Stops wanting the mesh resident, as eviction does
+/// (evict_mesh_assets_over_budget): the next update_asset_manager unloads
+/// it. False when the id has no record.
+bool stop_requesting(engine::renderer::AssetDatabase *database,
+                     engine::content::AssetId id) noexcept {
+  const std::size_t slot =
+      engine::renderer::find_mesh_asset_record_slot(database, id);
+  if (slot == database->meshAssets.size()) {
+    return false;
+  }
+  database->meshAssets[slot].requestedResident = false;
+  return true;
+}
+
 int verify_failed_load_sets_failed_state() {
   std::unique_ptr<engine::renderer::AssetManager> manager(
       new (std::nothrow) engine::renderer::AssetManager());
@@ -359,8 +373,7 @@ int verify_release_during_pending_load_unloads() {
     return 21;
   }
 
-  if (!engine::renderer::queue_mesh_unload(manager.get(), database.get(),
-                                           kAssetId)) {
+  if (!stop_requesting(database.get(), kAssetId)) {
     return 22;
   }
 
@@ -402,8 +415,7 @@ int verify_unload_clears_registry_slot() {
     return 41;
   }
 
-  if (!engine::renderer::queue_mesh_unload(manager.get(), database.get(),
-                                           kAssetId)) {
+  if (!stop_requesting(database.get(), kAssetId)) {
     return 42;
   }
 
@@ -511,8 +523,7 @@ int verify_unloaded_records_are_released() {
                   i, kCycles);
       return 71;
     }
-    if (!engine::renderer::queue_mesh_unload(manager.get(), database.get(),
-                                             id) ||
+    if (!stop_requesting(database.get(), id) ||
         !engine::renderer::update_asset_manager(manager.get(), database.get(),
                                                 registry.get(), 4U)) {
       return 72;

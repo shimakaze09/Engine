@@ -34,8 +34,6 @@ void null_update_buffer(DeviceBufferHandle, const void *,
 void null_update_buffer_range(DeviceBufferHandle, const void *,
                               std::ptrdiff_t) noexcept {}
 void null_destroy_buffer(DeviceBufferHandle) noexcept {}
-void null_bind_uniform_buffer_slot(std::uint32_t,
-                                   DeviceBufferHandle) noexcept {}
 
 DeviceTextureHandle null_create_texture(const TextureDesc &) noexcept {
   return DeviceTextureHandle{next_handle()};
@@ -75,10 +73,6 @@ void null_set_param_vec4_array(ShaderParam, const float *,
                                std::int32_t) noexcept {}
 void null_set_param_mat4_array(ShaderParam, const float *,
                                std::int32_t) noexcept {}
-bool null_bind_program_uniform_block(DeviceProgramHandle, const char *,
-                                     std::uint32_t) noexcept {
-  return true;
-}
 
 DeviceGeometryHandle null_create_geometry(const GeometryDesc &) noexcept {
   return DeviceGeometryHandle{next_handle()};
@@ -102,8 +96,6 @@ null_create_render_target(const RenderTargetDesc &) noexcept {
 }
 void null_destroy_render_target(RenderTargetHandle) noexcept {}
 void null_bind_render_target(RenderTargetHandle) noexcept {}
-void null_copy_depth(RenderTargetHandle, RenderTargetHandle, std::int32_t,
-                     std::int32_t) noexcept {}
 
 void null_apply_render_state(const RenderState &) noexcept {}
 void null_set_viewport(std::int32_t, std::int32_t, std::int32_t,
@@ -170,7 +162,6 @@ void fill_null_program_entries(RenderDevice *device) noexcept {
   device->set_param_vec4 = &null_set_param_vec4;
   device->set_param_vec4_array = &null_set_param_vec4_array;
   device->set_param_mat4_array = &null_set_param_mat4_array;
-  device->bind_program_uniform_block = &null_bind_program_uniform_block;
 }
 
 void fill_null_state_entries(RenderDevice *device) noexcept {
@@ -205,11 +196,9 @@ void fill_null_render_device(RenderDevice *device) noexcept {
   g_nextHandle = 0U;
 
   std::snprintf(device->name, sizeof(device->name), "null");
+  device->caps.draws = false;
   device->caps.instancing = true;
-  device->caps.uniformBlocks = true;
-  device->caps.timestampQueries = true;
   device->caps.cookedPrograms = true;
-  device->caps.depthBlit = true;
   device->caps.textureArrays = true;
   // Generous so headless tests exercise the full pass list.
   device->caps.maxTextureSamplers = 32U;
@@ -220,12 +209,14 @@ void fill_null_render_device(RenderDevice *device) noexcept {
   // nothing, so the device reports none: a caller with a CPU path takes
   // it headless rather than reading results no dispatch wrote.
   device->caps.compute = false;
+  // Nor does it time anything, as the bgfx backend does not: headless
+  // stats then read "no GPU timings", not timings of zero.
+  device->caps.timestampQueries = false;
 
   device->create_buffer = &null_create_buffer;
   device->update_buffer = &null_update_buffer;
   device->update_buffer_range = &null_update_buffer_range;
   device->destroy_buffer = &null_destroy_buffer;
-  device->bind_uniform_buffer_slot = &null_bind_uniform_buffer_slot;
   device->create_texture = &null_create_texture;
   device->update_texture = &null_update_texture;
   device->destroy_texture = &null_destroy_texture;
@@ -240,7 +231,6 @@ void fill_null_render_device(RenderDevice *device) noexcept {
   device->create_render_target = &null_create_render_target;
   device->destroy_render_target = &null_destroy_render_target;
   device->bind_render_target = &null_bind_render_target;
-  device->copy_depth = &null_copy_depth;
   fill_null_state_entries(device);
   fill_null_compute_entries(device);
   device->create_timestamp_query = &null_create_timestamp_query;

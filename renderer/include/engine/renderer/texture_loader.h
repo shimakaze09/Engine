@@ -81,8 +81,6 @@ DeviceTextureHandle texture_device_handle(TextureHandle handle) noexcept;
 /// handle, an external one (its owner knows its size) or a null output.
 bool texture_size(TextureHandle handle, int *outWidth,
                   int *outHeight) noexcept;
-/// Returns whether is texture hdr.
-bool is_texture_hdr(TextureHandle handle) noexcept;
 /// Returns whether is texture cubemap.
 bool is_texture_cubemap(TextureHandle handle) noexcept;
 

@@ -268,6 +268,20 @@ void test_null_device(TestContext &t) {
           "the null device reports stencil and fills set_scissor");
 }
 
+/// Headless runs take no path that no drawing device takes: every optional
+/// feature the null device reports is one the bgfx backend has.
+void test_null_device_claims_what_bgfx_has(TestContext &t,
+                                           const DeviceCaps &bgfx) {
+  RenderDevice device{};
+  fill_null_render_device(&device);
+  const DeviceCaps &null = device.caps;
+  t.check(!null.instancing || bgfx.instancing, "instancing");
+  t.check(!null.timestampQueries || bgfx.timestampQueries, "timestamps");
+  t.check(!null.cookedPrograms || bgfx.cookedPrograms, "cooked programs");
+  t.check(!null.compute || bgfx.compute, "compute");
+  t.check(!null.drawIndirect || bgfx.drawIndirect, "indirect draws");
+}
+
 } // namespace
 
 int main() {
@@ -279,6 +293,7 @@ int main() {
   t.check(initialize_render_device(), "initialize succeeds on Noop");
   const RenderDevice *dev = render_device();
   if (dev != nullptr) {
+    test_null_device_claims_what_bgfx_has(t, dev->caps);
     test_stencil_target(t, dev);
     test_scissor_bounds(t, dev);
     test_scissored_clear_views(t, dev);

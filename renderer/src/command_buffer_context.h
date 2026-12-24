@@ -14,25 +14,23 @@
 #include "engine/renderer/camera.h"
 #include "engine/renderer/command_buffer_builder.h"
 #include "engine/renderer/device_conventions.h"
-#include "engine/renderer/environment_lighting.h"
 #include "engine/renderer/light_culling.h"
 #include "engine/renderer/program_parameters.h"
 #include "engine/renderer/reflection_probes.h"
 #include "engine/renderer/render_settings.h"
+#include "engine/renderer/render_view.h"
 #include "engine/renderer/renderer_frame_stats.h"
 #include "engine/renderer/scene_capture.h"
 #include "engine/renderer/scene_lights.h"
 #include "engine/renderer/shader_system.h"
 #include "engine/renderer/shadow_map.h"
+#include "engine/renderer/texture_loader.h"
 #include "frame_pass.h"
 
 namespace engine::renderer {
 
 inline constexpr std::size_t kForwardMaxPointLights = 8U;
 inline constexpr std::size_t kForwardMaxSpotLights = 8U;
-
-/// Uniform-buffer binding index shared by every skinned shader variant's
-/// BonePalette block.
 
 /// Stores per-instance attributes uploaded for static mesh instancing.
 struct InstanceAttributes final {
@@ -226,10 +224,6 @@ struct BackendState final {
   // triggers refresh_backend_program_state.
   std::uint64_t programCacheEpoch = 0U;
 
-  // Fallback shader (kept for compatibility).
-  ShaderProgramHandle defaultShaderHandle{};
-  DeviceProgramHandle defaultProgram{};
-
   // The forward programs are the forward path row's (forward_programs_state.h)
   // and the present blit the present row's (present_pass_state.h).
 
@@ -296,9 +290,9 @@ struct BackendState final {
   // id; a view's camera picks the one lighting it.
   std::array<ReflectionProbeSlot, kMaxReflectionProbes> reflectionProbes{};
 
-  // Depth-seed pass (loaded when !caps.depthBlit): copies the G-buffer
-  // depth into the scene target with a fullscreen draw before the
-  // depth-tested sky pass.
+  // Depth-seed pass (seed_scene_depth): copies the G-buffer depth into the
+  // scene target with a fullscreen draw before the depth-tested sky,
+  // forward and transparent draws.
   ShaderProgramHandle depthCopyShaderHandle{};
   DeviceProgramHandle depthCopyProgram{};
   ShaderParam depthCopyDepthLoc{};

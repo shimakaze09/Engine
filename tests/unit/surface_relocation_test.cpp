@@ -107,7 +107,7 @@ bool cook(const char *source, const char *key, const std::string &bytes) {
 /// each keeping its modification time.
 bool move_cook(const char *from, const char *to) {
   bool moved = true;
-  for (const char *key : {"default", "SKINNED"}) {
+  for (const char *key : {"default", "PBR_FULL"}) {
     std::error_code ec{};
     const fs::file_time_type time =
         fs::last_write_time(cooked_file(from, key), ec);
@@ -123,7 +123,7 @@ bool move_cook(const char *from, const char *to) {
 /// binaries holding `bytes`, the old ones removed.
 bool rename_cook(const char *from, const char *to, const std::string &bytes) {
   bool renamed = true;
-  for (const char *key : {"default", "SKINNED"}) {
+  for (const char *key : {"default", "PBR_FULL"}) {
     std::error_code ec{};
     fs::remove(cooked_file(from, key), ec);
     renamed = renamed && !ec && cook(to, key, bytes);
@@ -131,7 +131,7 @@ bool rename_cook(const char *from, const char *to, const std::string &bytes) {
   return renamed;
 }
 
-/// Starts each check from an empty project with the pass's vertex stage
+/// Starts each check from an empty project with the pass's vertex stages
 /// and the surface at `kOld` cooked, and no program loaded.
 bool start_clean() {
   er::shutdown_shader_system();
@@ -139,14 +139,15 @@ bool start_clean() {
   fs::remove_all(kProject, ec);
   g_errors = 0U;
   return er::initialize_shader_system() && cook(kVertex, "default", "vertex") &&
+         cook(kVertex, "SKINNED", "posed vertex") &&
          cook(kOld, "default", "glow plain") &&
-         cook(kOld, "SKINNED", "glow skinned");
+         cook(kOld, "PBR_FULL", "glow full");
 }
 
 /// The program the surface at `source` draws with, its skinned sibling
-/// for `skinned`.
+/// for `skinned`: the same fragment behind another vertex stage.
 er::ShaderProgramHandle load(const char *source, bool skinned = false) {
-  const er::ShaderDefine define{"SKINNED", "1"};
+  const er::ShaderDefine define{"SKINNED", "1", er::ShaderStages::Vertex};
   er::ShaderVariantDesc desc{};
   desc.vertPath = kVertex;
   desc.fragPath = source;
@@ -175,9 +176,9 @@ void check_program_follows() {
       move_cook(kOld, kMoved) && er::relocate_shader_source(kOld, kMoved) &&
           (poll() == 0U) && (er::shader_device_program(plain) == first),
       "files that only moved link nothing");
-  g_tests.check(cook(kMoved, "default", "glow edited") && (poll() == 1U) &&
+  g_tests.check(cook(kMoved, "default", "glow edited") && (poll() == 2U) &&
                     (g_linkedFragment == "glow edited"),
-                "a recook where they moved reloads the program");
+                "a recook where they moved reloads both programs");
 
   const er::DeviceProgramHandle edited = er::shader_device_program(plain);
   g_tests.check(rename_cook(kMoved, kNew, "shine") &&

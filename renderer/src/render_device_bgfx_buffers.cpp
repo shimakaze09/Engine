@@ -125,19 +125,6 @@ DeviceBufferHandle bgfx_create_buffer(const BufferDesc &desc) noexcept {
     drop_operation("create_buffer: negative size");
     return kInvalidDeviceBuffer;
   }
-  if (desc.usage == BufferUsage::Uniform) {
-    // bgfx exposes no arbitrary uniform-buffer binding; the caps flag is
-    // false and callers gate on it (uniform data reaches shaders through
-    // named parameters instead).
-    BgfxDeviceContext &ctx = device_context();
-    if (!ctx.uniformBuffersLogged) {
-      ctx.uniformBuffersLogged = true;
-      core::log_message(core::LogLevel::Info, "render_device",
-                        "bgfx backend: uniform buffers unavailable "
-                        "(caps.uniformBlocks false)");
-    }
-    return kInvalidDeviceBuffer;
-  }
   BgfxBufferRecord record{};
   record.usage = desc.usage;
   record.access = desc.access;
@@ -236,14 +223,6 @@ void bgfx_destroy_buffer(DeviceBufferHandle buffer) noexcept {
   ctx.buffers.release(buffer.value);
 }
 
-void bgfx_bind_uniform_buffer_slot(std::uint32_t,
-                                   DeviceBufferHandle buffer) noexcept {
-  if (buffer.value == 0U) {
-    return;
-  }
-  drop_operation("bind_uniform_buffer_slot: caps.uniformBlocks is false");
-}
-
 } // namespace
 
 bool bgfx_realize_vertex_buffer(BgfxBufferRecord *record,
@@ -305,7 +284,6 @@ void fill_bgfx_buffer_entries(RenderDevice *device) noexcept {
   device->update_buffer = &bgfx_update_buffer;
   device->update_buffer_range = &bgfx_update_buffer_range;
   device->destroy_buffer = &bgfx_destroy_buffer;
-  device->bind_uniform_buffer_slot = &bgfx_bind_uniform_buffer_slot;
 }
 
 } // namespace engine::renderer::bgfx_backend

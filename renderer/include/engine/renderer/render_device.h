@@ -116,7 +116,6 @@ inline constexpr ShaderParam kInvalidShaderParam{};
 enum class BufferUsage : std::uint8_t {
   Vertex = 0,
   Index = 1,
-  Uniform = 2,
 };
 
 /// Update frequency intent for a buffer's storage.
@@ -408,9 +407,8 @@ struct RenderState final {
   BlendMode blend = BlendMode::Disabled;
   CullMode cull = CullMode::None;
   // Color-channel write mask; false renders depth-only into a color
-  // target (the deferred depth-seed pass on backends without depth
-  // blits). After the fields above so existing positional initializers
-  // keep their meaning.
+  // target (the deferred path's depth-seed pass). After the fields above
+  // so existing positional initializers keep their meaning.
   bool colorWrite = true;
   StencilState stencil{};
 
@@ -448,8 +446,11 @@ enum class PrimitiveTopology : std::uint8_t {
 /// report failure or are dropped; callers gate through these flags rather
 /// than probing backend identity.
 struct DeviceCaps final {
+  // Whether what is drawn reaches a picture. false on the null device,
+  // which takes every call and shows nothing: what only a picture would
+  // miss, such as shaders that were never cooked, is no error there.
+  bool draws = true;
   bool instancing = false;      // draw_indexed_instanced + instance streams
-  bool uniformBlocks = false;   // uniform buffers + program block binding
   bool timestampQueries = false;
   bool cookedPrograms = false;  // create_program_binary from cooked shaders
   // Fragment sampler units the device actually supports; passes whose
@@ -468,10 +469,6 @@ struct DeviceCaps final {
   // texture_slots_free before it decodes a file, so a full table refuses
   // the texture with one diagnostic instead of after the upload.
   std::uint32_t maxTextures = 0U;
-  // Depth attachments copy between render targets through copy_depth;
-  // false means the backend cannot blit depth (bgfx's Vulkan/WebGL
-  // paths) and the caller must seed depth with a draw instead.
-  bool depthBlit = false;
   // Layered 2-D textures (TextureKind::Tex2DArray). false means
   // create_texture refuses every array descriptor; nothing the renderer
   // draws needs one (the shadow sets are 2-D atlases). bgfx reports none
@@ -559,10 +556,10 @@ inline constexpr std::uint32_t kInstanceElements = 5U;
 /// it: binds, parameter uploads and the draw itself
 /// (DeviceDebugStats::frameBinds and the rest). Every call into this table
 /// is indirect, which the renderer's hot path is allowed only within a
-/// budget. A draw of its own material costs 25 calls on the forward path
-/// and 27 on the deferred path (engine_integration_device_call_budget_gpu,
-/// Linux, lavapipe, 2026-12-14); the budget leaves a fifth of that as
-/// headroom, so an upload or bind added to every draw shows as a failure.
+/// budget. A draw of its own material costs 28 calls on the forward path
+/// and 31 on the deferred path (engine_integration_device_call_budget_gpu,
+/// Windows, a GTX 980 on Vulkan, 2026-12-24), one short of the budget: the
+/// second upload or bind added to every draw there shows as a failure.
 inline constexpr std::uint32_t kDeviceCallsPerDrawBudget = 32U;
 
 /// Counters for dropped invalid-handle/invalid-argument operations; a
@@ -630,10 +627,6 @@ struct RenderDevice final {
   void (*update_buffer_range)(DeviceBufferHandle buffer, const void *data,
                               std::ptrdiff_t sizeBytes) noexcept = nullptr;
   void (*destroy_buffer)(DeviceBufferHandle buffer) noexcept = nullptr;
-  // Attaches a uniform buffer to a program-visible binding slot.
-  void (*bind_uniform_buffer_slot)(std::uint32_t slot,
-                                   DeviceBufferHandle buffer) noexcept =
-      nullptr;
 
   // Textures.
   DeviceTextureHandle (*create_texture)(const TextureDesc &desc) noexcept =
@@ -703,12 +696,6 @@ struct RenderDevice final {
                                std::int32_t count) noexcept = nullptr;
   void (*set_param_mat4_array)(ShaderParam param, const float *values,
                                std::int32_t count) noexcept = nullptr;
-  // Binds the program's named uniform block to a buffer binding slot;
-  // false when the link does not expose the block (callers treat a
-  // required block like a missing required parameter).
-  bool (*bind_program_uniform_block)(DeviceProgramHandle program,
-                                     const char *blockName,
-                                     std::uint32_t slot) noexcept = nullptr;
 
   // Geometry.
   DeviceGeometryHandle (*create_geometry)(const GeometryDesc &desc) noexcept =
@@ -767,10 +754,6 @@ struct RenderDevice final {
   // for the back buffer or a handle the device does not hold.
   bool (*target_formats)(RenderTargetHandle target,
                          TargetFormats *out) noexcept = nullptr;
-  // Copies the depth attachment contents between equal-sized targets.
-  void (*copy_depth)(RenderTargetHandle source, RenderTargetHandle destination,
-                     std::int32_t width,
-                     std::int32_t height) noexcept = nullptr;
 
   // State, viewport, clear.
   void (*apply_render_state)(const RenderState &state) noexcept = nullptr;
