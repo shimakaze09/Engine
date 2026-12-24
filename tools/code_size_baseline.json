@@ -580,16 +580,11 @@
   },
   "renderer/src/command_buffer_flush_deferred.cpp": {
    "flush_deferred_path": {
-    "cognitive": [147],
-    "lines": [343],
-    "nesting": [5]
+    "cognitive": [80],
+    "lines": [226]
    }
   },
   "renderer/src/command_buffer_flush_uniforms.cpp": {
-   "bind_pbr_shadow_uniforms": {
-    "cognitive": [31],
-    "lines": [94]
-   },
    "draw_forward_command": {
     "parameters": [7]
    }

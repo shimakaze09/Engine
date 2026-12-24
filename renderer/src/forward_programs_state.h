@@ -9,8 +9,8 @@
 #include "engine/renderer/material.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shader_system.h"
-#include "engine/renderer/shadow_map.h"
 #include "mesh_draw.h"
+#include "shadow_lookup_params.h"
 
 #include <array>
 
@@ -135,25 +135,10 @@ struct ForwardPrograms final {
   ShaderParam spotLightColorParam{};     // vec4[N]: rgb color, w intensity
   ShaderParam spotLightParamsParam{};    // vec4[N]: x outerCone
 
-  // Shadow parameters (matrices as one mat4 array; cascade
-  // splits and shadow-light indices packed into single vec4s; the
-  // cascade and spot maps are depth atlases behind one sampler
-  // each; only the point cubes stay per-slot).
+  ShadowLookupParams shadows{};
   /// Per draw: 0 when shadow maps leave the draw unshadowed (the draw
   /// command's receiveShadows). Optional; absent, every draw receives.
   ShaderParam receiveShadowsLocation{};
-  ShaderParam shadowEnabledLoc{};
-  ShaderParam shadowAtlasLoc{};
-  ShaderParam shadowMatrixParam{};  // mat4[kShadowCascadeCount]
-  ShaderParam cascadeSplitsParam{}; // vec4: split per cascade
-  ShaderParam spotShadowEnabledLoc{};
-  ShaderParam spotShadowAtlasLoc{};
-  ShaderParam spotShadowMatrixParam{};   // mat4[kMaxSpotShadowLights]
-  ShaderParam spotShadowLightIdxParam{}; // vec4: light index per slot
-  ShaderParam pointShadowEnabledLoc{};
-  std::array<ShaderParam, kMaxPointShadowLights> pointShadowMapLocs{};
-  ShaderParam pointShadowPosFarParam{};   // vec4[N]: xyz pos, w far
-  ShaderParam pointShadowLightIdxParam{}; // vec4: light index per slot
 
   // The reflection probe lighting the view: its box and centre.
   ShaderParam probeBoxMinLoc{};

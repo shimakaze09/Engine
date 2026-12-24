@@ -9,7 +9,7 @@
 #include "engine/core/nothrow_buffer.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shader_system.h"
-#include "engine/renderer/shadow_map.h"
+#include "shadow_lookup_params.h"
 
 #include <array>
 
@@ -72,20 +72,7 @@ struct DeferredLightingProgram final {
   ShaderParam ssaoEnabledLoc{};
   ShaderParam ssaoDirectLoc{};
 
-  /// Optional: the cascade, spot and point shadows, each behind its
-  /// enable flag.
-  ShaderParam shadowEnabledLoc{};
-  ShaderParam shadowAtlasLoc{};
-  ShaderParam shadowMatrixParam{};
-  ShaderParam cascadeSplitsParam{};
-  ShaderParam spotShadowEnabledLoc{};
-  ShaderParam spotShadowAtlasLoc{};
-  ShaderParam spotShadowMatrixParam{};
-  ShaderParam spotShadowLightIdxParam{};
-  ShaderParam pointShadowEnabledLoc{};
-  ShaderParam pointShadowPosFarParam{};
-  ShaderParam pointShadowLightIdxParam{};
-  std::array<ShaderParam, kMaxPointShadowLights> pointShadowMapLocs{};
+  ShadowLookupParams shadows{};
 };
 
 /// The G-buffer debug view's program: every parameter REQUIRED, and the

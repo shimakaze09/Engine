@@ -4,20 +4,8 @@ $input v_texcoord0
 // visualization of the deferred targets, selected by r_gbuffer_debug.
 
 #include <bgfx_shader.sh>
+#include "depth_convention.sh"
 #include "gbuffer_normal.sh"
-
-// Clip-depth convention: the GLSL-family profiles (glsl/essl) run on GL
-// APIs with NDC z in [-1, 1]; every other profile (spirv/metal) runs a
-// zero-to-one API. The CPU builds matching projection matrices
-// (DeviceCaps::depthZeroToOne), so depth<->NDC mapping keys off the
-// shader language.
-#if BGFX_SHADER_LANGUAGE_GLSL
-#define ENGINE_DEPTH_TO_NDC(d) ((d) * 2.0 - 1.0)
-#define ENGINE_CLIP_Z_TO_DEPTH(z) ((z) * 0.5 + 0.5)
-#else
-#define ENGINE_DEPTH_TO_NDC(d) (d)
-#define ENGINE_CLIP_Z_TO_DEPTH(z) (z)
-#endif
 
 SAMPLER2D(uGBufferAlbedo, 0);
 SAMPLER2D(uGBufferNormal, 1);

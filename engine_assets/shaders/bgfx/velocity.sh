@@ -4,16 +4,7 @@
 //
 // Sampler: the scene depth 0.
 
-// Clip-depth and uv conventions, as deferred_lighting.fs.sc explains them.
-#if BGFX_SHADER_LANGUAGE_GLSL
-#define ENGINE_DEPTH_TO_NDC(d) ((d) * 2.0 - 1.0)
-#define ENGINE_NDC_XY_TO_UV(xy) ((xy) * 0.5 + 0.5)
-#define ENGINE_UV_TO_NDC_XY(uv) ((uv) * 2.0 - 1.0)
-#else
-#define ENGINE_DEPTH_TO_NDC(d) (d)
-#define ENGINE_NDC_XY_TO_UV(xy) (vec2(0.5, -0.5) * (xy) + 0.5)
-#define ENGINE_UV_TO_NDC_XY(uv) (vec2(2.0, -2.0) * (uv) + vec2(-1.0, 1.0))
-#endif
+#include "depth_convention.sh"
 
 SAMPLER2D(u_velocityDepth, 0);
 

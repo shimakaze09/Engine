@@ -117,6 +117,6 @@ extend the editor (native game modules left the parking lot by
 [0028](decisions/0028-scripts-get-a-typed-object-model.md)).
 
 Parallel lanes stay live throughout: documentation, extended test coverage
-(golden-image renderer tests: four lavapipe frames so far,
+(golden-image renderer tests: four scenes held on lavapipe so far,
 `engine_integration_golden_frames_gpu`), and the devops
 pipeline.

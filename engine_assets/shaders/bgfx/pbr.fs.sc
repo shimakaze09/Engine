@@ -13,26 +13,6 @@ $input v_worldpos, v_normal, v_texcoord0, v_texcoord1, v_color0
 #include <bgfx_shader.sh>
 #include "material_uv.sh"
 
-// Clip-depth convention: the GLSL-family profiles (glsl/essl) run on GL
-// APIs with NDC z in [-1, 1]; every other profile (spirv/metal) runs a
-// zero-to-one API. The CPU builds matching projection matrices
-// (DeviceCaps::depthZeroToOne), so depth<->NDC mapping keys off the
-// shader language.
-#if BGFX_SHADER_LANGUAGE_GLSL
-#define ENGINE_DEPTH_TO_NDC(d) ((d) * 2.0 - 1.0)
-#define ENGINE_CLIP_Z_TO_DEPTH(z) ((z) * 0.5 + 0.5)
-#define ENGINE_NDC_XY_TO_UV(xy) ((xy) * 0.5 + 0.5)
-#else
-#define ENGINE_DEPTH_TO_NDC(d) (d)
-#define ENGINE_CLIP_Z_TO_DEPTH(z) (z)
-// y-down APIs store a direct render's ndc.y = +1 at texture row v = 0
-// (the parity fullscreen.vs.sc compensates for RT-sampling passes), so
-// mapping light-space ndc to a shadow-map texel flips v here too;
-// without it every shadow tap reads the vertically mirrored texel and
-// the compare darkens whole regions (ambient-only scene on Vulkan).
-#define ENGINE_NDC_XY_TO_UV(xy) (vec2(0.5, -0.5) * (xy) + 0.5)
-#endif
-
 #define MAX_DIR_LIGHTS 4
 #define MAX_POINT_LIGHTS 8
 #define MAX_SPOT_LIGHTS 8
@@ -89,207 +69,21 @@ uniform vec4 u_spotLightColorIntensity[MAX_SPOT_LIGHTS];
 uniform vec4 u_spotLightParams[MAX_SPOT_LIGHTS];
 
 #if PBR_FULL
-#define SHADOW_CASCADE_COUNT 4
-#define MAX_SPOT_SHADOW_LIGHTS 4
-#define MAX_POINT_SHADOW_LIGHTS 4
+// Units 7 to 12 are the shadow maps'. The whole map tops out at register
+// 15 and fits DXBC's 16-sampler cap and WebGL2's 16-unit floor.
+#include "shadow_lookup.sh"
 
-// One tap from a shadow atlas at explicit LOD 0 (single-mip maps; fxc
-// also rejects gradient samples in the dynamic light loops). Map _tile
-// is tile (_tile % 2, _tile / 2) of a 2x2 atlas counted from the top-left
-// of the render target, mirroring shadow_atlas_tile; the GL family's
-// render-target v runs bottom-up, so its row index flips. The tap is
-// clamped half a tile texel inside its tile, the way a separate map's
-// clamp-to-edge would stop it, so a border PCF tap never reads the
-// neighbouring map.
-#if BGFX_SHADER_LANGUAGE_GLSL
-#define ENGINE_ATLAS_ROW(_row) (1.0 - (_row))
-#else
-#define ENGINE_ATLAS_ROW(_row) (_row)
-#endif
-vec2 engine_shadow_atlas_uv(vec2 uv, float tile, float tileTexel) {
-    vec2 local = clamp(uv, vec2_splat(0.5 * tileTexel),
-                       vec2_splat(1.0 - 0.5 * tileTexel));
-    float row = floor(tile * 0.5);
-    float column = tile - 2.0 * row;
-    return (local + vec2(column, ENGINE_ATLAS_ROW(row))) * 0.5;
-}
-#define ENGINE_SHADOW_ATLAS_TAP(_s, _uv, _tile, _tileTexel) \
-    texture2DLod(_s, engine_shadow_atlas_uv(_uv, _tile, _tileTexel), 0.0).r
-
-// Unit map: the cascade and spot sets are one atlas each (one
-// register each), so the whole PBR_FULL map tops out at register 15
-// and fits DXBC's 16-sampler cap and WebGL2's 16-unit floor.
-SAMPLER2D(uShadowAtlas, 7);
-SAMPLER2D(uSpotShadowAtlas, 8);
-SAMPLERCUBE(uPointShadowMap0, 9);
-SAMPLERCUBE(uPointShadowMap1, 10);
-SAMPLERCUBE(uPointShadowMap2, 11);
-SAMPLERCUBE(uPointShadowMap3, 12);
 SAMPLERCUBE(uIrradianceMap, 13);
 SAMPLERCUBE(uPrefilteredMap, 14);
 SAMPLER2D(uBrdfLut, 15);
 
 uniform mat4 u_viewMatrix; // cascade selection needs the view depth
-uniform vec4 uShadowEnabled;          // .x
 uniform vec4 u_receiveShadows;        // .x: 0 when no shadow falls on the draw
-uniform mat4 uShadowMatrix[SHADOW_CASCADE_COUNT];
-uniform vec4 uCascadeSplits;
-uniform vec4 uSpotShadowEnabled;      // .x
-uniform mat4 uSpotShadowMatrix[MAX_SPOT_SHADOW_LIGHTS];
-uniform vec4 uSpotShadowLightIdxVec;
-uniform vec4 uPointShadowEnabled;     // .x
-uniform vec4 uPointShadowPosFar[MAX_POINT_SHADOW_LIGHTS];
-uniform vec4 uPointShadowLightIdxVec;
 uniform vec4 uIblEnabled;             // .x
 uniform vec4 uPrefilteredMips;        // .x
 uniform vec4 uProbeBoxMin;             // xyz box min, w 1 when box-projected
 uniform vec4 uProbeBoxMax;             // xyz box max, w intensity
 uniform vec4 uProbeCenter;             // xyz capture position
-
-// 3x3 PCF texel steps mirror kShadowMapResolution (2048) and
-// kSpotShadowMapResolution (1024) — constants because HLSL-path
-// shaderc lacks textureSize (same shape as deferred_lighting.fs.sc).
-// Shadow samples use explicit LOD 0: the maps are single-mip, so the
-// texel fetched is identical, and the dx11 profile's fxc rejects
-// gradient sampling inside the dynamic light loops that reach these
-// helpers (X3511 unroll explosion otherwise).
-#define CASCADE_SHADOW_TEXEL (1.0 / 2048.0)
-#define SPOT_SHADOW_TEXEL (1.0 / 1024.0)
-
-float sample_shadow_pcf_at(vec2 uv, float compareDepth, int mapIdx) {
-    float stored =
-        ENGINE_SHADOW_ATLAS_TAP(uShadowAtlas, uv, float(mapIdx),
-                                CASCADE_SHADOW_TEXEL);
-    return ((compareDepth - 0.002) > stored) ? 0.0 : 1.0;
-}
-
-float sample_spot_shadow_at(vec2 uv, float compareDepth, int mapIdx) {
-    float stored =
-        ENGINE_SHADOW_ATLAS_TAP(uSpotShadowAtlas, uv, float(mapIdx),
-                                SPOT_SHADOW_TEXEL);
-    return ((compareDepth - 0.002) > stored) ? 0.0 : 1.0;
-}
-
-float shadow_pcf(vec3 projCoords, int mapIdx, bool spot) {
-    if (projCoords.z > 1.0 || projCoords.x < 0.0 || projCoords.x > 1.0 ||
-        projCoords.y < 0.0 || projCoords.y > 1.0) {
-        return 1.0;
-    }
-    float shadow = 0.0;
-    float texel = spot ? SPOT_SHADOW_TEXEL : CASCADE_SHADOW_TEXEL;
-    for (int x = -1; x <= 1; ++x) {
-        for (int y = -1; y <= 1; ++y) {
-            vec2 uv = projCoords.xy +
-                      vec2(float(x), float(y)) * texel;
-            shadow += spot
-                          ? sample_spot_shadow_at(uv, projCoords.z, mapIdx)
-                          : sample_shadow_pcf_at(uv, projCoords.z, mapIdx);
-        }
-    }
-    return shadow / 9.0;
-}
-
-float sample_point_shadow_depth(int shadowIdx, vec3 sampleVector) {
-    if (shadowIdx == 0) {
-        return textureCubeLod(uPointShadowMap0, sampleVector, 0.0).r;
-    }
-    if (shadowIdx == 1) {
-        return textureCubeLod(uPointShadowMap1, sampleVector, 0.0).r;
-    }
-    if (shadowIdx == 2) {
-        return textureCubeLod(uPointShadowMap2, sampleVector, 0.0).r;
-    }
-    return textureCubeLod(uPointShadowMap3, sampleVector, 0.0).r;
-}
-
-// Forward path selects the cascade from the fragment's view-space
-// depth (the GL pbr.frag shape; deferred linearizes the depth buffer
-// instead).
-float compute_directional_shadow(vec3 worldPos) {
-    if ((uShadowEnabled.x == 0.0) || (u_receiveShadows.x == 0.0)) {
-        return 1.0;
-    }
-    float viewDepth = -(mul(u_viewMatrix, vec4(worldPos, 1.0))).z;
-    int cascadeIdx = SHADOW_CASCADE_COUNT - 1;
-    for (int i = 0; i < SHADOW_CASCADE_COUNT; ++i) {
-        if (viewDepth < uCascadeSplits[i]) {
-            cascadeIdx = i;
-            break;
-        }
-    }
-    vec4 shadowCoord = mul(uShadowMatrix[cascadeIdx], vec4(worldPos, 1.0));
-    vec3 projCoords = shadowCoord.xyz / shadowCoord.w;
-    projCoords.xy = ENGINE_NDC_XY_TO_UV(projCoords.xy);
-    projCoords.z = ENGINE_CLIP_Z_TO_DEPTH(projCoords.z);
-    float shadow = shadow_pcf(projCoords, cascadeIdx, false);
-
-    float blendRange = uCascadeSplits[cascadeIdx] * 0.1;
-    if (cascadeIdx < SHADOW_CASCADE_COUNT - 1 &&
-        viewDepth > uCascadeSplits[cascadeIdx] - blendRange) {
-        vec4 nextShadowCoord =
-            mul(uShadowMatrix[cascadeIdx + 1], vec4(worldPos, 1.0));
-        vec3 nextProjCoords = nextShadowCoord.xyz / nextShadowCoord.w;
-        nextProjCoords.xy = ENGINE_NDC_XY_TO_UV(nextProjCoords.xy);
-        nextProjCoords.z = ENGINE_CLIP_Z_TO_DEPTH(nextProjCoords.z);
-        float nextShadow = shadow_pcf(nextProjCoords, cascadeIdx + 1, false);
-        float blendFactor =
-            (viewDepth - (uCascadeSplits[cascadeIdx] - blendRange)) /
-            blendRange;
-        shadow = mix(shadow, nextShadow, clamp(blendFactor, 0.0, 1.0));
-    }
-    return shadow;
-}
-
-float compute_spot_shadow(vec3 worldPos, int lightIdx) {
-    if ((uSpotShadowEnabled.x == 0.0) || (u_receiveShadows.x == 0.0)) {
-        return 1.0;
-    }
-    for (int s = 0; s < MAX_SPOT_SHADOW_LIGHTS; ++s) {
-        if (int(round(uSpotShadowLightIdxVec[s])) != lightIdx) {
-            continue;
-        }
-        vec4 shadowCoord = mul(uSpotShadowMatrix[s], vec4(worldPos, 1.0));
-        vec3 projCoords = shadowCoord.xyz / shadowCoord.w;
-        projCoords.xy = ENGINE_NDC_XY_TO_UV(projCoords.xy);
-    projCoords.z = ENGINE_CLIP_Z_TO_DEPTH(projCoords.z);
-        return shadow_pcf(projCoords, s, true);
-    }
-    return 1.0;
-}
-
-float compute_point_shadow(vec3 worldPos, int lightIdx) {
-    if ((uPointShadowEnabled.x == 0.0) || (u_receiveShadows.x == 0.0)) {
-        return 1.0;
-    }
-    for (int s = 0; s < MAX_POINT_SHADOW_LIGHTS; ++s) {
-        if (int(round(uPointShadowLightIdxVec[s])) != lightIdx) {
-            continue;
-        }
-        vec3 fragToLight = worldPos - uPointShadowPosFar[s].xyz;
-        float currentDist = length(fragToLight);
-        float normalizedDist = currentDist / uPointShadowPosFar[s].w;
-        float shadow = 0.0;
-        float diskRadius = 0.02;
-        for (int i = 0; i < 20; ++i) {
-            vec3 offsets[20];
-            offsets[0] = vec3(1, 1, 1);   offsets[1] = vec3(1, -1, 1);
-            offsets[2] = vec3(-1, -1, 1); offsets[3] = vec3(-1, 1, 1);
-            offsets[4] = vec3(1, 1, -1);  offsets[5] = vec3(1, -1, -1);
-            offsets[6] = vec3(-1, -1, -1); offsets[7] = vec3(-1, 1, -1);
-            offsets[8] = vec3(1, 1, 0);   offsets[9] = vec3(1, -1, 0);
-            offsets[10] = vec3(-1, -1, 0); offsets[11] = vec3(-1, 1, 0);
-            offsets[12] = vec3(1, 0, 1);  offsets[13] = vec3(-1, 0, 1);
-            offsets[14] = vec3(1, 0, -1); offsets[15] = vec3(-1, 0, -1);
-            offsets[16] = vec3(0, 1, 1);  offsets[17] = vec3(0, -1, 1);
-            offsets[18] = vec3(0, -1, -1); offsets[19] = vec3(0, 1, -1);
-            float closestDepth = sample_point_shadow_depth(
-                s, fragToLight + offsets[i] * diskRadius);
-            shadow += (normalizedDist - 0.005 > closestDepth) ? 0.0 : 1.0;
-        }
-        return shadow / 20.0;
-    }
-    return 1.0;
-}
 
 vec3 fresnel_schlick_roughness(float cosTheta, vec3 F0, float roughness) {
     return F0 + (max(vec3_splat(1.0 - roughness), F0) - F0) *
@@ -456,6 +250,9 @@ void main() {
     vec2 uv1 = v_texcoord1 * u_uvTiling.xy + u_uvOffset.xy;
     float uvSets = u_textureUvSets.x;
     vec3 N = normalize(v_normal);
+#if PBR_FULL
+    vec3 face = shadow_face(v_worldpos, N); // ahead of the mask's discard
+#endif
     vec3 V = mix(normalize(u_cameraPos.xyz - v_worldpos),
                  -u_cameraForwardOrtho.xyz, u_cameraForwardOrtho.w);
 
@@ -521,6 +318,10 @@ void main() {
 #else
     vec3 F0 = mix(vec3_splat(0.04), albedo, metallic);
     vec3 Lo = vec3_splat(0.0);
+#if PBR_FULL
+    bool receives = u_receiveShadows.x != 0.0;
+    float viewDepth = -(mul(u_viewMatrix, vec4(v_worldpos, 1.0))).z;
+#endif
 
     int dirCount = int(u_dirLightCount.x);
     for (int i = 0; i < MAX_DIR_LIGHTS; ++i) {
@@ -537,7 +338,10 @@ void main() {
 #if PBR_FULL
         // Only the primary directional light casts cascades, matching
         // the GL pbr.frag contract.
-        shadow = (i == 0) ? compute_directional_shadow(v_worldpos) : 1.0;
+        if ((i == 0) && receives) {
+            shadow = compute_directional_shadow(v_worldpos, N, face, L,
+                                                viewDepth);
+        }
 #endif
         Lo += surface_light(N, V, L, radiance, albedo, metallic,
                             roughness, F0) * shadow;
@@ -562,7 +366,9 @@ void main() {
                         u_pointLightColorIntensity[i].w * atten;
         float shadow = 1.0;
 #if PBR_FULL
-        shadow = compute_point_shadow(v_worldpos, i);
+        shadow = receives
+                     ? compute_point_shadow(v_worldpos, N, face, L, i)
+                     : 1.0;
 #endif
         Lo += surface_light(N, V, L, radiance, albedo, metallic,
                             roughness, F0) * shadow;
@@ -594,7 +400,9 @@ void main() {
                         u_spotLightColorIntensity[i].w * atten * spotFactor;
         float shadow = 1.0;
 #if PBR_FULL
-        shadow = compute_spot_shadow(v_worldpos, i);
+        shadow = receives
+                     ? compute_spot_shadow(v_worldpos, N, face, L, spotDir, i)
+                     : 1.0;
 #endif
         Lo += surface_light(N, V, L, radiance, albedo, metallic,
                             roughness, F0) * shadow;

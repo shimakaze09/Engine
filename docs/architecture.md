@@ -1034,7 +1034,15 @@ unchanged: `engine_unit_local_shadow_cache`; each cascade, spot map and point
 face draws only the casters whose bounds reach it, a cascade keeping those
 between it and the light and a local map those inside the light's range, and
 every shadow draw counts in the frame's stats:
-`engine_unit_shadow_caster_flush`), light culling, sky and IBL (a set
+`engine_unit_shadow_caster_flush`; the deferred and the forward lighting read
+the maps through one set of lookups, `shadow_lookup.sh`, whose parameters
+`renderer/src/shadow_lookup_params.h` fills:
+`engine_unit_shadow_lookup_params`; each tap is compared with the depth the
+lit surface has there, less a few of the map's texels, so that nothing shades
+itself and a shadow reaches from the foot of what casts it to its true end,
+and is weighed by how much of a square two texels wide it covers, so that a
+shadow's edge fades evenly between the map's texels:
+`engine_integration_shadow_start_gpu`), light culling, sky and IBL (a set
 environment cubemap lights the scene under every sky model; the light a
 surface takes in from an environment is summed over all of it, in two small
 copies drawn for the bake, so that a sun smaller than a texel lights every

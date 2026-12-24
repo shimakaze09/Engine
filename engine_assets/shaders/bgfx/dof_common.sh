@@ -1,17 +1,10 @@
-// What the depth-of-field stages share: the clip-depth and uv
-// conventions (as deferred_lighting.fs.sc explains them) and the thin-lens
-// circle of confusion of a depth-buffer texel.
+// What the depth-of-field stages share: the thin-lens circle of confusion of
+// a depth-buffer texel.
 
 #ifndef ENGINE_DOF_COMMON_SH
 #define ENGINE_DOF_COMMON_SH
 
-#if BGFX_SHADER_LANGUAGE_GLSL
-#define ENGINE_DEPTH_TO_NDC(d) ((d) * 2.0 - 1.0)
-#define ENGINE_UV_TO_NDC_XY(uv) ((uv) * 2.0 - 1.0)
-#else
-#define ENGINE_DEPTH_TO_NDC(d) (d)
-#define ENGINE_UV_TO_NDC_XY(uv) (vec2(2.0, -2.0) * (uv) + vec2(-1.0, 1.0))
-#endif
+#include "depth_convention.sh"
 
 // .x the circle's scale and .y the focus distance (radius(D) = x * (1 - y
 // / D) full-resolution pixels for a point D metres away), .z the largest

@@ -76,32 +76,6 @@ void resolve_surface_params(DeferredLightingProgram &program,
   program.ssaoDirectLoc = dev->shader_param(p, "uSsaoDirect");
 }
 
-/// The shadow parameters, all optional. The vocabulary is the forward
-/// path's: one atlas sampler and one matrix array per shadow kind, and
-/// packed vec4 payloads.
-void resolve_shadow_params(DeferredLightingProgram &program,
-                           const RenderDevice *dev,
-                           DeviceProgramHandle p) noexcept {
-  program.shadowEnabledLoc = dev->shader_param(p, "uShadowEnabled");
-  program.shadowAtlasLoc = dev->shader_param(p, "uShadowAtlas");
-  program.shadowMatrixParam = dev->shader_param(p, "uShadowMatrix");
-  program.cascadeSplitsParam = dev->shader_param(p, "uCascadeSplits");
-  program.spotShadowEnabledLoc = dev->shader_param(p, "uSpotShadowEnabled");
-  program.spotShadowAtlasLoc = dev->shader_param(p, "uSpotShadowAtlas");
-  program.spotShadowMatrixParam = dev->shader_param(p, "uSpotShadowMatrix");
-  program.spotShadowLightIdxParam =
-      dev->shader_param(p, "uSpotShadowLightIdxVec");
-  program.pointShadowEnabledLoc = dev->shader_param(p, "uPointShadowEnabled");
-  for (std::size_t i = 0U; i < kMaxPointShadowLights; ++i) {
-    char name[80] = {};
-    std::snprintf(name, sizeof(name), "uPointShadowMap%zu", i);
-    program.pointShadowMapLocs[i] = dev->shader_param(p, name);
-  }
-  program.pointShadowPosFarParam = dev->shader_param(p, "uPointShadowPosFar");
-  program.pointShadowLightIdxParam =
-      dev->shader_param(p, "uPointShadowLightIdxVec");
-}
-
 /// Reads the lighting program and its parameters; false when the program
 /// or a required parameter is missing.
 bool resolve_lighting(DeferredLightingProgram &program,
@@ -113,7 +87,7 @@ bool resolve_lighting(DeferredLightingProgram &program,
   }
   const bool ok = resolve_scene_params(program, dev, p);
   resolve_surface_params(program, dev, p);
-  resolve_shadow_params(program, dev, p);
+  resolve_shadow_lookup(program.shadows, dev, p);
   return ok;
 }
 
