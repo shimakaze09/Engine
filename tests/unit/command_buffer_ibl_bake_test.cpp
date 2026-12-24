@@ -17,6 +17,7 @@
 #include "engine/core/cvar.h"
 #include "engine/math/mat4.h"
 #include "engine/math/vec3.h"
+#include "engine/math/vec4.h"
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shader_system.h"
@@ -125,11 +126,21 @@ void recording_set_vec4(ShaderParam param, const float *value) noexcept {
   }
 }
 
+/// The matrix an upload's sixteen numbers hold, column after column.
+math::Mat4 uploaded_matrix(const float *value) noexcept {
+  math::Mat4 matrix{};
+  for (math::Vec4 &column : matrix.columns) {
+    column = math::Vec4(value[0], value[1], value[2], value[3]);
+    value += 4;
+  }
+  return matrix;
+}
+
 void recording_set_mat4(ShaderParam param, const float *value) noexcept {
   if (param == kViewParam) {
-    std::memcpy(&g_record.next.view, value, sizeof(math::Mat4));
+    g_record.next.view = uploaded_matrix(value);
   } else if (param == kProjectionParam) {
-    std::memcpy(&g_record.next.projection, value, sizeof(math::Mat4));
+    g_record.next.projection = uploaded_matrix(value);
   }
 }
 
