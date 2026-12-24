@@ -24,10 +24,9 @@
 
 #include "command_buffer_ibl.h"
 #include "command_buffer_sky.h"
+#include "cube_faces.h"
 #include "engine/core/logging.h"
 #include "engine/math/mat4.h"
-#include "engine/math/transform.h"
-#include "engine/renderer/camera.h"
 #include "engine/renderer/reflection_probes.h"
 #include "engine/renderer/render_settings.h"
 #include "engine/renderer/renderer_frame_stats.h"
@@ -48,7 +47,6 @@ constexpr PassAttachments kProbeFace{.colorLoad = LoadOp::Clear,
 constexpr const char *kProbeLogChannel = "renderer";
 constexpr float kProbeNearPlane = 0.05F;
 constexpr float kMinCaptureDistance = 0.1F;
-constexpr float kQuarterTurn = 1.57079632679F;
 
 /// The request `request` becomes once its values are in range: the box
 /// ordered, the capture reaching past the near plane, the intensity
@@ -106,8 +104,7 @@ void release_slot(ReflectionProbeSlot &slot) noexcept {
   const RenderDevice *dev = render_device();
   destroy_texture(dev, &slot.captureCube);
   destroy_texture(dev, &slot.captureDepth);
-  release_prefiltered_environment(slot.environment);
-  release_irradiance_environment(slot.environment);
+  release_baked_environment(slot.environment);
   slot = ReflectionProbeSlot{};
 }
 
@@ -276,23 +273,6 @@ RenderTargetHandle create_capture_target(const RenderDevice *dev,
   return dev->create_render_target(desc);
 }
 
-/// One cube face a probe captures: its forward and up vectors.
-struct FaceBasis final {
-  math::Vec3 forward;
-  math::Vec3 up;
-};
-
-/// +X, -X, +Y, -Y, +Z, -Z with the cubemap convention's up vectors, the
-/// same as the environment bake and the point shadow faces.
-constexpr std::array<FaceBasis, 6> kFaces = {{
-    {math::Vec3(1.0F, 0.0F, 0.0F), math::Vec3(0.0F, -1.0F, 0.0F)},
-    {math::Vec3(-1.0F, 0.0F, 0.0F), math::Vec3(0.0F, -1.0F, 0.0F)},
-    {math::Vec3(0.0F, 1.0F, 0.0F), math::Vec3(0.0F, 0.0F, 1.0F)},
-    {math::Vec3(0.0F, -1.0F, 0.0F), math::Vec3(0.0F, 0.0F, -1.0F)},
-    {math::Vec3(0.0F, 0.0F, 1.0F), math::Vec3(0.0F, -1.0F, 0.0F)},
-    {math::Vec3(0.0F, 0.0F, -1.0F), math::Vec3(0.0F, -1.0F, 0.0F)},
-}};
-
 /// Records the probe's culls of the view's instance sets through the
 /// flush's callback and returns the set view its faces draw; 0 without one.
 std::uint32_t probe_set_view(const OffscreenSceneInputs &inputs,
@@ -305,8 +285,7 @@ std::uint32_t probe_set_view(const OffscreenSceneInputs &inputs,
 }
 
 /// Renders the six faces of the probe's surroundings into its capture
-/// cube: sky first, then the scene within the capture distance, in the
-/// cubemap face order and orientation the environment bake samples.
+/// cube: sky first, then the scene within the capture distance.
 bool capture_faces(const OffscreenSceneInputs &inputs,
                    ReflectionProbeSlot &slot,
                    const ReflectionProbeRequest &request,
@@ -318,19 +297,14 @@ bool capture_faces(const OffscreenSceneInputs &inputs,
     return false;
   }
 
-  CameraState camera{};
-  camera.position = request.position;
-  camera.fovRadians = kQuarterTurn;
-  camera.nearPlane = kProbeNearPlane;
-  camera.farPlane = request.captureDistance;
   // The culls run outside any target, so before the faces' are bound.
   const std::uint32_t setView = probe_set_view(inputs, request);
-  const math::Mat4 projection = camera_projection_matrix(camera, 1.0F);
-  const math::Mat4 skyProjection = sky_projection_matrix(camera, 1.0F);
+  const math::Mat4 projection =
+      cube_face_projection(kProbeNearPlane, request.captureDistance);
 
   bool captured = true;
-  std::array<RenderTargetHandle, 6> targets{};
-  for (std::size_t face = 0U; face < kFaces.size(); ++face) {
+  std::array<RenderTargetHandle, kCubeFaceCount> targets{};
+  for (std::size_t face = 0U; face < targets.size(); ++face) {
     targets[face] = create_capture_target(dev, slot, face);
     if (targets[face].value == 0U) {
       captured = false;
@@ -342,9 +316,7 @@ bool capture_faces(const OffscreenSceneInputs &inputs,
 
     OffscreenCamera faceCamera{};
     faceCamera.position = request.position;
-    faceCamera.view = math::look_at(
-        request.position, math::add(request.position, kFaces[face].forward),
-        kFaces[face].up);
+    faceCamera.view = cube_face_view(request.position, face);
     faceCamera.projection = projection;
     faceCamera.auxiliaryMask = kPassReflectionProbe;
     faceCamera.cullingMask = request.cullingMask;
@@ -355,8 +327,7 @@ bool capture_faces(const OffscreenSceneInputs &inputs,
     // bake that runs once can afford the extra fill.
     faceCamera.cull = CullMode::None;
 
-    draw_capture_sky(inputs, skyCubemap, skyModel, faceCamera.view,
-                     skyProjection);
+    draw_capture_sky(inputs, skyCubemap, skyModel, faceCamera.view, projection);
     draw_offscreen_scene(inputs, faceCamera, skyIbl);
   }
   release_pass_targets(dev, targets);
@@ -385,14 +356,14 @@ void bake_probe(const OffscreenSceneInputs &inputs, ReflectionProbeSlot &slot,
   slot.capturedGeneration = generation;
 
   if (!capture_faces(inputs, slot, request, skyCubemap, skyModel, skyIbl)) {
-    release_prefiltered_environment(slot.environment);
-    release_irradiance_environment(slot.environment);
+    release_baked_environment(slot.environment);
     return;
   }
   ++slot.captureVersion;
   IblBakeSource source{};
   source.cubemap = slot.captureCube;
   source.version = slot.captureVersion;
+  source.faceSize = slot.captureFaceSize;
   ReflectionProbeBakeSettings settings{};
   settings.prefilteredFaceSize = request.faceSize;
   settings.prefilteredMipLevels = request.mipLevels;
@@ -409,10 +380,11 @@ void bake_probe(const OffscreenSceneInputs &inputs, ReflectionProbeSlot &slot,
 
 /// True when a probe's environment can light a view.
 bool slot_baked(const ReflectionProbeSlot &slot) noexcept {
+  const BakedCube &prefiltered = slot.environment.prefiltered;
   return (slot.captureVersion > 0U) &&
-         (slot.environment.prefilteredTexture != kInvalidDeviceTexture) &&
-         (slot.environment.irradianceTexture != kInvalidDeviceTexture) &&
-         (slot.environment.prefilteredSource.version == slot.captureVersion);
+         (prefiltered.texture != kInvalidDeviceTexture) &&
+         (slot.environment.irradiance.texture != kInvalidDeviceTexture) &&
+         (prefiltered.source.version == slot.captureVersion);
 }
 
 bool box_contains(const ReflectionProbeRequest &request,
@@ -533,9 +505,10 @@ IblSelection select_view_environment(const BackendState &backend,
   // since still lights from where it was captured until it is baked again.
   const ReflectionProbeRequest &captured = chosenSlot->capturedFor;
   IblSelection selection{};
-  selection.prefiltered = chosenSlot->environment.prefilteredTexture;
-  selection.irradiance = chosenSlot->environment.irradianceTexture;
-  selection.prefilteredMipLevels = chosenSlot->environment.prefilteredMipLevels;
+  selection.prefiltered = chosenSlot->environment.prefiltered.texture;
+  selection.irradiance = chosenSlot->environment.irradiance.texture;
+  selection.prefilteredMipLevels =
+      chosenSlot->environment.prefiltered.mipLevels;
   selection.available = true;
   selection.probeBoxMin =
       math::Vec4(captured.boxMin.x, captured.boxMin.y, captured.boxMin.z,
@@ -562,7 +535,7 @@ void record_view_environment(RenderViewResources &view,
     const ReflectionProbeSlot *slot =
         find_slot(context.backend, context.reflectionProbeRequests[i].id);
     if ((slot != nullptr) && slot_baked(*slot) &&
-        (slot->environment.prefilteredTexture == environment.prefiltered)) {
+        (slot->environment.prefiltered.texture == environment.prefiltered)) {
       view.litByProbe = static_cast<int>(i);
     }
   }

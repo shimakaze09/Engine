@@ -31,19 +31,18 @@ DeviceTextureHandle ensure_prefiltered_environment(
 DeviceTextureHandle ensure_irradiance_environment(
     BackendState &backend, const RenderDevice *dev, IblEnvironmentSet &set,
     const IblBakeSource &source, ReflectionProbeBakeSettings settings) noexcept;
-/// Destroys `set`'s prefiltered map and clears what it was baked from.
-void release_prefiltered_environment(IblEnvironmentSet &set) noexcept;
-/// Destroys `set`'s irradiance map and clears what it was baked from.
-void release_irradiance_environment(IblEnvironmentSet &set) noexcept;
+/// Destroys `set`'s two maps and clears what they were baked from.
+void release_baked_environment(IblEnvironmentSet &set) noexcept;
 /// Renders the split-sum BRDF LUT if needed and returns it (invalid when
 /// unavailable).
 DeviceTextureHandle ensure_brdf_lut(BackendState &backend,
                                     const RenderDevice *dev,
                                     ReflectionProbeBakeSettings settings) noexcept;
-/// Releases prefiltered-environment GPU resources and bake bookkeeping.
-void destroy_environment_prefilter_resources(BackendState &backend) noexcept;
-/// Releases irradiance-environment GPU resources and bake bookkeeping.
-void destroy_environment_irradiance_resources(BackendState &backend) noexcept;
+/// Destroys `bake`'s shader programs and leaves the bake unavailable.
+void release_environment_bake_programs(EnvironmentBakePrograms &bake) noexcept;
+/// Releases the sky's baked maps and the bake's programs; a probe's maps
+/// belong to its slot.
+void destroy_environment_bake_resources(BackendState &backend) noexcept;
 /// Releases the BRDF LUT texture.
 void destroy_brdf_lut_resources(BackendState &backend) noexcept;
 

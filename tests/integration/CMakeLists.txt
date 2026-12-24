@@ -124,6 +124,19 @@ engine_add_test_executable(engine_integration_local_light_shadows_gpu
 set_tests_properties(engine_integration_local_light_shadows_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+engine_add_test_executable(engine_integration_point_shadow_faces_gpu
+    SOURCES
+    point_shadow_faces_gpu_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_point_shadow_faces_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_integration_offscreen_draws_gpu
     SOURCES
     offscreen_draws_gpu_test.cpp
@@ -1188,6 +1201,32 @@ engine_add_test_executable(engine_integration_reflection_probe_gpu
     gpu;integration
 )
 set_tests_properties(engine_integration_reflection_probe_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
+engine_add_test_executable(engine_integration_environment_faces_gpu
+    SOURCES
+    environment_faces_gpu_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_environment_faces_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
+engine_add_test_executable(engine_integration_environment_sun_gpu
+    SOURCES
+    environment_sun_gpu_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_environment_sun_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
 # Drives the editor's ImGui bgfx renderer directly (editor/src is private),

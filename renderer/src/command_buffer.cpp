@@ -175,16 +175,12 @@ void refresh_sky_program_state(BackendState &backend,
       (backend.hosekSkyShaderHandle != kInvalidShaderProgram) &&
           resolve_hosek_sky_program_state(backend, dev),
       skyGeometryReady, "procedural sky");
-  recompute_availability(
-      &backend.environmentPrefilterAvailable,
-      (backend.environmentPrefilterShaderHandle != kInvalidShaderProgram) &&
-          resolve_environment_prefilter_program_state(backend, dev),
-      skyGeometryReady, "IBL prefilter");
-  recompute_availability(
-      &backend.environmentIrradianceAvailable,
-      (backend.environmentIrradianceShaderHandle != kInvalidShaderProgram) &&
-          resolve_environment_irradiance_program_state(backend, dev),
-      skyGeometryReady, "IBL irradiance");
+  EnvironmentBakePrograms &bake = backend.environmentBake;
+  recompute_availability(&bake.available,
+                         (bake.stripsShader != kInvalidShaderProgram) &&
+                             (bake.lobeShader != kInvalidShaderProgram) &&
+                             resolve_environment_bake_program_state(bake, dev),
+                         skyGeometryReady, "environment bake");
   recompute_availability(
       &backend.environmentBrdfLutAvailable,
       (backend.environmentBrdfLutShaderHandle != kInvalidShaderProgram) &&
@@ -266,8 +262,7 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   shutdown_point_shadow_maps(backend->pointShadowState);
 
   destroy_brdf_lut_resources(*backend);
-  destroy_environment_irradiance_resources(*backend);
-  destroy_environment_prefilter_resources(*backend);
+  destroy_environment_bake_resources(*backend);
   destroy_reflection_probe_resources(*backend);
   destroy_skybox_resources(*backend);
 

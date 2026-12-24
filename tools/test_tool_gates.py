@@ -1852,6 +1852,42 @@ def test_duplicate_primitive_gate():
             "touch_wrap", "core/src/touch_input.cpp",
             "// Purpose.\nif (angleDelta > kPi) {\n")]) == 0,
               "duplicate primitives: core's touch gesture wrap is allowed")
+        for name, line in (
+                ("face_radians", "const Mat4 p = perspective_zero_one("
+                 "1.57079637F, 1.0F, 0.1F, 100.0F);"),
+                ("face_half_pi", "constexpr float kHalfPi = 3.14159265F / 2.0F;"),
+                ("face_named", "const Mat4 p = math::perspective("
+                 "math::kDetHalfPi, 1.0F, 0.1F, far);")):
+            check(run([script, "--root", case(
+                name, "renderer/src/a.cpp", f"// Purpose.\n{line}\n")]) != 0,
+                  f"duplicate primitives: a cube face's own camera ({name}) is "
+                  "a finding")
+            check(run([script, "--root", case(
+                f"{name}_owner", "renderer/src/cube_faces.cpp",
+                f"// Purpose.\n{line}\n")]) == 0,
+                  "duplicate primitives: cube_faces.cpp owns the camera "
+                  f"({name})")
+        check(run([script, "--root", case(
+            "face_user", "renderer/src/a.cpp",
+            "// Purpose.\nconst Mat4 p = cube_face_projection(0.1F, 100.0F);\n"
+            "const Mat4 q = perspective_zero_one(fovRadians, 1.0F, near, far);\n"
+            "constexpr float kGolden = 13.14159F / 2.5F;\n")]) == 0,
+              "duplicate primitives: the shared camera and another field of "
+              "view pass")
+        bake = ("// Purpose.\nstate.renderTarget = "
+                "dev->create_render_target(with_formats(desc, "
+                "kBakeFaceFormats));\n")
+        check(run([script, "--root", case(
+            "bake_copy", "renderer/src/a.cpp", bake)]) != 0,
+              "duplicate primitives: a second environment bake is a finding")
+        check(run([script, "--root", case(
+            "bake_owner", "renderer/src/command_buffer_ibl.cpp", bake)]) == 0,
+              "duplicate primitives: command_buffer_ibl.cpp owns the bake")
+        check(run([script, "--root", case(
+            "bake_formats", "renderer/src/target_formats.h",
+            "// Purpose.\ninline constexpr TargetFormats kBakeFaceFormats{\n"
+            "    .colorCount = 1U, .colors = {TextureFormat::RGB16F}};\n")]) == 0,
+              "duplicate primitives: declaring the bake's formats passes")
         framing = "// Purpose.\nchar bytes[kMaxMcpMessageBytes * 2U] = {};\n"
         check(run([script, "--root", case(
             "mcp_framing", "tools/mcp_relay/main.cpp", framing)]) != 0,

@@ -65,8 +65,8 @@ constexpr const char *kShaderFiles[] = {
     "skybox.frag",
     "preetham_sky.frag",
     "procedural_sky.frag",
+    "environment_strips.frag",
     "prefilter_environment.frag",
-    "irradiance_convolution.frag",
     "brdf_lut.frag",
     "gbuffer.vert",
     "gbuffer.frag",
@@ -435,8 +435,7 @@ int check_init_with_missing_required_uniform() {
   if (!backend.preethamSkyAvailable || !backend.hosekSkyAvailable) {
     return 308;
   }
-  if (!backend.environmentPrefilterAvailable ||
-      !backend.environmentIrradianceAvailable ||
+  if (!backend.environmentBake.available ||
       !backend.environmentBrdfLutAvailable) {
     return 309;
   }

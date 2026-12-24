@@ -34,13 +34,17 @@ struct FakeDeviceLog final {
   std::size_t clearsOnTargets = 0U;
   std::size_t drawsOnTargets = 0U;
   std::size_t drawsOnBackBuffer = 0U;
-  /// Per depth draw, in order: the program and the texture on unit 0 bound
-  /// when it was issued, and the last cutoff uploaded before it.
+  /// Per depth draw, in order: the target, the program and the texture on
+  /// unit 0 bound when it was issued, the cull mode applied, and the last
+  /// cutoff uploaded before it.
   static constexpr std::size_t kMaxDraws = 64U;
+  std::uint32_t drawTargets[kMaxDraws] = {};
+  CullMode drawCulls[kMaxDraws] = {};
   std::uint32_t drawPrograms[kMaxDraws] = {};
   std::uint32_t drawMasks[kMaxDraws] = {};
   float drawCutoffs[kMaxDraws] = {};
   std::uint32_t currentProgram = 0U;
+  CullMode currentCull = CullMode::None;
   std::uint32_t unit0Texture = 0U;
   float cutoff = -1.0F;
   /// Every viewport set while a target was bound, with that target.

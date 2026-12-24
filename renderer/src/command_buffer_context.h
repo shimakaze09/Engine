@@ -156,28 +156,60 @@ struct RenderViewResources final {
 /// What an IBL environment is baked from: the cubemap sampled, the texture
 /// it belongs to with its generation (bgfx reuses a destroyed texture's
 /// device handle, so the device handle alone would take a new environment
-/// for the one it replaced), and a version its owner bumps each time it
-/// renders new contents into the same texture.
+/// for the one it replaced), a version its owner bumps each time it renders
+/// new contents into the same texture, and the texels along a side of its
+/// faces, by which a bake spaces its reads so that none is left out.
 struct IblBakeSource final {
   DeviceTextureHandle cubemap{};
   TextureHandle texture{};
   std::uint32_t version = 0U;
+  int faceSize = 1;
 
   friend bool operator==(const IblBakeSource &,
                          const IblBakeSource &) noexcept = default;
 };
 
-/// One baked image-based-light environment: the specular prefilter chain
-/// and the diffuse irradiance cube, each with what it was baked from and
+/// One cube map baked from an environment, with what it was baked from and
 /// at which size, so a bake reruns only when one of those changes.
+struct BakedCube final {
+  DeviceTextureHandle texture{};
+  IblBakeSource source{};
+  int faceSize = 0;
+  int mipLevels = 0;
+  /// The roughness of the surfaces the first level is baked for; those of
+  /// the levels after it rise evenly to 1 at the last.
+  float firstRoughness = 0.0F;
+};
+
+/// One baked image-based-light environment: the specular prefilter chain
+/// and the diffuse irradiance cube.
 struct IblEnvironmentSet final {
-  DeviceTextureHandle prefilteredTexture{};
-  IblBakeSource prefilteredSource{};
-  int prefilteredFaceSize = 0;
-  int prefilteredMipLevels = 0;
-  DeviceTextureHandle irradianceTexture{};
-  IblBakeSource irradianceSource{};
-  int irradianceFaceSize = 0;
+  BakedCube prefiltered{};
+  BakedCube irradiance{};
+};
+
+/// The two programs an environment is baked with. Neither is of use without
+/// the other, so they are loaded, resolved and released together.
+struct EnvironmentBakePrograms final {
+  bool available = false;
+
+  /// Draws the environment's strips, its copies small enough to sum
+  /// (environment_strips.sh), as one fullscreen pass.
+  ShaderProgramHandle stripsShader{};
+  DeviceProgramHandle stripsProgram{};
+  ShaderParam stripsEnvironment{};
+  ShaderParam stripsSize{};
+
+  /// Draws a cube map's face for surfaces of one roughness from the
+  /// environment and its strips, on the sky's cube geometry.
+  ShaderProgramHandle lobeShader{};
+  DeviceProgramHandle lobeProgram{};
+  ShaderParam lobeView{};
+  ShaderParam lobeProjection{};
+  ShaderParam lobeEnvironment{};
+  ShaderParam lobeStrips{};
+  ShaderParam lobeSize{};
+  ShaderParam lobeRoughness{};
 };
 
 /// One reflection probe's GPU state: the cubemap its capture renders into,
@@ -270,20 +302,7 @@ struct BackendState final {
   ShaderParam hosekSkyTurbidityLoc{};
   ShaderParam hosekSkyGroundAlbedoLoc{};
 
-  bool environmentPrefilterAvailable = false;
-  ShaderProgramHandle environmentPrefilterShaderHandle{};
-  DeviceProgramHandle environmentPrefilterProgram{};
-  ShaderParam environmentPrefilterViewLoc{};
-  ShaderParam environmentPrefilterProjectionLoc{};
-  ShaderParam environmentPrefilterTextureLoc{};
-  ShaderParam environmentPrefilterRoughnessLoc{};
-
-  bool environmentIrradianceAvailable = false;
-  ShaderProgramHandle environmentIrradianceShaderHandle{};
-  DeviceProgramHandle environmentIrradianceProgram{};
-  ShaderParam environmentIrradianceViewLoc{};
-  ShaderParam environmentIrradianceProjectionLoc{};
-  ShaderParam environmentIrradianceTextureLoc{};
+  EnvironmentBakePrograms environmentBake{};
 
   bool environmentBrdfLutAvailable = false;
   ShaderProgramHandle environmentBrdfLutShaderHandle{};

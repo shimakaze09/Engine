@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "command_buffer_flush_internal.h"
+#include "cube_faces.h"
 #include "engine/core/cvar.h"
 #include "engine/core/debug_draw.h"
 #include "engine/core/logging.h"
@@ -125,9 +126,10 @@ void upload_point_light(const RenderDevice *dev, const PointProgram &point,
 }
 
 /// Binds `target`, sets the viewport to the square of `side` pixels at
-/// (x, y), and clears it to the far depth.
+/// (x, y), and clears it to the far depth. `backCull` is the cull mode that
+/// drops the back faces of what is drawn into it.
 void begin_shadow_tile(const RenderDevice *dev, RenderTargetHandle target,
-                       int x, int y, int side) noexcept {
+                       int x, int y, int side, CullMode backCull) noexcept {
   // A tile starts from the far plane, and a point face's distance from
   // the farthest; the lighting samples both.
   constexpr PassAttachments kShadowTile{.colorLoad = LoadOp::Clear,
@@ -136,7 +138,7 @@ void begin_shadow_tile(const RenderDevice *dev, RenderTargetHandle target,
                                         .formats = &kShadowDepthFormats};
   bind_pass_target(
       dev, target, {x, y, side, side}, kShadowTile,
-      RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});
+      RenderState{DepthTest::Less, true, BlendMode::Disabled, backCull});
 }
 
 /// Places this view's four cascades for the first directional light into
@@ -212,7 +214,7 @@ bool draw_cascade(FrameFlushContext &ctx, ShadowPrograms &programs,
   const std::uint64_t droppedBefore = dropped_device_operations(dev);
   const int resolution = shadow_cascade_resolution(c);
   const ShadowAtlasTile tile = shadow_atlas_tile(c, resolution);
-  begin_shadow_tile(dev, atlas, tile.x, tile.y, resolution);
+  begin_shadow_tile(dev, atlas, tile.x, tile.y, resolution, CullMode::Back);
   dev->bind_program(programs.depth.program);
   ShadowCasterPass pass{};
   pass.viewProjection = lightVP;
@@ -443,8 +445,8 @@ void draw_local_map(FrameFlushContext &ctx, const LocalMapBatch &batch,
       (batch.sets != nullptr) &&
       record_instance_set_shadow_view(ctx, *batch.sets, map.setView,
                                       map.volume.layers, map.volume.frustum);
-  begin_shadow_tile(ctx.dev, map.target, map.tile.x, map.tile.y,
-                    map.resolution);
+  begin_shadow_tile(ctx.dev, map.target, map.tile.x, map.tile.y, map.resolution,
+                    map.pass.point ? cube_face_back_cull() : CullMode::Back);
   ctx.dev->bind_program(batch.program);
   draw_reaching_casters(
       ctx, *batch.programs, map.pass,

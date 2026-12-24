@@ -7,14 +7,17 @@
 // box winning) and by the sky otherwise; a device that cannot capture is
 // not asked again every frame, nor is a capture pending then; a probe no
 // longer requested gives its textures back; no capture is taken on a frame
-// a swapchain reset applies to; and a bake lets go of each run of six faces
-// once, since every bind opens one of a frame's bounded device views.
+// a swapchain reset applies to; a bake lets go of each run of six faces
+// once, since every bind opens one of a frame's bounded device views; and
+// each face, its sky and its scene, is drawn the way lookups read it,
+// whichever end of a picture the device keeps first (#1670).
 
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_ibl.h"
 #include "command_buffer_reflection_probes.h"
 #include "command_buffer_sky.h"
+#include "cube_lookup.h"
 #include "engine/core/cvar.h"
 #include "engine/math/transform.h"
 #include "engine/renderer/camera.h"
@@ -27,9 +30,11 @@
 #include "../fake_render_device.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
 namespace engine::renderer {
 
@@ -45,6 +50,16 @@ std::array<RecordedFace, 64> g_faces{};
 int g_faceCount = 0;
 int g_skyDraws = 0;
 SkyModel g_skyModel = SkyModel::Cubemap;
+/// The camera the sky behind each face was drawn through.
+std::array<math::Mat4, 64> g_skyCameras{};
+
+void record_sky(const math::Mat4 &view, const math::Mat4 &projection) noexcept {
+  if (g_skyDraws < static_cast<int>(g_skyCameras.size())) {
+    g_skyCameras[static_cast<std::size_t>(g_skyDraws)] =
+        math::mul(projection, view);
+  }
+  ++g_skyDraws;
+}
 
 /// Every render target the capture created, in order.
 std::array<RenderTargetDesc, 64> g_targets{};
@@ -73,20 +88,20 @@ void draw_offscreen_scene(const OffscreenSceneInputs &,
   }
   ++g_faceCount;
 }
-void draw_skybox(const BackendState &, const RenderDevice *, const math::Mat4 &,
-                 const math::Mat4 &, DeviceTextureHandle,
-                 RendererFrameStats &) noexcept {
-  ++g_skyDraws;
+void draw_skybox(const BackendState &, const RenderDevice *,
+                 const math::Mat4 &view, const math::Mat4 &projection,
+                 DeviceTextureHandle, RendererFrameStats &) noexcept {
+  record_sky(view, projection);
 }
 void draw_preetham_sky(const BackendState &, const RenderDevice *,
-                       const math::Mat4 &, const math::Mat4 &,
+                       const math::Mat4 &view, const math::Mat4 &projection,
                        const SceneLightData &, RendererFrameStats &) noexcept {
-  ++g_skyDraws;
+  record_sky(view, projection);
 }
 void draw_hosek_sky(const BackendState &, const RenderDevice *,
-                    const math::Mat4 &, const math::Mat4 &,
+                    const math::Mat4 &view, const math::Mat4 &projection,
                     const SceneLightData &, RendererFrameStats &) noexcept {
-  ++g_skyDraws;
+  record_sky(view, projection);
 }
 void destroy_shader_program(ShaderProgramHandle) noexcept {}
 SkyModel selected_sky_model() noexcept { return g_skyModel; }
@@ -133,6 +148,7 @@ void reset_renderer() noexcept {
   device.bind_program = &engine::tests::fake::bind_program;
   device.set_param_i32 = &engine::tests::fake::set_param_i32;
   device.set_param_f32 = &engine::tests::fake::set_param_f32;
+  device.set_param_vec4 = &engine::tests::fake::set_param_vec4;
   device.set_param_mat4 = &engine::tests::fake::set_param_mat4;
   device.set_viewport = &engine::tests::fake::set_viewport;
   device.clear = &ignore_clear;
@@ -145,10 +161,9 @@ void reset_renderer() noexcept {
   context.activeSkyboxTexture = TextureHandle{21U};
   context.backend = BackendState{};
   BackendState &backend = context.backend;
-  backend.environmentPrefilterAvailable = true;
-  backend.environmentPrefilterProgram = DeviceProgramHandle{7U};
-  backend.environmentIrradianceAvailable = true;
-  backend.environmentIrradianceProgram = DeviceProgramHandle{8U};
+  backend.environmentBake.available = true;
+  backend.environmentBake.stripsProgram = DeviceProgramHandle{7U};
+  backend.environmentBake.lobeProgram = DeviceProgramHandle{8U};
   backend.skyboxGeometry = DeviceGeometryHandle{3U};
   backend.brdfLutTexture = DeviceTextureHandle{900U};
   g_faceCount = 0;
@@ -219,10 +234,11 @@ void test_capture_and_bake() noexcept {
   CHECK(g_faceCount == 6, "six faces captured");
   CHECK(g_skyDraws == 6, "the sky drawn behind every face");
   // Each run of six faces is let go of once (#1434): the capture's, each
-  // of the prefilter's mips', the irradiance's; then each environment bake
-  // restores the scene state once.
+  // of the prefilter's mips', the irradiance's; each environment bake binds
+  // its strips and lets go of them before that, and restores the scene state
+  // once after.
   const int mips = static_cast<int>(probe.mipLevels);
-  CHECK(g_binds == (6 + 1) + ((mips * 7) + 1) + (6 + 1 + 1),
+  CHECK(g_binds == (6 + 1) + (2 + (mips * 7) + 1) + (2 + 6 + 1 + 1),
         "a probe bake binds each face once and lets go of each run once");
   CHECK(g_targetCount >= 6, "a target per face");
   CameraState camera{};
@@ -274,6 +290,30 @@ void test_capture_and_bake() noexcept {
             (status.irradianceFaceSize == 16U),
         "baked at the probe's sizes");
   CHECK(!get_reflection_probe_status(1U, &status), "no request 1");
+}
+
+/// EXPECTATION (#1670): a probe's six faces, the scene of each and the sky
+/// behind it, are drawn the way a lookup reads them, on a device that keeps
+/// a picture's bottom row first and on one that keeps its top row first. On
+/// base each was upside down on the second.
+void test_faces_are_drawn_as_read(bool bottomLeft) noexcept {
+  reset_renderer();
+  engine::tests::fake_device().caps.textureOriginBottomLeft = bottomLeft;
+  const ReflectionProbeRequest probe =
+      make_probe(7U, math::Vec3(1.0F, 2.0F, 3.0F), 4.0F);
+  set_reflection_probe_requests(&probe, 1U);
+  bake_frame();
+  CHECK((g_faceCount == 6) && (g_skyDraws == 6), "six faces captured");
+  for (std::size_t face = 0U; face < 6U; ++face) {
+    const OffscreenCamera &camera = g_faces[face].camera;
+    CHECK(engine::tests::draws_face_as_read(
+              math::mul(camera.projection, camera.view), probe.position, face,
+              5.0F, bottomLeft),
+          "a captured face is drawn the way it is read");
+    CHECK(engine::tests::draws_face_as_read(g_skyCameras[face], probe.position,
+                                            face, 5.0F, bottomLeft),
+          "and so is the sky behind it");
+  }
 }
 
 bool g_resetFrame = false;
@@ -470,6 +510,9 @@ int main() {
 
   engine::core::initialize_cvars();
   test_capture_and_bake();
+  for (const bool bottomLeft : {true, false}) {
+    test_faces_are_drawn_as_read(bottomLeft);
+  }
   test_bakes_follow_what_changed();
   test_view_selection();
   test_failure_and_release();

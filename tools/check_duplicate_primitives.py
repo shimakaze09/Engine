@@ -441,6 +441,36 @@ RULES: tuple[Rule, ...] = (
         allowed=("renderer/src/particle_pass.cpp", "renderer/src/decal_pass.cpp"),
     ),
     Rule(
+        name="the camera of a cube map's face",
+        owner="renderer/src/cube_faces.cpp",
+        # The environment bakes, the reflection probes and the point
+        # lights' shadow maps each carried the six views and the quarter-turn
+        # projection, and all of them drew their faces upside down on every
+        # device but OpenGL (#1670). The quarter turn is the evidence:
+        # nothing else the renderer draws has that field of view.
+        pattern=(
+            r"(?<![\d.])1\.570[78]\d*"
+            r"|(?<![\d.])3\.14159\d*[fF]?\s*/\s*2(?!\d)"
+            r"|\bperspective(?:_zero_one)?\s*\(\s*[\w:]*(?:HalfPi|QuarterTurn)\b"
+        ),
+        remedy="include cube_faces.h and use cube_face_view, "
+        "cube_face_projection and cube_face_back_cull",
+        # The engine's own constant, and two widgets that turn by it.
+        allowed=("math/include/engine/math/scalar.h",
+                 "editor/src/editor_facet_controls.cpp",
+                 "editor/src/editor_orientation_gizmo.cpp"),
+    ),
+    Rule(
+        name="the environment bake loop",
+        owner="renderer/src/command_buffer_ibl.cpp",
+        # The reflections and the diffuse irradiance were baked by a loop
+        # each, which had begun to differ (#947). Whoever draws into the
+        # bakes' faces is baking.
+        pattern=r"\bkBakeFaceFormats\b(?!\s*\{)",
+        remedy="describe the map as a BakedCube and bake it with "
+        "ensure_baked_cube",
+    ),
+    Rule(
         name="loopback sockets",
         owner="core/include/engine/core/loopback_socket.h",
         # Opening a raw TCP socket or starting Winsock is what a second

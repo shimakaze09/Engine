@@ -75,8 +75,9 @@ inline constexpr TargetFormats kProbeFaceFormats{
     .hasDepth = true,
     .depth = TextureFormat::Depth24};
 
-/// A face of an environment bake's cubemaps: the irradiance and the
-/// prefiltered radiance, HDR.
+/// What an environment bake draws, HDR: a face of its cubemaps, the
+/// irradiance and the prefiltered radiance, and the strips they are summed
+/// from.
 inline constexpr TargetFormats kBakeFaceFormats{
     .colorCount = 1U, .colors = {TextureFormat::RGB16F}};
 

@@ -173,11 +173,14 @@ IblSelection sky_ibl(BackendState &backend, const RenderDevice *dev,
     IblBakeSource skySource{};
     skySource.cubemap = envSkyboxTexture;
     skySource.texture = envTexture;
+    int faceHeight = 0;
+    static_cast<void>(
+        texture_size(envTexture, &skySource.faceSize, &faceHeight));
     skyIbl.prefiltered = ensure_prefiltered_environment(
         backend, dev, backend.skyEnvironment, skySource, settings);
     skyIbl.irradiance = ensure_irradiance_environment(
         backend, dev, backend.skyEnvironment, skySource, settings);
-    skyIbl.prefilteredMipLevels = backend.skyEnvironment.prefilteredMipLevels;
+    skyIbl.prefilteredMipLevels = backend.skyEnvironment.prefiltered.mipLevels;
   }
   skyIbl.available = (skyIbl.prefiltered != kInvalidDeviceTexture) &&
                      (skyIbl.irradiance != kInvalidDeviceTexture) &&

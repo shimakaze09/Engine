@@ -19,14 +19,13 @@
 // Radiance file written into the build tree's asset copy, loaded through
 // the production loader.
 
+#include "../environment_picture.h"
 #include "../gpu_scene_fixture.h"
 
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/texture_loader.h"
 
 #include <cstdio>
-#include <filesystem>
-#include <system_error>
 
 namespace {
 
@@ -36,30 +35,6 @@ using engine::runtime::World;
 using engine::tests::CapturedFrame;
 
 constexpr const char *kEnvironmentPath = "assets/brdf_lut_edge_test_white.hdr";
-
-/// Writes an 8x4 flat (not run-length) Radiance picture of constant white.
-/// RGBE (128, 128, 128, 129) is 0.5 * 2^1 = 1.0 per channel, and a pixel
-/// that does not start with the bytes 2, 2 is read as flat.
-bool write_white_environment() noexcept {
-  std::FILE *file = nullptr;
-#ifdef _WIN32
-  if (fopen_s(&file, kEnvironmentPath, "wb") != 0) {
-    file = nullptr;
-  }
-#else
-  file = std::fopen(kEnvironmentPath, "wb");
-#endif
-  if (file == nullptr) {
-    return false;
-  }
-  bool ok = std::fputs("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 4 +X 8\n",
-                       file) >= 0;
-  const unsigned char white[4] = {128U, 128U, 128U, 129U};
-  for (int pixel = 0; ok && (pixel < 32); ++pixel) {
-    ok = std::fwrite(white, 1U, sizeof(white), file) == sizeof(white);
-  }
-  return (std::fclose(file) == 0) && ok;
-}
 
 /// Mean brightness over the pixels whose distance from (cx, cy) lies in
 /// [innerRadius, outerRadius).
@@ -132,13 +107,13 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
     return 0;
   }
 
-  if (!write_white_environment()) {
+  // Loaded by its path, so it needs no identity.
+  const engine::tests::EnvironmentPicture picture(kEnvironmentPath, "");
+  if (!picture.write(8, 4, engine::tests::even_radiance(1.0F))) {
     return 12;
   }
   const engine::renderer::TextureHandle environment =
       engine::renderer::load_hdr_equirect_cubemap(kEnvironmentPath, 64);
-  std::error_code ec{};
-  std::filesystem::remove(kEnvironmentPath, ec);
   if (environment == engine::renderer::kInvalidTextureHandle) {
     std::fprintf(stderr, "FAIL: the white environment did not load\n");
     return 13;

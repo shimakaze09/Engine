@@ -1035,14 +1035,22 @@ face draws only the casters whose bounds reach it, a cascade keeping those
 between it and the light and a local map those inside the light's range, and
 every shadow draw counts in the frame's stats:
 `engine_unit_shadow_caster_flush`), light culling, sky and IBL (a set
-environment cubemap lights the scene under every sky model; a reflection probe
+environment cubemap lights the scene under every sky model; the light a
+surface takes in from an environment is summed over all of it, in two small
+copies drawn for the bake, so that a sun smaller than a texel lights every
+surface evenly: `engine_integration_environment_sun_gpu`; a reflection probe
 captures its surroundings into its own environment, baked one probe per frame
 when it appears, changes, sees a new sky, or a bake is asked for, and lights
 the views whose camera is inside its box, the smaller box winning, with
 optional box projection: one environment per view, since a second one's two
 cubes do not fit the one sampler unit of sixteen the deferred lighting shader
-has free), directional lights (up to four, shaded
-alike on the deferred and forward paths, the first casting the cascades;
+has free; whatever draws into a cube map, an environment's bake, a probe or a
+point light's shadow, sees each face through the camera of
+`renderer/src/cube_faces.h`, which turns the picture the way a lookup reads it
+on the device: `engine_unit_cube_faces`,
+`engine_integration_environment_faces_gpu`,
+`engine_integration_point_shadow_faces_gpu`), directional lights (up to four,
+shaded alike on the deferred and forward paths, the first casting the cascades;
 `engine_integration_deferred_directional_lights_gpu`), scene captures, forward
 lighting (the forward program holds eight point and eight spot lights, so past
 that a forward draw, or an instanced batch, takes the local lights whose range

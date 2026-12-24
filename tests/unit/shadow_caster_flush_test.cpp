@@ -19,10 +19,13 @@
 // keeping those between it and the light, and every shadow draw is counted
 // in the frame's stats (#920). A caster outside a light's culling mask is
 // in none of that light's maps, and a mask that changes which casters a
-// cascade draws redraws it (#1511).
+// cascade draws redraws it (#1511). A point light's faces are drawn the way
+// lookups read them, whichever end of a picture the device keeps first, and
+// still hold the sides that face the light (#1670).
 
 #include "shadow_flush_harness.h"
 
+#include "cube_lookup.h"
 #include "engine/core/cvar.h"
 #include "engine/math/quat.h"
 #include "engine/math/transform.h"
@@ -32,8 +35,10 @@
 #include "../fake_render_device.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <initializer_list>
 
 using namespace engine::renderer;
 
@@ -107,6 +112,55 @@ void test_flagged_point_light_renders_six_faces() noexcept {
   CHECK(!bound(kPointTargetBase + 6U), "slot 1 faces untouched");
   CHECK(g_log.clearsOnTargets == 6U, "six face clears");
   CHECK(g_log.drawsOnTargets == 12U, "both draws rendered into every face");
+}
+
+/// EXPECTATION (#1670): a point light's six cameras draw each direction
+/// where a lookup along it reads, on a device that keeps a picture's bottom
+/// row first and on one that keeps its top row first; on base each face was
+/// upside down on the second. There the faces' cameras turn the picture, and
+/// with it every triangle's winding, over, so their passes drop the other
+/// winding, while the spot lights' and the cascades' still drop the usual
+/// one.
+void test_point_faces_are_drawn_as_read(bool bottomLeft) noexcept {
+  reset_backend();
+  reset_fake_device();
+  engine::tests::fake_device().caps.textureOriginBottomLeft = bottomLeft;
+  const engine::math::Vec3 lamp(1.0F, 4.0F, -2.0F);
+  std::array<engine::math::Mat4, 6> cameras{};
+  compute_point_shadow_matrices(lamp, 9.0F, cameras.data());
+  for (std::size_t face = 0U; face < cameras.size(); ++face) {
+    CHECK(engine::tests::draws_face_as_read(cameras[face], lamp, face, 4.0F,
+                                            bottomLeft),
+          "a point light's face is drawn the way it is read");
+  }
+
+  g_backend.shadowState.initialized = true;
+  SceneLightData lights{};
+  lights.directionalLightCount = 1U;
+  lights.directionalLights[0].direction = engine::math::Vec3(0.3F, -1.0F, 0.2F);
+  lights.directionalLights[0].intensity = 1.0F;
+  lights.spotLightCount = 1U;
+  lights.spotLights[0].castShadow = true;
+  lights.pointLightCount = 1U;
+  lights.pointLights[0].castShadow = true;
+  lights.pointLights[0].radius = 8.0F;
+  FrameFlushContext ctx = make_context(lights);
+  flush_shadow_passes(ctx, g_shadow);
+  std::size_t faceDraws = 0U;
+  std::size_t otherDraws = 0U;
+  for (std::size_t i = 0U;
+       (i < g_log.drawsOnTargets) && (i < FakeDeviceLog::kMaxDraws); ++i) {
+    const std::uint32_t target = g_log.drawTargets[i];
+    const bool face =
+        (target >= kPointTargetBase) && (target < (kPointTargetBase + 6U));
+    const CullMode wanted =
+        (face && !bottomLeft) ? CullMode::Front : CullMode::Back;
+    CHECK(g_log.drawCulls[i] == wanted, "a pass drops the back faces");
+    ++(face ? faceDraws : otherDraws);
+  }
+  CHECK(faceDraws == 12U, "both draws rendered into every face");
+  CHECK(otherDraws == 2U * (kShadowCascadeCount + 1U),
+        "and into every cascade and the spot light's map");
 }
 
 /// EXPECTATION (#524): casters render prep culled for the camera but kept
@@ -745,6 +799,9 @@ int main() {
   test_unflagged_lights_cast_nothing();
   test_flagged_spot_light_renders_depth();
   test_flagged_point_light_renders_six_faces();
+  for (const bool bottomLeft : {true, false}) {
+    test_point_faces_are_drawn_as_read(bottomLeft);
+  }
   test_auxiliary_casters_are_drawn();
   test_no_shadow_camera_draws_are_skipped();
   test_slots_go_to_the_nearest_casters();
