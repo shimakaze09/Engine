@@ -44,15 +44,6 @@ std::size_t pending_asset_request_count(
   return queue->requests.size();
 }
 
-const AssetRequest *pending_asset_request_at(const AssetRequestQueue *queue,
-                                             std::size_t index) noexcept {
-  if (queue == nullptr) {
-    return nullptr;
-  }
-
-  return queue->requests.at(index);
-}
-
 /// Enqueues a transition; warns once per overflow episode.
 bool push_asset_request(AssetRequestQueue *queue, AssetRequestType type,
                         AssetId id, const char *sourcePath) noexcept {

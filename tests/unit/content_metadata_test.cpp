@@ -8,6 +8,8 @@
 // probe and the lookup by path, and change notification through the
 // recorded edges.
 
+#include "../asset_dependents.h"
+
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_metadata.h"
 #include "engine/core/mem_tracker.h"
@@ -290,11 +292,14 @@ int main() {
   }
 
   AssetId direct[8] = {};
-  CHECK(find_asset_dependents(store.get(), tex, direct, 8U) == 3U,
+  CHECK(engine::tests::find_asset_dependents(store.get(), tex, direct, 8U) ==
+            3U,
         "the texture has three direct dependents");
-  CHECK(find_asset_dependents(store.get(), tex, direct, 1U) == 3U,
+  CHECK(engine::tests::find_asset_dependents(store.get(), tex, direct, 1U) ==
+            3U,
         "the count is the total even when the output is smaller");
-  CHECK(find_asset_dependents(store.get(), matC, direct, 8U) == 0U,
+  CHECK(engine::tests::find_asset_dependents(store.get(), matC, direct, 8U) ==
+            0U,
         "a leaf has no dependents");
 
   struct Visits final {

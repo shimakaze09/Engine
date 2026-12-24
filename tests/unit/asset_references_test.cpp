@@ -29,6 +29,7 @@
 #include <system_error>
 #include <vector>
 
+#include "../asset_dependents.h"
 #include "../test_harness.h"
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_identity.h"
@@ -223,10 +224,10 @@ void check_index() {
   g_tests.check(ct::get_document_references(catalog.get(), big, nullptr, 0U) ==
                     40U,
                 "a scene naming 40 assets keeps all 40");
-  g_tests.check(
-      (ct::find_asset_dependents(catalog.get(), mat, ids, 64U) == 1U) &&
-          (ids[0] == level),
-      "the scene is a dependent of the material it references");
+  g_tests.check((engine::tests::find_asset_dependents(catalog.get(), mat, ids,
+                                                      64U) == 1U) &&
+                    (ids[0] == level),
+                "the scene is a dependent of the material it references");
 
   g_visits = 0U;
   g_tests.check((ct::notify_asset_changed(catalog.get(), tex, &count_visit,
@@ -259,7 +260,8 @@ void check_index() {
       rewritten && (again.documents == 1U) &&
           (ct::get_document_references(catalog.get(), level, ids, 64U) == 1U) &&
           (ids[0] == script) &&
-          (ct::find_asset_dependents(catalog.get(), mat, nullptr, 0U) == 0U),
+          (engine::tests::find_asset_dependents(catalog.get(), mat, nullptr,
+                                                0U) == 0U),
       "re-indexing a saved scene replaces its references");
   engine::core::shutdown_vfs();
   std::filesystem::remove_all(kRoot, ec);

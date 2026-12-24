@@ -18,6 +18,7 @@
 #include "engine/renderer/material_inheritance.h"
 #include "engine/renderer/material_loader.h"
 
+#include "../asset_dependents.h"
 #include "../material_ref_fixture.h"
 
 namespace {
@@ -77,7 +78,7 @@ bool edges_are(AssetId id, std::initializer_list<AssetId> expected) noexcept {
 }
 
 std::size_t dependents_of(AssetId id) noexcept {
-  return engine::content::find_asset_dependents(g_catalog, id, nullptr, 0U);
+  return engine::tests::find_asset_dependents(g_catalog, id, nullptr, 0U);
 }
 
 /// Loads parent <- child <- grandchild; the child authors its own albedo.

@@ -12,6 +12,7 @@
 #include <mutex>
 #include <thread>
 
+#include "../streaming_wait.h"
 #include "../test_harness.h"
 
 using namespace engine::content;
@@ -258,7 +259,8 @@ static void test_stale_handles_do_not_alias_reused_slots() noexcept {
         "stale handle reports failed state");
   CHECK(!cancel_load(queue.get(), original), "stale handle cannot cancel");
   CHECK(!release_load(queue.get(), original), "stale handle cannot release");
-  CHECK(wait_for_load(queue.get(), original) == LoadingState::Failed,
+  CHECK(engine::tests::wait_for_load(queue.get(), original) ==
+            LoadingState::Failed,
         "stale handle wait reports failed state");
 
   CHECK(cancel_load(queue.get(), reused), "current reused handle still works");
@@ -445,7 +447,8 @@ static void test_wait_without_pump_times_out() noexcept {
   LoadHandle h = load_asset_async(queue.get(), make_id(0), "unpumped.mesh",
                                   LoadPriority::Normal);
   CHECK(h.valid(), "unpumped handle valid");
-  CHECK(wait_for_load(queue.get(), h, 50U) == LoadingState::Queued,
+  CHECK(engine::tests::wait_for_load(queue.get(), h, 50U) ==
+            LoadingState::Queued,
         "wait without pump returns queued state after timeout");
 
   shutdown_asset_streaming(queue.get());
@@ -461,7 +464,7 @@ static void test_wait_returns_terminal_state() noexcept {
   LoadHandle h = load_asset_async(queue.get(), make_id(0), "terminal.mesh",
                                   LoadPriority::Normal);
   pump_until_terminal(queue.get(), h, &ok_load, &ok_upload, nullptr);
-  CHECK(wait_for_load(queue.get(), h) == LoadingState::Ready,
+  CHECK(engine::tests::wait_for_load(queue.get(), h) == LoadingState::Ready,
         "wait on terminal request returns ready");
 
   shutdown_asset_streaming(queue.get());
@@ -480,7 +483,7 @@ static void test_shutdown_wakes_waiter() noexcept {
 
   std::atomic<bool> waiterReturned{false};
   std::thread waiter([&]() noexcept {
-    static_cast<void>(wait_for_load(queue.get(), h, 60000U));
+    static_cast<void>(engine::tests::wait_for_load(queue.get(), h, 60000U));
     waiterReturned.store(true, std::memory_order_release);
   });
 
