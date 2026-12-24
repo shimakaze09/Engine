@@ -55,6 +55,13 @@ warmup_view(const renderer::ViewPostSettings *post) noexcept {
   return view;
 }
 
+/// Whether the frame may still open the passes of a flush.
+bool frame_has_room() noexcept {
+  const renderer::RenderDevice *device = renderer::render_device();
+  return (device->frame_passes_free == nullptr) ||
+         (device->frame_passes_free() >= PipelineWarmup::kPassesPerFlush);
+}
+
 std::uint64_t dropped_operations() noexcept {
   const renderer::RenderDevice *device = renderer::render_device();
   return (device->debug_stats != nullptr)
@@ -112,7 +119,7 @@ bool PipelineWarmup::enqueue_scan(const DrawKindSources &sources,
 
 void PipelineWarmup::draw(const renderer::GpuMeshRegistry &meshes,
                           const renderer::ViewPostSettings *post) noexcept {
-  if (!runs() ||
+  if (!runs() || !frame_has_room() ||
       renderer::device_frame_applies_reset(renderer::render_device())) {
     return;
   }

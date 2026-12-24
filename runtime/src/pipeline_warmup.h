@@ -29,6 +29,11 @@ namespace engine::runtime {
 /// job it queues.
 class PipelineWarmup final {
 public:
+  /// Passes a frame must have left for the Warmup view, which comes after
+  /// the views people see and before the editor's UI: more than a flush
+  /// opens, one that makes targets and clears each in a pass included.
+  static constexpr std::uint32_t kPassesPerFlush = 96U;
+
   PipelineWarmup() noexcept;
 
   /// Queues the job that looks at the next entities of the World in
@@ -43,7 +48,7 @@ public:
   /// frame's views are flushed; `post` is the Game view's, or null. Every
   /// kind is drawn again when the passes the views run change. Nothing is
   /// drawn on a frame that resets the swapchain, whose off-screen work may
-  /// be lost.
+  /// be lost, or on one with fewer than kPassesPerFlush passes left.
   void draw(const renderer::GpuMeshRegistry &meshes,
             const renderer::ViewPostSettings *post) noexcept;
 

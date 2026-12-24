@@ -645,6 +645,7 @@ void fill_bgfx_render_device(RenderDevice *device) noexcept {
   device->draw_indexed_instanced = &bgfx_draw_indexed_instanced;
   fill_bgfx_target_entries(device);
   device->bind_render_target = &bgfx_bind_render_target;
+  device->frame_passes_free = &bgfx_frame_passes_free;
   fill_bgfx_state_entries(device);
   device->create_timestamp_query = &bgfx_create_timestamp_query;
   device->destroy_timestamp_query = &bgfx_destroy_timestamp_query;

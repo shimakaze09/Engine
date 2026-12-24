@@ -25,6 +25,10 @@ void bgfx_back_buffer_size(std::int32_t *width, std::int32_t *height) noexcept;
 /// RenderDevice::frame_applies_reset for the bgfx device.
 bool bgfx_frame_applies_reset() noexcept;
 
+/// RenderDevice::frame_passes_free for the bgfx device: the passes this
+/// frame may open before claim_sequential_view refuses one.
+std::uint32_t bgfx_frame_passes_free() noexcept;
+
 /// Records in the device's stats what the frame just submitted did: the
 /// passes it opened and the most any frame has, and its binds, parameter
 /// uploads and draws, which start again from zero; before its views are

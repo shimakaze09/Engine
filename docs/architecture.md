@@ -1243,7 +1243,8 @@ round, for the kinds of draw it holds, by shading program, blending, cut-out,
 vertex streams, skinning and overlay, and one draw of each new kind goes, alone
 and batched, through every pass of the renderer's Warmup view, one kind a
 frame; the particles and the decal go first, and all of it again once a setting
-changes the passes. `pipeline_warmup` reports it and `r_pipeline_warmup` turns
+changes the passes. A frame whose pass budget the other views have nearly used
+up draws none. `pipeline_warmup` reports it and `r_pipeline_warmup` turns
 it off: `engine_unit_draw_kind_scan`, `engine_unit_warmup_draws`,
 `engine_unit_pipeline_warmup`, `engine_integration_pipeline_warmup_gpu`), the
 start-up hold (`startup_hold.h`: a player with a device that draws keeps its

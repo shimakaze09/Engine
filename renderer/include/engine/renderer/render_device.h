@@ -757,6 +757,10 @@ struct RenderDevice final {
   void (*destroy_render_target)(RenderTargetHandle target) noexcept = nullptr;
   // kBackBufferTarget selects the window back buffer.
   void (*bind_render_target)(RenderTargetHandle target) noexcept = nullptr;
+  // Passes this frame may still open, when caps.maxFramePasses is nonzero;
+  // null when the backend sets no bound. Work that can wait for another
+  // frame asks first, so it never takes a pass the picture needs.
+  std::uint32_t (*frame_passes_free)() noexcept = nullptr;
   // The formats of `target`'s attachments, as it was made with them; false
   // for the back buffer or a handle the device does not hold.
   bool (*target_formats)(RenderTargetHandle target,

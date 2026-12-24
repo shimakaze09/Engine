@@ -510,6 +510,30 @@ void test_render_targets(TestContext &t) {
   present_render_device();
 }
 
+/// EXPECTATION: a frame starts with its whole pass budget free, each bind
+/// takes one pass of it, and with none free the next is dropped.
+void test_frame_passes_free(TestContext &t) {
+  const RenderDevice *dev = render_device();
+  const std::uint32_t budget = dev->caps.maxFramePasses;
+  present_render_device();
+  t.check((budget != 0U) && (dev->frame_passes_free() == budget),
+          "a new frame has its whole pass budget free");
+  dev->bind_render_target(kBackBufferTarget);
+  t.check(dev->frame_passes_free() == budget - 1U, "a bind takes one pass");
+  const std::uint64_t before = dropped(dev);
+  for (std::uint32_t pass = 1U; pass < budget; ++pass) {
+    dev->bind_render_target(kBackBufferTarget);
+  }
+  t.check((dev->frame_passes_free() == 0U) && (dropped(dev) == before),
+          "every pass counted free could be opened");
+  dev->bind_render_target(kBackBufferTarget);
+  t.check((dev->frame_passes_free() == 0U) && (dropped(dev) == before + 1U),
+          "and the next is dropped");
+  present_render_device();
+  t.check(dev->frame_passes_free() == budget,
+          "the frame after it has them all again");
+}
+
 /// target_formats reports the formats a target was made with: every
 /// colour in attachment order and the depth, a depth-only target with no
 /// colour, and nothing for the back buffer or a destroyed target.
@@ -1421,6 +1445,7 @@ int main() {
   test_buffer_memory(t);
   test_wide_texture_uploads(t);
   test_render_targets(t);
+  test_frame_passes_free(t);
   test_target_formats(t);
   test_cpu_updatable_textures(t);
   test_texture_arrays(t);

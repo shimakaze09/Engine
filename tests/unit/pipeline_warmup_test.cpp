@@ -5,7 +5,8 @@
 // the World holds no other, several a frame of a World looked at whole
 // while it hurries, all of it again when the passes change, again a few
 // times what the device dropped, and nothing on a frame that loses its
-// off-screen work, on a device that draws nothing or while the cvar is off.
+// off-screen work or has too few passes left, on a device that draws nothing
+// or while the cvar is off.
 // The same with no worker, one and three beside the main thread, which the
 // scan then runs on.
 
@@ -52,6 +53,8 @@ bool g_appliesReset = false;
 /// Whether the device drops something from each flush, and what it dropped.
 bool g_dropping = false;
 std::uint64_t g_dropped = 0U;
+/// The passes the device says the frame may still open.
+std::uint32_t g_passesFree = 0U;
 
 std::vector<std::uint32_t>
 meshes_of(const engine::renderer::CommandBufferView &view) {
@@ -116,6 +119,7 @@ engine::renderer::DeviceDebugStats debug_stats() noexcept {
 }
 
 bool applies_reset() noexcept { return g_appliesReset; }
+std::uint32_t passes_free() noexcept { return g_passesFree; }
 
 /// A device that draws, and no flush yet.
 void reset_renderer() {
@@ -404,6 +408,36 @@ void check_held(TestContext &test) {
              "it goes on once nothing does");
 }
 
+/// A frame with too few passes left for the hidden view keeps them for what
+/// is drawn after it, and the warm-up goes on in the next that has enough.
+void check_passes_left(TestContext &test) {
+  const DrawKindStage stage{};
+  if (!stage.ready()) {
+    test.fail("a stage for the passes left");
+    return;
+  }
+  reset_renderer();
+  static_cast<void>(add_scene(stage));
+  PipelineWarmup warmup{};
+  engine::tests::fake_device().frame_passes_free = &passes_free;
+  g_passesFree = PipelineWarmup::kPassesPerFlush - 1U;
+  test.check(run_frames(stage, warmup, 3) && g_flushes.empty() &&
+                 !warmup.settled(),
+             "one pass too few holds the effects back");
+  g_passesFree = PipelineWarmup::kPassesPerFlush;
+  test.check(run_frames(stage, warmup, 2) && (g_flushes.size() == 2U) &&
+                 g_flushes[0].effects && (warmup.kinds_ready() == 1U),
+             "with exactly enough it starts");
+  g_passesFree = 0U;
+  test.check(run_frames(stage, warmup, 6) && (g_flushes.size() == 2U) &&
+                 (warmup.kinds_waiting() == 2U) && !warmup.settled(),
+             "the kinds left wait out the full frames");
+  g_passesFree = PipelineWarmup::kPassesPerFlush;
+  test.check(run_frames(stage, warmup, 3) && (g_flushes.size() == 4U) &&
+                 warmup.settled(),
+             "and are drawn after them");
+}
+
 /// Counts the warnings the warm-up logs.
 void count_warnings(engine::core::LogLevel level, const char *,
                     const char *text, void *count) noexcept {
@@ -475,6 +509,7 @@ void check_all(TestContext &test, std::uint32_t workers) {
   check_drops(test);
   check_mesh_gone(test);
   check_held(test);
+  check_passes_left(test);
   check_drops_logged(test);
   check_full_graph(test);
   engine::core::shutdown_job_system();
