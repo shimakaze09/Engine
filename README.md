@@ -350,6 +350,13 @@ the file anew, and deleting it costs one run the compiling. The console's
 `pipeline_compiles` says how many pipelines this run compiled and how many it
 reused; the `r_pipeline_cache` cvar at 0 turns the keeping off.
 
+What no run has kept yet compiles before it is needed: the engine draws each
+kind of thing a scene holds once, off screen, soon after its mesh has loaded,
+so the first look at it does not hold a frame up
+(`engine_integration_pipeline_warmup_gpu`). The console's `pipeline_warmup`
+says how many kinds are ready and how many still wait; the `r_pipeline_warmup`
+cvar at 0 turns it off.
+
 An agent harness (Claude Code, Codex, Cursor) drives the player through
 the Model Context Protocol: `engine_player --mcp --headless my_game`
 answers MCP requests on standard input, one JSON-RPC message per line, and

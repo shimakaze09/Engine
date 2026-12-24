@@ -428,6 +428,15 @@ DeviceTextureHandle get_render_view_texture(RenderViewId view) noexcept {
   return pass_resource_texture(passRes.finalColor);
 }
 
+// Each of these only ever grows, so their sum moves when one of them does.
+std::uint64_t view_pipelines_stamp() noexcept {
+  const FlushCVars &cvars = backend_state().cvars;
+  return cvars.deferred.change_stamp() + cvars.taa.change_stamp() +
+         cvars.fxaa.change_stamp() + cvars.shadows.change_stamp() +
+         cvars.spotShadows.change_stamp() + cvars.pointShadows.change_stamp() +
+         shader_reload_epoch();
+}
+
 RendererFrameStats renderer_get_last_frame_stats() noexcept {
   return renderer_context().lastFrameStats;
 }

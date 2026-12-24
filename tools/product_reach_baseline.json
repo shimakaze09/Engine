@@ -147,9 +147,6 @@
       "select_clusters",
       "write_cluster_dag"
     ],
-    "renderer/include/engine/renderer/command_buffer.h": [
-      "skin_palette_count"
-    ],
     "renderer/include/engine/renderer/command_buffer_builder.h": [
       "draw_key_shading_model_bits"
     ],
@@ -209,8 +206,7 @@
     "runtime/include/engine/runtime/world.h": [
       "get_fog_ptr",
       "get_reflection_probe_component_ptr",
-      "get_scene_capture_component_ptr",
-      "world_transform_count"
+      "get_scene_capture_component_ptr"
     ],
     "runtime/src/frame_pacing.h": [
       "normalize_vsync_interval"

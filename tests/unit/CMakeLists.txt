@@ -785,6 +785,44 @@ engine_add_test_executable(engine_unit_frame_pacing
     ${CMAKE_SOURCE_DIR}/runtime/src
 )
 
+engine_add_test_executable(engine_unit_frame_rate_window
+    SOURCES
+    frame_rate_window_test.cpp
+    ${CMAKE_SOURCE_DIR}/runtime/src/frame_rate_window.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_draw_kind_scan
+    SOURCES
+    draw_kind_scan_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_runtime
+)
+
+engine_add_test_executable(engine_unit_pipeline_warmup
+    SOURCES
+    pipeline_warmup_test.cpp
+    ../fake_render_device.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_runtime
+)
+
+engine_add_test_executable(engine_unit_warmup_draws
+    SOURCES
+    warmup_draws_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_runtime
+)
+
 engine_add_test_executable(engine_unit_world_transform_history
     SOURCES
     world_transform_history_test.cpp

@@ -43,6 +43,7 @@ engine_add_module_library(engine_runtime
     src/sim_control.cpp
     src/engine_bootstrap_content.cpp
     src/engine_frame_collect.cpp
+    src/frame_rate_window.cpp
     src/engine_runtime_streaming.cpp
     src/mesh_reference_resolution.cpp
     src/collider_mesh_resolution.cpp
@@ -58,6 +59,11 @@ engine_add_module_library(engine_runtime
     src/prefab_serializer.cpp
     src/primitive_collider.cpp
     src/render_prep_pipeline.cpp
+    src/draw_materials.cpp
+    src/draw_kind.cpp
+    src/draw_kind_scan.cpp
+    src/warmup_draws.cpp
+    src/pipeline_warmup.cpp
     src/interpolated_transform.cpp
     src/scene_decals.cpp
     src/scene_instance_sets.cpp

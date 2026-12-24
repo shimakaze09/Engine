@@ -128,6 +128,7 @@ void check_engine_commands_are_described() noexcept {
                                        "device_calls",
                                        "device_pipelines",
                                        "pipeline_compiles",
+                                       "pipeline_warmup",
                                        "decal_draws"};
   ConsoleCommandSpec specs[128] = {};
   const std::size_t count = engine::core::console_get_specs(specs, 128U);
@@ -182,6 +183,10 @@ void check_engine_commands_are_described() noexcept {
              (compiles.type == ConsoleValueType::Integer) &&
              (compiles.integer >= 0),
          "pipeline_compiles returns the pipelines this run compiled");
+  const ConsoleResult warmup = run("pipeline_warmup");
+  expect(warmup.ran && warmup.ok &&
+             (warmup.type == ConsoleValueType::Boolean) && !warmup.boolean,
+         "pipeline_warmup says nothing is ready before a frame");
   const ConsoleResult decals = run("decal_draws");
   expect(decals.ran && decals.ok &&
              (decals.type == ConsoleValueType::Integer) &&

@@ -8,12 +8,14 @@
 // table against the calls one more draw may add; device_pipelines, the
 // distinct pipeline keys its draws used; pipeline_compiles, how many
 // pipelines the driver had to compile in this run and how many an earlier
-// one had compiled for it; and decal_draws, the decals the last frame drew
-// and the time their pass took.
+// one had compiled for it; pipeline_warmup, how many kinds of draw of the
+// scene have theirs before they come into view; and decal_draws, the decals
+// the last frame drew and the time their pass took.
 
 #include "agent_commands.h"
 
 #include "engine/core/console.h"
+#include "engine/core/engine_stats.h"
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/render_device.h"
 
@@ -141,6 +143,27 @@ void cmd_pipeline_compiles(const char *const *, int, void *) noexcept {
       static_cast<std::int64_t>(stats.pipelinesCompiled));
 }
 
+constexpr core::ConsoleCommandSpec kPipelineWarmupSpec{
+    "pipeline_warmup",
+    "Report the kinds of draw the scene holds that were drawn once off "
+    "screen, so their pipelines are made, and those that still wait for it "
+    "(r_pipeline_warmup)",
+    nullptr,
+    0U,
+    core::ConsoleValueType::Boolean,
+    "Whether that is done for everything the scene holds whose mesh is "
+    "loaded; false while the warm-up is off or the device draws nothing",
+    false};
+
+void cmd_pipeline_warmup(const char *const *, int, void *) noexcept {
+  const core::EngineStats stats = core::get_engine_stats();
+  char text[96] = {};
+  std::snprintf(text, sizeof(text), "%u kinds of draw ready, %u waiting",
+                stats.drawKindsReady, stats.drawKindsWaiting);
+  core::console_print(text);
+  core::console_return_boolean(stats.drawKindsSettled);
+}
+
 constexpr core::ConsoleCommandSpec kDecalDrawsSpec{
     "decal_draws",
     "Report the decals the last frame drew and the GPU time their pass took",
@@ -173,6 +196,8 @@ void register_agent_render_commands() noexcept {
                                            &cmd_device_pipelines, nullptr));
   static_cast<void>(core::console_register(kPipelineCompilesSpec,
                                            &cmd_pipeline_compiles, nullptr));
+  static_cast<void>(core::console_register(kPipelineWarmupSpec,
+                                           &cmd_pipeline_warmup, nullptr));
   static_cast<void>(
       core::console_register(kDecalDrawsSpec, &cmd_decal_draws, nullptr));
 }

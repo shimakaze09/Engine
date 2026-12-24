@@ -1049,6 +1049,21 @@ engine_add_test_executable(engine_integration_pipeline_cache_gpu
 set_tests_properties(engine_integration_pipeline_cache_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+# #1563: nothing in a scene is the first of its kind to be drawn when the
+# camera turns to it.
+engine_add_test_executable(engine_integration_pipeline_warmup_gpu
+    SOURCES
+    pipeline_warmup_gpu_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_pipeline_warmup_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 # #1455: FXAA runs on every frame temporal AA did not resolve.
 engine_add_test_executable(engine_integration_fxaa_gpu
     SOURCES

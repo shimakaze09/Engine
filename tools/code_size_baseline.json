@@ -7,7 +7,7 @@
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
   "runtime/include/engine/runtime/world.h": 1273,
-  "runtime/src/engine_pipeline.cpp": 2009,
+  "runtime/src/engine_pipeline.cpp": 1990,
   "runtime/src/scripting_bridge.cpp": 1171,
   "runtime/src/world_components.cpp": 1506,
   "scripting/src/dap_server.cpp": 1009,
@@ -760,18 +760,15 @@
    "initialize": {
     "lines": [170]
    },
-   "stage_diagnostics": {
-    "lines": [67]
-   },
    "stage_play_transitions": {
     "lines": [91]
    },
    "stage_render": {
-    "lines": [69]
+    "lines": [63]
    },
    "stage_render_prep_graph": {
     "cognitive": [29],
-    "lines": [142]
+    "lines": [138]
    }
   },
   "runtime/src/mesh_reference_resolution.cpp": {

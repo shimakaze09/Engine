@@ -1,8 +1,9 @@
 // Declares the render views a frame can draw: the Game view the pipeline
 // always owns (the gameplay camera; the player's window or the editor's
-// Game panel) and the editor's Scene view (its own camera, size and
-// overlays). Each view keeps its own targets and history; programs,
-// shadow atlases and environment maps are shared.
+// Game panel), the editor's Scene view (its own camera, size and
+// overlays), and a view nobody sees, which draws a kind of thing before
+// the other two have to. Each view keeps its own targets and history;
+// programs, shadow atlases and environment maps are shared.
 
 #pragma once
 
@@ -15,10 +16,13 @@ namespace engine::renderer {
 enum class RenderViewId : std::uint8_t {
   Game = 0,
   Scene = 1,
+  /// Shown nowhere: drawn only so that the device makes the pipelines its
+  /// draws need. Small, so its pixels cost next to nothing.
+  Warmup = 2,
 };
 
 /// Number of views a frame can render.
-inline constexpr std::size_t kMaxRenderViews = 2U;
+inline constexpr std::size_t kMaxRenderViews = 3U;
 
 /// The storage index of a view.
 constexpr std::size_t render_view_index(RenderViewId id) noexcept {

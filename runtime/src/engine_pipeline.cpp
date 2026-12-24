@@ -72,8 +72,10 @@
 #include "engine_frame_collect.h"
 #include "engine_runtime_streaming.h"
 #include "frame_pacing.h"
+#include "frame_rate_window.h"
 #include "mesh_reference_resolution.h"
 #include "pipeline_production_loaders.h"
+#include "pipeline_warmup.h"
 #include "scene_decals.h"
 #include "scene_environment.h"
 #include "scene_instance_sets.h"
@@ -292,6 +294,9 @@ struct EnginePipeline::Impl final {
   std::unique_ptr<content::AssetStreamingQueue> assetStreamingQueue;
   std::unique_ptr<RuntimeAssetStreamingState> assetStreamingState;
   std::unique_ptr<FrameContext> frameContext;
+  /// Draws each kind of thing the World holds once before it shows, so no
+  /// frame waits for a pipeline to compile.
+  runtime::PipelineWarmup pipelineWarmup{};
   // What the pools above hold, reported to the memory tracker for the
   // editor's Stats panel for as long as they live.
   core::MemReport ecsMemory{};
@@ -417,16 +422,9 @@ struct EnginePipeline::Impl final {
   runtime::StageFailureInjector stageFailures{};
   Clock::time_point previousFrameStart{};
   double wallFrameMs = 0.0;
-  // Windowed FPS readout: instantaneous 1/dt swings +-4 FPS on 1 ms of
-  // present jitter, so the overlay publishes a half-second average.
   // Set by the quit event; stage_play_transitions turns it into a Stop.
   bool quitRequested = false;
-  double fpsWindowSeconds = 0.0;
-  std::uint32_t fpsWindowFrames = 0U;
-  float smoothedFps = 0.0F;
-  // Process memory is sampled on the FPS window, not per frame: reading it
-  // opens /proc on Linux.
-  float memoryUsedMbSample = -1.0F;
+  runtime::FrameRateWindow frameRate{};
   // Starts due so the first editor frame polls, then one poll per interval.
   double hotReloadDueSeconds = kHotReloadPollIntervalSeconds;
   std::uint32_t frameHotReloadPolls = 0U;
@@ -490,9 +488,13 @@ struct EnginePipeline::Impl final {
   /// but a frame's last, and from the camera stage for the last.
   void evaluate_cameras_for_step(float deltaSeconds) noexcept;
   bool stage_render_prep_graph() noexcept;
+  /// Takes the graph's count of draws that did not fit, reporting the first
+  /// frame of the run that has any.
+  void note_dropped_draws() noexcept;
   void stage_post_frame() noexcept;
   void stage_measure_frame() noexcept;
   void apply_render_scale() noexcept;
+  void place_audio_listener() noexcept;
   void stage_render() noexcept;
   void collect_frame_scene_data() noexcept;
   void attach_scene_lists(renderer::RenderViewDesc *view) const noexcept;
@@ -1521,6 +1523,15 @@ bool EnginePipeline::Impl::stage_render_prep_graph() noexcept {
     }
   }
 
+  const runtime::DrawKindSources warmupSources{
+      world.get(), assetDatabase.get(), meshRegistry.get(),
+      renderer::get_active_camera().overlayMask};
+  if (!graphFailed &&
+      !pipelineWarmup.enqueue_scan(warmupSources, renderPrepPhaseHandle,
+                                   renderPhaseHandle)) {
+    graphFailed = true;
+  }
+
   core::JobHandle endFrameHandle = submit_world_phase_job(
       frameContext.get(), world.get(), &phaseJobCursor,
       &world_phase_job<&runtime::World::end_frame_phase>);
@@ -1544,20 +1555,7 @@ bool EnginePipeline::Impl::stage_render_prep_graph() noexcept {
 
   // end_frame_graph needs the whole graph drained, not one handle.
   core::wait_all();
-  lastDroppedDrawCommands =
-      frameContext->droppedDrawCommands.load(std::memory_order_acquire);
-  if ((lastDroppedDrawCommands > 0U) && !droppedDrawsLogged) {
-    droppedDrawsLogged = true;
-    // Sized for the text plus a full ten-digit count.
-    char dropMessage[256] = {};
-    std::snprintf(dropMessage, sizeof(dropMessage),
-                  "render prep dropped %u draws: more visible draws than a "
-                  "command buffer holds, the frame is drawn incomplete "
-                  "(reported once per run; EngineStats.droppedDrawCommands "
-                  "carries the per-frame count)",
-                  lastDroppedDrawCommands);
-    core::log_message(core::LogLevel::Warning, "render_prep", dropMessage);
-  }
+  note_dropped_draws();
   const bool frameJobsFailed =
       frameContext->frameGraphFailed.load(std::memory_order_acquire);
   if (!core::end_frame_graph()) {
@@ -1575,6 +1573,15 @@ bool EnginePipeline::Impl::stage_render_prep_graph() noexcept {
   }
 
   return true;
+}
+
+void EnginePipeline::Impl::note_dropped_draws() noexcept {
+  lastDroppedDrawCommands =
+      frameContext->droppedDrawCommands.load(std::memory_order_acquire);
+  if ((lastDroppedDrawCommands > 0U) && !droppedDrawsLogged) {
+    droppedDrawsLogged = true;
+    log_dropped_draws(lastDroppedDrawCommands);
+  }
 }
 
 bool EnginePipeline::Impl::editor_has_scene_view() const noexcept {
@@ -1645,11 +1652,9 @@ void EnginePipeline::Impl::collect_frame_scene_data() noexcept {
   if (frameProbeRequestCount == 0U) {
     return;
   }
-  const bool assetsLoading =
-      (count_mesh_asset_states(assetDatabase.get()).loading > 0U) ||
-      (renderer::pending_asset_request_count(assetManager.get()) > 0U) ||
-      (content::pending_load_count(assetStreamingQueue.get()) > 0U);
-  if (probe_bake_due(&probeBakeWatch, world->content_epoch(), assetsLoading)) {
+  if (probe_bake_due(&probeBakeWatch, world->content_epoch(),
+                     assets_loading(assetDatabase.get(), assetManager.get(),
+                                    assetStreamingQueue.get()))) {
     renderer::request_reflection_probe_bake();
   }
 }
@@ -1714,6 +1719,17 @@ void EnginePipeline::Impl::apply_render_scale() noexcept {
   renderer::set_render_scale(renderScaleCvar.get_float(1.0F) * dynamicFactor);
 }
 
+// The listener sits at the camera, so panning matches what is on
+// screen. A third-person camera is then metres from the character it
+// follows, which is why a positional sound keeps full volume out to
+// audio::kDefaultMinAudibleDistance instead of falling off from one
+// metre as the mixer's own default would.
+void EnginePipeline::Impl::place_audio_listener() noexcept {
+  const renderer::CameraState camera = renderer::get_active_camera();
+  audio::set_listener(camera.position,
+                      math::sub(camera.target, camera.position), camera.up);
+}
+
 void EnginePipeline::Impl::stage_render() noexcept {
   apply_render_scale();
   const bool interpolateCamera =
@@ -1724,17 +1740,7 @@ void EnginePipeline::Impl::stage_render() noexcept {
         static_cast<float>(clock.renderAlpha)));
   }
 
-  // The listener sits at the camera, so panning matches what is on
-  // screen. A third-person camera is then metres from the character it
-  // follows, which is why a positional sound keeps full volume out to
-  // audio::kDefaultMinAudibleDistance instead of falling off from one
-  // metre as the mixer's own default would.
-  const renderer::CameraState listenerCamera = renderer::get_active_camera();
-  audio::set_listener(
-      listenerCamera.position,
-      math::sub(listenerCamera.target, listenerCamera.position),
-      listenerCamera.up);
-
+  place_audio_listener();
   if ((bridge != nullptr) && (bridge->new_frame != nullptr)) {
     bridge->new_frame();
   }
@@ -1771,6 +1777,10 @@ void EnginePipeline::Impl::stage_render() noexcept {
         sceneView, sceneCommandBuffer->view(), meshRegistry.get(),
         static_cast<float>(clock.simulationSeconds), frameSceneLights,
         sceneAuxiliaryCommandBuffer->view());
+  }
+  // A frame that prepares nothing leaves the backend unbuilt.
+  if (gameView.preparesFrame) {
+    pipelineWarmup.draw(*meshRegistry, gameView.post);
   }
 
   if ((bridge != nullptr) && (bridge->render != nullptr)) {
@@ -1817,31 +1827,13 @@ void EnginePipeline::Impl::stage_diagnostics() noexcept {
   core::EngineStats frameStats{};
   frameStats.frameTimeMs = static_cast<float>(frameMs);
   // FPS reports the presented frame-to-frame rate (vsync and the r_max_fps
-  // wait included); frameTimeMs stays the frame's busy cost. It is a
-  // half-second average: 1/dt swings +-4 FPS at 60 Hz on 1 ms of present
-  // jitter, which reads as instability the pacing does not have.
-  const double presentedMs = (wallFrameMs > 0.0) ? wallFrameMs : frameMs;
-  fpsWindowSeconds += presentedMs / 1000.0;
-  ++fpsWindowFrames;
-  if ((fpsWindowSeconds >= 0.5) || (memoryUsedMbSample < 0.0F)) {
-    memoryUsedMbSample = static_cast<float>(
-        static_cast<double>(core::process_memory_bytes()) / (1024.0 * 1024.0));
-  }
-  if (fpsWindowSeconds >= 0.5) {
-    smoothedFps = static_cast<float>(static_cast<double>(fpsWindowFrames) /
-                                     fpsWindowSeconds);
-    fpsWindowSeconds = 0.0;
-    fpsWindowFrames = 0U;
-  }
-  frameStats.fps =
-      (smoothedFps > 0.0F)
-          ? smoothedFps
-          : ((presentedMs > 0.0) ? static_cast<float>(1000.0 / presentedMs)
-                                 : 0.0F);
+  // wait included); frameTimeMs stays the frame's busy cost.
+  frameRate.add((wallFrameMs > 0.0) ? wallFrameMs : frameMs);
+  frameStats.fps = frameRate.fps();
   frameStats.drawCalls = rendererStats.drawCalls;
   frameStats.triCount = rendererStats.triangleCount;
   frameStats.entityCount = aliveCount;
-  frameStats.memoryUsedMb = memoryUsedMbSample;
+  frameStats.memoryUsedMb = frameRate.memory_mb();
   frameStats.gpuSceneMs = rendererStats.gpuSceneMs;
   frameStats.gpuTonemapMs = rendererStats.gpuTonemapMs;
   frameStats.gpuTimingAvailable = rendererStats.gpuTimingAvailable;
@@ -1852,22 +1844,11 @@ void EnginePipeline::Impl::stage_diagnostics() noexcept {
       frameSceneLights.pointLightCount + frameSceneLights.spotLightCount);
   frameStats.drawCommands =
       static_cast<std::uint32_t>(commandBuffer->command_count());
-  {
-    const renderer::CommandBufferView auxiliary = auxiliaryCommandBuffer->view();
-    std::uint32_t casters = 0U;
-    std::uint32_t captureOnly = 0U;
-    std::uint32_t probeDraws = 0U;
-    for (std::uint32_t i = 0U; i < auxiliary.count; ++i) {
-      const std::uint16_t mask = auxiliary.data[i].passMask;
-      casters += ((mask & renderer::kPassShadowCaster) != 0U) ? 1U : 0U;
-      captureOnly += ((mask & renderer::kPassCaptureMask) != 0U) ? 1U : 0U;
-      probeDraws += ((mask & renderer::kPassReflectionProbe) != 0U) ? 1U : 0U;
-    }
-    frameStats.offscreenShadowCasters = casters;
-    frameStats.captureOnlyDraws = captureOnly;
-    frameStats.reflectionProbeDraws = probeDraws;
-    frameStats.hotReloadPolls = frameHotReloadPolls;
-  }
+  count_auxiliary_draws(auxiliaryCommandBuffer->view(), &frameStats);
+  frameStats.hotReloadPolls = frameHotReloadPolls;
+  frameStats.drawKindsReady = pipelineWarmup.kinds_ready();
+  frameStats.drawKindsWaiting = pipelineWarmup.kinds_waiting();
+  frameStats.drawKindsSettled = pipelineWarmup.settled();
   frameStats.fixedSteps = clock.stepsThisFrame;
   frameStats.interpolationAlpha = static_cast<float>(clock.renderAlpha);
   core::set_engine_stats(frameStats);

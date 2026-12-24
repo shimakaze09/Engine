@@ -238,10 +238,11 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
               peakSeen, peakFrame);
   const engine::renderer::DeviceDebugStats stats = dev->debug_stats();
   // Each of the scene's shadow maps and captures opens at least one pass:
-  // a cascade per view, a spot map, a point light's six faces, a capture.
+  // a cascade per view that shows it, a spot map, a point light's six
+  // faces, a capture.
+  constexpr std::size_t kShownViews = 2U;
   const std::uint32_t asked = static_cast<std::uint32_t>(
-      (engine::renderer::kShadowCascadeCount *
-       engine::renderer::kMaxRenderViews) +
+      (engine::renderer::kShadowCascadeCount * kShownViews) +
       engine::renderer::kMaxSpotShadowLights +
       (engine::renderer::kMaxPointShadowLights * 6U) +
       engine::renderer::kMaxSceneCaptures);

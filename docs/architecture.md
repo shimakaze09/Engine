@@ -997,9 +997,11 @@ the first pass runs, so each pass knows what the passes after it read, a test
 cannot depend on what an earlier pass of the frame did, and the velocity pass
 draws only
 while one reads it: `engine_unit_frame_pass_set`), render views (the Game
-view the pipeline always renders and the editor's Scene view, each with its own
-camera, size, pass resources, history and cascade atlas, sharing programs, the
-spot and point shadow maps and environment maps), pass resources (a view's
+view the pipeline always renders, the editor's Scene view and the small Warmup
+view, which is shown nowhere and the runtime's pipeline warm-up draws into,
+each with its own camera, size, pass resources, history and cascade atlas,
+sharing programs, the spot and point shadow maps and environment maps), pass
+resources (a view's
 own targets and the view-sized resolves its passes make take their textures
 from the view (`view_textures.h`), which hands a target one it already holds
 of the same description when no holder's frame resource lives across the
@@ -1083,8 +1085,8 @@ render-target bind and compute pass takes one of the device's views, so a frame
 may open 254 passes and one past that draws nothing; the device counts each
 frame's passes and the peak, and the Profiler's Frame passes row and
 `frame_passes` show them against the budget, which the renderer's worst frame
--- both views, every post effect, eight shadowed lights, eight scene captures,
-a probe bake and particles -- stays inside:
+-- all three views, every post effect, eight shadowed lights, eight scene
+captures, a probe bake and particles -- stays inside:
 `engine_integration_frame_pass_budget_gpu`), device call accounting (every
 bind, parameter upload and draw is an indirect call through the device's
 table; the device counts each frame's, `device_calls` shows them, and what one
@@ -1229,6 +1231,16 @@ any: `engine_unit_world_script_properties`), scene and prefab serializers, the
 subsystem bridges, render prep (each view keeping where it last drew every
 mesh, so a mesh drawn last frame with another model matrix carries
 `kPassVelocity` and that matrix: `engine_integration_render_prep_motion`), the
+pipeline warm-up (`pipeline_warmup.h`: a device makes a pipeline on the first
+draw that asks for it, and that frame waits while the driver compiles it, so a
+render-prep job looks through the World, some entities a frame and round after
+round, for the kinds of draw it holds, by shading program, blending, cut-out,
+vertex streams, skinning and overlay, and one draw of each new kind goes, alone
+and batched, through every pass of the renderer's Warmup view, one kind a
+frame; the particles and the decal go first, and all of it again once a setting
+changes the passes. `pipeline_warmup` reports it and `r_pipeline_warmup` turns
+it off: `engine_unit_draw_kind_scan`, `engine_unit_warmup_draws`,
+`engine_unit_pipeline_warmup`, `engine_integration_pipeline_warmup_gpu`), the
 scene environment (the first sky light's environment map, loaded to the
 renderer's IBL cubemap when it changes), the reflection probes handed to the
 renderer each frame (the eight nearest the camera, captured again when a scene

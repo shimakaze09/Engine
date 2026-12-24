@@ -150,6 +150,12 @@ TextureHandle get_skybox_texture() noexcept;
 /// as the current one.
 DeviceTextureHandle get_render_view_texture(RenderViewId view) noexcept;
 
+/// A number that moves whenever the pipelines a view's draws need may have:
+/// a setting that decides which passes draw its scene, or into what, was set
+/// (r_deferred, r_taa, r_fxaa and the shadow switches), or a shader program
+/// was reloaded. Main thread; cannot fail.
+std::uint64_t view_pipelines_stamp() noexcept;
+
 /// Stats of the most recent flush of the Game view that drew a scene.
 RendererFrameStats renderer_get_last_frame_stats() noexcept;
 

@@ -39,6 +39,15 @@ struct EngineStats final {
   std::uint32_t offscreenShadowCasters = 0U;
   std::uint32_t captureOnlyDraws = 0U;
   std::uint32_t reflectionProbeDraws = 0U;
+  /// The kinds of draw the pipeline warm-up has drawn once, off screen, so
+  /// that nothing of theirs is left to compile when they come into view, and
+  /// those it has found in the scene and not drawn yet. Both 0 while
+  /// r_pipeline_warmup is off or the device draws nothing.
+  std::uint32_t drawKindsReady = 0U;
+  std::uint32_t drawKindsWaiting = 0U;
+  /// Whether it has looked through the whole scene without finding another
+  /// and none waits. An asset still loading may yet bring one.
+  bool drawKindsSettled = false;
   /// Hot-reload polls the frame ran over the watched shaders and scripts:
   /// at most one per poll interval while an editor is attached, none in a
   /// player.
