@@ -28,7 +28,7 @@ M.properties = {
     camera_up = { type = "float", default = 3.5,
                   tooltip = "How far above the player the camera follows" },
 }
-local SPAWN = { x = 0.0, y = 0.15, z = 5.0 }
+local SPAWN = { x = 0.0, y = 0.0, z = 5.0 }
 
 local g_instances = {}
 local g_footstep = nil

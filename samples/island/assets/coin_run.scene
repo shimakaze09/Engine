@@ -62,7 +62,7 @@
       "persistentId": 12,
       "components": {
         "Transform": {
-          "position": [0.007971902, 0.15, 5],
+          "position": [0.007971902, 0, 5],
           "rotation": [0, 0, 0, 1],
           "scale": [1, 1, 1],
           "parentId": 0
@@ -70,7 +70,7 @@
         "Collider": {
           "shape": 2,
           "hullSource": 0,
-          "localPosition": [0, 0.95, 0],
+          "localPosition": [0, 0.92, 0],
           "localRotation": [0, 0, 0, 1],
           "halfExtents": [0.3, 0.6, 0.3],
           "restitution": 0.3,

@@ -1981,6 +1981,16 @@ engine_add_test_executable(engine_integration_island_template
     integration
 )
 
+engine_add_test_executable(engine_integration_scene_footing
+    SOURCES
+    scene_footing_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_scripting
+    LABELS
+    integration
+)
+
 engine_add_test_executable(engine_integration_lua_lifecycle
     SOURCES
     lua_lifecycle_test.cpp
