@@ -114,6 +114,27 @@ void upload_deferred_suns(const RenderDevice *dev,
   }
 }
 
+/// Uploads the occlusion's unit, whether the SSAO pass left any
+/// (ssao_pass.h), and the share of it direct light takes, held within 0 to
+/// 1 so that no setting brightens an occluded surface or lights it
+/// negatively.
+void upload_deferred_occlusion(const FrameFlushContext &ctx,
+                               const DeferredLightingProgram &light) noexcept {
+  const RenderDevice *dev = ctx.dev;
+  if (light.ssaoTextureLoc.valid()) {
+    dev->set_param_i32(light.ssaoTextureLoc, 5);
+  }
+  if (light.ssaoEnabledLoc.valid()) {
+    const bool enabled = ctx.ambientOcclusion != kInvalidDeviceTexture;
+    dev->set_param_i32(light.ssaoEnabledLoc, enabled ? 1 : 0);
+  }
+  if (light.ssaoDirectLoc.valid()) {
+    dev->set_param_f32(
+        light.ssaoDirectLoc,
+        std::clamp(ctx.backend.cvars.ssaoDirect.get_float(), 0.0F, 1.0F));
+  }
+}
+
 /// What the lighting draw reads of this view's light table: the tile grid
 /// and the table's row length in tiles. All zero when there is no table.
 struct LightTableFrame final {
@@ -407,10 +428,7 @@ void flush_deferred_path(FrameFlushContext &ctx,
         dev->bind_texture_slot(kIblBrdfLutUnit, backend.fallbackTexture2D);
       }
 
-      if (light.ssaoTextureLoc.valid())
-        dev->set_param_i32(light.ssaoTextureLoc, 5);
-      if (light.ssaoEnabledLoc.valid())
-        dev->set_param_i32(light.ssaoEnabledLoc, ssaoEnabled ? 1 : 0);
+      upload_deferred_occlusion(ctx, light);
 
       // Flat vocabulary: per-slot samplers, one mat4 array per
       // shadow kind, splits/indices/pos+far as packed vec4 payloads.

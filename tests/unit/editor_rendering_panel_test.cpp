@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 #include "../test_harness.h"
@@ -61,12 +62,14 @@ std::string panel_frame() noexcept {
   return text;
 }
 
-/// The id the switch on `label`'s row takes in the panel's window.
-ImGuiID switch_id(const char *label) noexcept {
+/// The id the control on `entry`'s row takes in the panel's window: its
+/// switch or its drop-down, or a slider's track.
+ImGuiID control_id(const RenderSettingEntry &entry) noexcept {
   ImGui::NewFrame();
   ImGui::Begin("Rendering");
-  ImGui::PushID(label);
-  const ImGuiID id = ImGui::GetID("##value");
+  ImGui::PushID(entry.label);
+  const ImGuiID id = ImGui::GetID(
+      (entry.kind == RenderSettingKind::Slider) ? "##track" : "##value");
   ImGui::PopID();
   ImGui::End();
   ImGui::EndFrame();
@@ -118,7 +121,7 @@ void check_panel() noexcept {
     return;
   }
   const bool before = engine::core::cvar_get_bool(toggle->cvar, false);
-  const ImVec2 at = find_in_panel(switch_id(toggle->label));
+  const ImVec2 at = find_in_panel(control_id(*toggle));
   g_tests.check(at.x >= 0.0F, "a toggle's row holds a switch");
   ImGuiIO &io = ImGui::GetIO();
   io.AddMousePosEvent(at.x, at.y);
@@ -144,10 +147,10 @@ const RenderSettingEntry *first_without_effect() noexcept {
   return nullptr;
 }
 
-/// Points at the middle of `label`'s row, a third of the way across, long
-/// enough for its tooltip, and returns what then shows.
-std::string row_help(const char *label) {
-  const ImVec2 at = find_in_panel(switch_id(label));
+/// Points at the control on `entry`'s row long enough for its tooltip, and
+/// returns what then shows.
+std::string row_help(const RenderSettingEntry &entry) {
+  const ImVec2 at = find_in_panel(control_id(entry));
   ImGui::GetIO().AddMousePosEvent(at.x, at.y);
   std::string text;
   for (int i = 0; i < 45; ++i) {
@@ -156,27 +159,43 @@ std::string row_help(const char *label) {
   return text;
 }
 
-/// A setting that another leaves without effect is greyed and says what it
-/// needs; given that, it does not.
-void check_greyed_rows() {
-  // As the renderer registers it: the scene's own Fog decides.
-  static_cast<void>(engine::core::cvar_set_string("r_fog_source", "scene"));
-  const RenderSettingEntry *entry = first_without_effect();
+/// `entry`, which another setting leaves without effect, is greyed and says
+/// what it needs; once `give` has set that, it does not.
+void check_greyed_row(const RenderSettingEntry *entry, void (*give)()) {
   g_tests.check((entry != nullptr) && (entry->needs != nullptr),
                 "a setting without effect names what it needs");
   if ((entry == nullptr) || (entry->needs == nullptr)) {
     return;
   }
-  const std::string greyed = row_help(entry->label);
+  const std::string greyed = row_help(*entry);
   g_tests.check((greyed.find(entry->tooltip) != std::string::npos) &&
                     (greyed.find(entry->needs) != std::string::npos),
                 "its row says what it does and what it needs");
-  static_cast<void>(engine::core::cvar_set_string("r_fog_source", "cvars"));
+  give();
   g_tests.check(entry->applies(), "that given, it has an effect");
-  const std::string lit = row_help(entry->label);
+  const std::string lit = row_help(*entry);
   g_tests.check((lit.find(entry->tooltip) != std::string::npos) &&
                     (lit.find(entry->needs) == std::string::npos),
                 "and its row only says what it does");
+}
+
+void check_greyed_rows() {
+  // As the renderer registers them: ambient occlusion is on, and the
+  // scene's own Fog decides.
+  static_cast<void>(engine::core::cvar_set_bool("r_ssao", true));
+  static_cast<void>(engine::core::cvar_set_string("r_fog_source", "scene"));
+  check_greyed_row(first_without_effect(), []() {
+    static_cast<void>(engine::core::cvar_set_string("r_fog_source", "cvars"));
+  });
+  // How much occlusion direct light takes means nothing without any.
+  static_cast<void>(engine::core::cvar_set_bool("r_ssao", false));
+  const RenderSettingEntry *occlusion = first_without_effect();
+  g_tests.check((occlusion != nullptr) &&
+                    (std::strcmp(occlusion->cvar, "r_ssao_direct") == 0),
+                "Direct Occlusion has no effect without Ambient Occlusion");
+  check_greyed_row(occlusion, []() {
+    static_cast<void>(engine::core::cvar_set_bool("r_ssao", true));
+  });
 }
 
 /// Over the panel made tall enough to show every row.

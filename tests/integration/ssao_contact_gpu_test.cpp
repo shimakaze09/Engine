@@ -17,6 +17,16 @@
 // Far away one pixel covers more of the floor than the kernel reaches, and
 // a sample taken just above the floor used to find the very pixel it was
 // taken from in front of it, so that open ground grew darker with distance.
+//
+// The cube then stands in the light of a sun with no environment, as a
+// scene without a Sky Light has it, where the ambient term is a few
+// hundredths of what a surface shows: under the default settings the crease
+// on the side the sun shines on must darken all the same, or the cube reads
+// as floating, and the open points still read as SSAO-off does. Last, the
+// share of the occlusion direct light takes (r_ssao_direct) is held to its
+// meaning on the light a sun, a point light and a spot light add up to:
+// all of it darkens them as much as it darkens ambient light, half of it
+// half as much, and a value past either end is that end.
 
 #include "../gpu_scene_fixture.h"
 
@@ -147,10 +157,12 @@ constexpr engine::math::Vec3 kLookedAt(0.0F, 0.4F, 0.0F);
 /// cube's front face.
 constexpr engine::math::Vec3 kCrease(0.0F, 0.0F, 0.56F);
 
-/// The entities the scene is lit by.
+/// The scene's lamps: the white environment is `sky`'s, and `lamp` takes
+/// the point and spot light the last part adds.
 struct Lights final {
   Entity sun = kInvalidEntity;
   Entity sky = kInvalidEntity;
+  Entity lamp = kInvalidEntity;
 };
 
 /// Makes the white environment all the light there is: a Sky Light, and a
@@ -343,6 +355,174 @@ int check_open_floor(engine::EnginePipeline &pipeline, World &world) noexcept {
   return 0;
 }
 
+/// The linear light at the crease, whose shown levels the Reinhard
+/// transform (r_tonemap_operator 0) can be undone on; negative when the
+/// crease is off the frame.
+double crease_light(const CapturedFrame &frame) noexcept {
+  int x = 0;
+  int y = 0;
+  if (!project(frame, kCrease, &x, &y)) {
+    return -1.0;
+  }
+  const double shown =
+      engine::math::srgb_to_linear(block_level(frame, x, y, 2) / 255.0);
+  return shown / (1.0 - shown);
+}
+
+/// What the crease keeps of its light under SSAO, all light being the
+/// white environment's; not positive when a frame could not be read.
+double ambient_kept(engine::EnginePipeline &pipeline) noexcept {
+  using engine::tests::checked;
+  CapturedFrame off{};
+  CapturedFrame on{};
+  checked(engine::tests::set_cvar_int("r_tonemap_operator", 0),
+          "r_tonemap_operator");
+  checked(engine::core::cvar_set_bool("r_ssao", false), "r_ssao");
+  if (!capture_settled(pipeline, "ssao_contact_ambient_off.tga", &off)) {
+    return 0.0;
+  }
+  checked(engine::core::cvar_set_bool("r_ssao", true), "r_ssao");
+  if (!capture_settled(pipeline, "ssao_contact_ambient_on.tga", &on)) {
+    return 0.0;
+  }
+  checked(engine::tests::set_cvar_int("r_tonemap_operator", 1),
+          "r_tonemap_operator");
+  return crease_light(on) / crease_light(off);
+}
+
+/// The environment goes out and a sun shines on the cube's front: the
+/// contact on that side shows under the default settings.
+int check_sunlit_contact(engine::EnginePipeline &pipeline, World &world,
+                         const Lights &lights) noexcept {
+  using engine::tests::checked;
+  engine::runtime::LightComponent sun{};
+  sun.direction = engine::math::Vec3(-0.3F, -1.0F, -0.8F);
+  sun.intensity = 1.5F;
+  if (!world.remove_sky_light_component(lights.sky) ||
+      !world.add_light_component(lights.sun, sun)) {
+    return 20;
+  }
+  CapturedFrame off{};
+  CapturedFrame on{};
+  checked(engine::core::cvar_set_bool("r_ssao", false), "r_ssao");
+  if (!capture_settled(pipeline, "ssao_contact_sun_off.tga", &off)) {
+    return 21;
+  }
+  checked(engine::core::cvar_set_bool("r_ssao", true), "r_ssao");
+  if (!capture_settled(pipeline, "ssao_contact_sun_on.tga", &on)) {
+    return 21;
+  }
+  Region regions[] = {
+      {"sunlit floor", engine::math::Vec3(-1.4F, 0.0F, 1.2F)},
+      {"sunlit face", engine::math::Vec3(0.0F, 0.8F, 0.5F)},
+      {"sunlit crease", kCrease},
+  };
+  for (Region &region : regions) {
+    int x = 0;
+    int y = 0;
+    if (!project(on, region.point, &x, &y)) {
+      std::fprintf(stderr, "FAIL: %s is off the frame\n", region.name);
+      return 22;
+    }
+    region.darkening = block_level(off, x, y, 2) - block_level(on, x, y, 2);
+    std::printf("%s at (%d, %d): off %.2f, on %.2f, darkening %.2f\n",
+                region.name, x, y, block_level(off, x, y, 2),
+                block_level(on, x, y, 2), region.darkening);
+  }
+  if ((std::fabs(regions[0].darkening) > 1.0) ||
+      (std::fabs(regions[1].darkening) > 1.0)) {
+    std::fprintf(stderr, "FAIL: SSAO darkened an open surface in the sun\n");
+    return 23;
+  }
+  // Taken off the constant ambient term alone, the occlusion moves the
+  // crease by one level, which nobody sees; five is a step an eye finds.
+  if (regions[2].darkening < 5.0) {
+    std::fprintf(stderr,
+                 "FAIL: SSAO darkened the sunlit crease by only %.2f levels\n",
+                 regions[2].darkening);
+    return 24;
+  }
+  return 0;
+}
+
+/// The crease's light in the picture taken with r_ssao_direct at `share`.
+double crease_light_at(engine::EnginePipeline &pipeline, float share,
+                       const char *path, CapturedFrame *frame) noexcept {
+  engine::tests::checked(engine::core::cvar_set_float("r_ssao_direct", share),
+                         "r_ssao_direct");
+  return capture_settled(pipeline, path, frame) ? crease_light(*frame) : -1.0;
+}
+
+/// Holds r_ssao_direct to its meaning under a sun, a point and a spot
+/// light at once, `kept` being what ambient light keeps at the crease.
+int check_direct_share(engine::EnginePipeline &pipeline, World &world,
+                       const Lights &lights, double kept) noexcept {
+  using engine::tests::checked;
+  // About a third of the light each, and the crease in the middle of the
+  // display's range, where a level is the smallest step of light.
+  engine::runtime::LightComponent sun{};
+  sun.direction = engine::math::Vec3(-0.3F, -1.0F, -0.8F);
+  sun.intensity = 0.6F;
+  engine::runtime::PointLightComponent point{};
+  point.intensity = 0.7F;
+  engine::runtime::SpotLightComponent spot{};
+  spot.intensity = 0.7F;
+  spot.direction = engine::math::Vec3(0.0F, -1.0F, -0.8F);
+  if (!world.add_light_component(lights.sun, sun) ||
+      !world.add_point_light_component(lights.lamp, point) ||
+      !world.add_spot_light_component(lights.lamp, spot)) {
+    return 25;
+  }
+  checked(engine::tests::set_cvar_int("r_tonemap_operator", 0),
+          "r_tonemap_operator");
+  CapturedFrame none{};
+  CapturedFrame half{};
+  CapturedFrame all{};
+  CapturedFrame past{};
+  CapturedFrame off{};
+  const double atNone =
+      crease_light_at(pipeline, 0.0F, "ssao_contact_share_0.tga", &none);
+  const double atHalf =
+      crease_light_at(pipeline, 0.5F, "ssao_contact_share_half.tga", &half);
+  const double atAll =
+      crease_light_at(pipeline, 1.0F, "ssao_contact_share_1.tga", &all);
+  const double pastAll =
+      crease_light_at(pipeline, 4.0F, "ssao_contact_share_4.tga", &past);
+  const double beforeNone =
+      crease_light_at(pipeline, -3.0F, "ssao_contact_share_below.tga", &past);
+  checked(engine::core::cvar_set_bool("r_ssao", false), "r_ssao");
+  const double atOff =
+      crease_light_at(pipeline, 1.0F, "ssao_contact_share_off.tga", &off);
+  std::printf("crease light: off %.4f; shares 0 %.4f, 0.5 %.4f, 1 %.4f, "
+              "4 %.4f, -3 %.4f; kept %.4f of it, %.4f of ambient light\n",
+              atOff, atNone, atHalf, atAll, pastAll, beforeNone, atAll / atOff,
+              kept);
+  if (!(atOff > 0.0) || !(atNone > 0.0) || !(atHalf > 0.0) || !(atAll > 0.0)) {
+    return 26;
+  }
+  // Four pictures enter, each read back to within half a level, which is
+  // about a hundredth of the light it shows: 0.035 when all four fall the
+  // same way. A lamp the share left out would be off by twice that.
+  if (std::fabs((atAll / atOff) - kept) > 0.035) {
+    std::fprintf(stderr,
+                 "FAIL: the whole share keeps %.4f of the lamps' "
+                 "light where ambient light keeps %.4f\n",
+                 atAll / atOff, kept);
+    return 27;
+  }
+  const double between = shown_level((atNone + atAll) * 0.5);
+  if (std::fabs(shown_level(atHalf) - between) > 1.0) {
+    std::fprintf(stderr, "FAIL: half the share shows %.2f, not %.2f\n",
+                 shown_level(atHalf), between);
+    return 28;
+  }
+  if ((pastAll != atAll) || (beforeNone != atNone)) {
+    std::fprintf(stderr, "FAIL: a share past an end is not that end\n");
+    return 29;
+  }
+  return 0;
+}
+
 int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   using engine::tests::capture_presented_frame;
   using engine::tests::checked;
@@ -420,7 +600,19 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   if (!check_even_crease(pipeline, world, on)) {
     return 15;
   }
-  return check_open_floor(pipeline, world);
+
+  engine::runtime::Transform lampTransform{};
+  lampTransform.position = engine::math::Vec3(0.0F, 2.0F, 2.2F);
+  lights.lamp = world.create_scene_object(lampTransform);
+  const double kept = ambient_kept(pipeline);
+  if ((lights.lamp == kInvalidEntity) || !(kept > 0.0)) {
+    return 19;
+  }
+  const int sunlit = check_sunlit_contact(pipeline, world, lights);
+  const int share = (sunlit != 0)
+                        ? sunlit
+                        : check_direct_share(pipeline, world, lights, kept);
+  return (share != 0) ? share : check_open_floor(pipeline, world);
 }
 
 } // namespace

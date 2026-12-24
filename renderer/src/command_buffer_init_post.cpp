@@ -73,10 +73,14 @@ void register_post_cvars() noexcept {
                             "Bloom brightness threshold");
   core::cvar_register_float("r_bloom_intensity", 0.3F, "Bloom intensity");
 
-  // The SSAO pass (ssao_pass.h) reads them.
+  // The SSAO pass (ssao_pass.h) reads the first three, the deferred
+  // lighting the last.
   core::cvar_register_bool("r_ssao", true, "Enable SSAO");
   core::cvar_register_float("r_ssao_radius", 0.5F, "SSAO sample radius");
   core::cvar_register_float("r_ssao_bias", 0.025F, "SSAO depth bias");
+  core::cvar_register_float("r_ssao_direct", 0.5F,
+                            "Share of SSAO that also darkens direct light, 0 "
+                            "to 1");
 
   register_auto_exposure_cvars();
 

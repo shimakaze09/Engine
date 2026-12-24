@@ -41,6 +41,11 @@ bool height_fog_is_on() noexcept {
   return fog_is_ours() && core::cvar_get_bool("r_height_fog", false);
 }
 
+bool ambient_occlusion_is_on() noexcept {
+  return core::cvar_get_bool("r_ssao", false);
+}
+
+constexpr const char *kNeedsOcclusion = "To use it, turn on Ambient Occlusion.";
 constexpr const char *kNeedsSource = "To use it, set Source to These Settings.";
 constexpr const char *kNeedsHeightFog =
     "To use it, set Source to These Settings and turn on Height Fog.";
@@ -107,6 +112,12 @@ constexpr RenderSettingEntry kEntries[] = {
     toggle("Effects", "Bloom", "r_bloom", "A glow around what is very bright."),
     toggle("Effects", "Ambient Occlusion", "r_ssao",
            "Darkens creases and corners, where little light gets in."),
+    only_while(slider("Effects", "Direct Occlusion", "r_ssao_direct", 0.0F,
+                      1.0F,
+                      "How much of the occlusion also darkens what a light "
+                      "shines on, so that things in full sun look settled on "
+                      "the ground."),
+               ambient_occlusion_is_on, kNeedsOcclusion),
     toggle("Effects", "Anti-Aliasing", "r_fxaa", "Smooths jagged edges."),
     choice("Fog", "Source", "r_fog_source", kFogSources, kFogSourceLabels,
            "Where the fog comes from: the scene's Fog component (no fog "

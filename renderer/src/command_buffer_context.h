@@ -66,6 +66,7 @@ struct FlushCVars final {
   core::CVarRef ssao{"r_ssao"};
   core::CVarRef ssaoRadius{"r_ssao_radius"};
   core::CVarRef ssaoBias{"r_ssao_bias"};
+  core::CVarRef ssaoDirect{"r_ssao_direct"};
   core::CVarRef bloom{"r_bloom"};
   core::CVarRef bloomThreshold{"r_bloom_threshold"};
   core::CVarRef bloomIntensity{"r_bloom_intensity"};

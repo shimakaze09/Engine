@@ -1058,6 +1058,19 @@ for a UI plane, a mask or a colour key
 (`engine_integration_overlay_layer_gpu`,
 `engine_integration_render_prep_layers`).
 
+Surfaces darken where they meet by **ambient occlusion**, so that an
+object reads as standing on what it touches. The Rendering panel's Ambient
+Occlusion (`r_ssao`, on by default) finds, from the depth and normals the
+deferred path draws, how much of the light from all around each pixel
+misses, and takes that much off its ambient light. Direct Occlusion
+(`r_ssao_direct`, 0 to 1, a half by default) is the share of it that light
+shining on the surface loses too, as Unity's Direct Lighting Strength and
+Godot's `ssao_light_affect` are: in full sun ambient light is a small part
+of what a surface shows, and darkening that alone would leave no contact
+to see on the side of a prop its shadow falls away from. A surface drawn
+forward takes none (`engine_integration_ssao_contact_gpu`,
+`engine_unit_editor_rendering_panel`).
+
 A **Decal** (Add Component, Rendering) projects its material onto the
 opaque surfaces inside its box, as Unreal's Deferred Decal and Unity's
 Decal Projector do: its Size is the box's metres along the entity's own

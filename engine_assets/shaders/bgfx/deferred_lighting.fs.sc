@@ -75,6 +75,7 @@ SAMPLERCUBE(uPrefilteredMap, 14);
 SAMPLER2D(uBrdfLut, 15);
 
 uniform vec4 uSsaoEnabled;        // .x
+uniform vec4 uSsaoDirect;         // .x share of the occlusion direct light takes
 uniform vec4 uIblEnabled;         // .x
 uniform vec4 uPrefilteredMips;    // .x
 uniform vec4 uProbeBoxMin;        // xyz box min, w 1 when box-projected
@@ -618,6 +619,12 @@ void main() {
                        ? ibl_ambient(worldPos, N, V, albedo, metallic, roughness)
                        : (vec3_splat(0.03) * albedo);
     ambient *= ao * ssaoFactor;
+    // Occlusion is a fact about light from all around, so it scales the
+    // ambient term in full. Direct light takes a share of it: ambient light
+    // is a small part of what a sunlit surface shows, and with none of the
+    // rest darkened an object standing in the sun shows no contact with the
+    // ground on the side its shadow falls away from.
+    Lo *= mix(1.0, ssaoFactor, uSsaoDirect.x);
     vec3 color = ambient + Lo + emissive;
     float distanceFog =
         compute_distance_fog_factor(length(uCameraPos.xyz - worldPos));

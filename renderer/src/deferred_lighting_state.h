@@ -70,6 +70,7 @@ struct DeferredLightingProgram final {
   ShaderParam probeCenterLoc{};
   ShaderParam ssaoTextureLoc{};
   ShaderParam ssaoEnabledLoc{};
+  ShaderParam ssaoDirectLoc{};
 
   /// Optional: the cascade, spot and point shadows, each behind its
   /// enable flag.
