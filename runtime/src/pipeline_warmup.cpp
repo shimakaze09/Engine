@@ -93,7 +93,7 @@ bool PipelineWarmup::runs() const noexcept {
 
 void PipelineWarmup::run_scan(void *job) noexcept {
   const auto *scan = static_cast<const ScanJob *>(job);
-  scan->scan->look(scan->sources, kEntitiesPerFrame);
+  scan->scan->look(scan->sources, scan->entities);
 }
 
 bool PipelineWarmup::enqueue_scan(const DrawKindSources &sources,
@@ -104,6 +104,7 @@ bool PipelineWarmup::enqueue_scan(const DrawKindSources &sources,
   }
   m_job.scan = &m_scan;
   m_job.sources = sources;
+  m_job.entities = m_hurried ? World::kMaxEntities : kEntitiesPerFrame;
   const core::JobHandle scan = core::submit({&run_scan, &m_job});
   return core::is_valid_handle(scan) && core::add_dependency(after, scan) &&
          core::add_dependency(scan, before);
@@ -137,7 +138,9 @@ void PipelineWarmup::draw(const renderer::GpuMeshRegistry &meshes,
 std::size_t
 PipelineWarmup::gather_kinds(const renderer::GpuMeshRegistry &meshes) noexcept {
   m_draws.clear();
-  const std::size_t used = std::min(kKindsPerFrame, m_scan.samples().size());
+  const std::size_t used =
+      std::min(m_hurried ? WarmupDraws::kMaxKinds : kKindsPerFrame,
+               m_scan.samples().size());
   for (const DrawKindSample &sample : m_scan.samples().first(used)) {
     const renderer::GpuMesh *mesh =
         renderer::lookup_gpu_mesh(&meshes, sample.mesh);

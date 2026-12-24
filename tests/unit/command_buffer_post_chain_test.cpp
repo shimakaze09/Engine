@@ -9,7 +9,7 @@
 // r_exposure applies as the compensation, and switching auto exposure off
 // restores the manual exposure and restarts the adaptation. The back buffer is
 // cleared and presented over the size the device reports for it, not the
-// window's.
+// window's, and shows black for a view that holds its image back.
 
 #include "auto_exposure_pass.h"
 #include "bloom_pass.h"
@@ -17,6 +17,7 @@
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_post_resources.h"
 #include "engine/core/cvar.h"
+#include "engine/renderer/command_buffer.h"
 #include "engine/renderer/gpu_profiler.h"
 #include "engine/renderer/pass_resources.h"
 #include "engine/renderer/render_device.h"
@@ -572,6 +573,41 @@ void test_tonemap_binds_every_declared_sampler() noexcept {
         "with bloom on, tonemap samples the bloom chain");
 }
 
+/// EXPECTATION: player mode blits the Game view's image onto the back
+/// buffer, and one black texel in its place while the view holds its image
+/// back: the same draw, so the device has its pipeline by the time an image
+/// shows. Without that texel the window is only cleared.
+void test_present_holds_an_image_back() noexcept {
+  CHECK(reset_post_chain_harness(), "pass resources initialize");
+  static const SceneLightData lights{};
+  FrameFlushContext ctx = make_context(lights, 640, 480);
+  PresentProgram present{};
+  present.program = DeviceProgramHandle{40U};
+  present.black = DeviceTextureHandle{41U};
+  const std::uint32_t image =
+      pass_resource_texture(ctx.passRes.finalColor).value;
+  // The texture the present draws the back buffer with; 0 for no draw.
+  const auto presented = [&ctx, &present]() noexcept {
+    g_drawCount = 0U;
+    present_view(ctx, present);
+    const DrawRecord *draw = draw_on(kBackBufferTarget.value);
+    return (draw != nullptr) ? draw->unit0 : 0U;
+  };
+  CHECK(presented() == 0U, "an editor's window is only cleared");
+  engine::core::cvar_set_bool("r_present_scene", true);
+  CHECK((image != 0U) && (presented() == image), "a player's shows the image");
+  RenderViewDesc view{};
+  ctx.viewDesc = &view;
+  CHECK(presented() == image, "as does a view that asks for nothing else");
+  view.presents = false;
+  CHECK((presented() == 41U) && (g_drawCount == 1U),
+        "a view that holds its image back draws black in its place");
+  present.black = kInvalidDeviceTexture;
+  CHECK((presented() == 0U) && (g_drawCount == 0U),
+        "and only clears without the black texel");
+  engine::core::cvar_set_bool("r_present_scene", false);
+}
+
 } // namespace
 
 /// Runs this executable or test program.
@@ -587,7 +623,8 @@ int main() {
       !engine::core::cvar_register_bool("r_auto_exposure", true, "test") ||
       !engine::core::cvar_register_float("r_auto_exposure_speed", 1.5F,
                                          "test") ||
-      !engine::core::cvar_register_float("r_exposure", 1.0F, "test")) {
+      !engine::core::cvar_register_float("r_exposure", 1.0F, "test") ||
+      !engine::core::cvar_register_bool("r_present_scene", false, "test")) {
     std::fprintf(stderr, "FAIL: cvar register\n");
     return 1;
   }
@@ -598,6 +635,7 @@ int main() {
   test_auto_exposure_adapts_on_the_device();
   test_back_buffer_viewport_is_the_devices();
   test_tonemap_binds_every_declared_sampler();
+  test_present_holds_an_image_back();
 
   engine::core::shutdown_cvars();
   std::printf("\n%s (%d failure(s))\n",

@@ -299,8 +299,16 @@ Godot export does: `engine_player path/to/my_game` (the sample beside it
 with none) opens a window titled with the project's name and plays its
 startup scene, loaded before the first frame so its scripts begin play
 once, as Unity and Unreal load the first scene before any gameplay code
-runs. `--headless` runs it without a window and `--max-frames N`
-stops it after N frames. It exits 0 when the game quits, 1 when the project
+runs. The window stays black, and the game silent and unstepped, until that
+scene can show whole: its scripts have begun play, its meshes have loaded, its
+light probes are captured and the graphics driver has compiled what it draws
+with (`engine_integration_player_first_frame_gpu`). The `app.startup_hold`
+cvar, which the environment sets as `ENGINE_CVAR_app_startup_hold`, is the most
+seconds this may take, 10 by default; after that the scene shows as it is and
+the log warns of what is missing. At 0 it shows at once.
+`--headless` runs the game without a window, and `--max-frames N` stops it
+after N frames, not counting those behind the black window. It exits 0 when
+the game quits, 1 when the project
 cannot be opened or an option is wrong (the reason is printed, and shown in
 a box when windowed and attended), and 3 when the startup scene does not
 load (`engine_player_executable` runs the real binary through each case). On
@@ -353,7 +361,8 @@ reused; the `r_pipeline_cache` cvar at 0 turns the keeping off.
 What no run has kept yet compiles before it is needed: the engine draws each
 kind of thing a scene holds once, off screen, soon after its mesh has loaded,
 so the first look at it does not hold a frame up
-(`engine_integration_pipeline_warmup_gpu`). The console's `pipeline_warmup`
+(`engine_integration_pipeline_warmup_gpu`); a player's first scene waits for
+all of them behind its black window. The console's `pipeline_warmup`
 says how many kinds are ready and how many still wait; the `r_pipeline_warmup`
 cvar at 0 turns it off.
 
@@ -363,11 +372,12 @@ answers MCP requests on standard input, one JSON-RPC message per line, and
 writes each response as one line on standard output, with log lines on
 standard error. Each described console command is a tool whose input and
 output schemas come from its declaration; a call runs between frames, one
-at a time, and returns what the command printed and its typed result, or
-the reason it failed. The player stops when the harness closes its input
-(`engine_unit_mcp_protocol`, and `engine_player_mcp_stdio` through the real
-binary). A harness config names the binary and those arguments as the
-server's command. `--mcp-port <port>` on the player or the editor also
+at a time and none before the first scene shows, and returns what the command
+printed and its typed result, or the reason it failed. The player stops when
+the harness closes its input (`engine_unit_mcp_protocol`, and
+`engine_player_mcp_stdio` through the real binary). A harness config names the
+binary and those arguments as the server's command.
+`--mcp-port <port>` on the player or the editor also
 serves MCP on that loopback port while it runs (0 picks a free one, named
 in the log and in `mcp-port` in the per-user data directory), one client
 at a time; a client that leaves ends only its connection, and the editor

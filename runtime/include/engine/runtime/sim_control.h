@@ -49,10 +49,13 @@ std::uint64_t simulated_tick() noexcept;
 /// For the pipeline. Applies the hold to one frame's play flags: a held
 /// playing frame becomes a paused one, and a paused frame becomes a
 /// playing frame of one fixed step when the editor (`bridge`, which may
-/// be null) or the queue asks for a step, taking that request. Returns
-/// whether this frame is such a single step.
+/// be null) or the queue asks for a step, taking that request. While the
+/// run is still `starting`, its first scene not shown yet, a playing frame
+/// is paused as well and every request waits. Returns whether this frame is
+/// such a single step.
 bool resolve_frame_hold(bool *isPlaying, bool *isPaused,
-                        const EditorBridge *bridge) noexcept;
+                        const EditorBridge *bridge,
+                        bool starting = false) noexcept;
 /// For the pipeline: publishes the World and tick simulated_world() and
 /// simulated_tick() report; null clears them, and the hold and queue too,
 /// at the run's end.

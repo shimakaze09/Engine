@@ -4,8 +4,9 @@
 // resumes; volume, pitch and position change a playing voice and refuse
 // invalid values; a one-shot voice's handle goes stale once it ends; a
 // voice is stale after its sound unloads, and a stale or forged handle
-// does nothing. A voice comes from the pool play_sound uses, so the pool
-// still runs dry at its size.
+// does nothing. A held mix is silent and moves no voice, and a voice
+// started meanwhile plays whole once it runs. A voice comes from the pool
+// play_sound uses, so the pool still runs dry at its size.
 
 #include "engine/audio/audio.h"
 
@@ -142,6 +143,35 @@ void check_one_shot_and_unload(SoundHandle level, SoundHandle other) {
                 "an out-of-range bus starts nothing");
 }
 
+void check_held_mix(SoundHandle level) {
+  const VoiceHandle before = play_voice(level, looping_desc());
+  const float playing = next_peak();
+  set_mix_held(true);
+  const VoiceHandle during = play_voice(level, VoiceDesc{});
+  bool silent = true;
+  for (int i = 0; i < 50; ++i) { // 0.5 s against a 0.2 s sound.
+    silent = (next_peak() == 0.0F) && silent;
+    update_audio();
+  }
+  g_tests.check((playing > 0.1F) && silent, "a held mix is silent");
+  g_tests.check(voice_active(before) && voice_active(during),
+                "no voice ends while the mix is held");
+  stop_voice(before);
+
+  set_mix_held(false);
+  int heard = 0;
+  while (voice_active(during) && (heard < 100)) {
+    heard += (next_peak() > 0.1F) ? 1 : 0;
+    update_audio();
+  }
+  char what[96] = {};
+  std::snprintf(what, sizeof(what),
+                "a voice started under the hold plays whole (%d blocks)",
+                heard);
+  // 0.2 s is 20 blocks of 10 ms; resampling may spill into one more.
+  g_tests.check((heard == 20) || (heard == 21), what);
+}
+
 void check_pool_runs_dry(SoundHandle level) {
   int started = 0;
   for (int i = 0; i < 64; ++i) {
@@ -181,6 +211,7 @@ int main() {
   check_steering(level);
   check_positional(level);
   check_one_shot_and_unload(level, other);
+  check_held_mix(level);
   check_pool_runs_dry(level);
   unload_all_sounds();
   shutdown_audio();

@@ -47,6 +47,13 @@ public:
   void draw(const renderer::GpuMeshRegistry &meshes,
             const renderer::ViewPostSettings *post) noexcept;
 
+  /// While on, each frame looks at the whole World and draws as many kinds
+  /// as fit, whatever the frame then takes: for a scene nobody sees yet.
+  void hurry(bool on) noexcept { m_hurried = on; }
+
+  /// Whether the warm-up works at all: there is a device that draws, the
+  /// renderer can draw scenes, and the cvar is on.
+  bool runs() const noexcept;
   /// Kinds drawn since the passes last changed.
   std::uint32_t kinds_ready() const noexcept { return m_kindsReady; }
   /// Kinds found and not drawn yet.
@@ -70,11 +77,10 @@ private:
   struct ScanJob final {
     DrawKindScan *scan = nullptr;
     DrawKindSources sources{};
+    std::size_t entities = 0U;
   };
 
   static void run_scan(void *job) noexcept;
-  /// Whether there is a device to warm and the cvar asks for it.
-  bool runs() const noexcept;
   /// Fills m_draws with the next waiting kinds, but for one whose mesh has
   /// gone, which may be found again; returns how many samples that used up.
   std::size_t gather_kinds(const renderer::GpuMeshRegistry &meshes) noexcept;
@@ -97,6 +103,7 @@ private:
   PassChoice m_passes{};
   /// Whether the effects were drawn for m_passes, before which no kind is.
   bool m_started = false;
+  bool m_hurried = false;
   std::uint32_t m_failedTries = 0U;
   bool m_dropsLogged = false;
   std::uint32_t m_kindsReady = 0U;

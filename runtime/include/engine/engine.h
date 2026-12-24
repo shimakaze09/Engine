@@ -41,6 +41,8 @@ enum class ExitCode : int {
 /// is running is refused.
 bool bootstrap(const EngineConfig &config) noexcept;
 /// Runs the main loop; reports whether it stopped gracefully or fatally.
+/// It stops after `maxFrames` frames, or runs until the game quits with 0.
+/// The frames a player's first scene is held back for are not counted.
 RunResult run(std::uint32_t maxFrames = 0U) noexcept;
 /// Maps a run result to its ExitCode value (0 only for Stopped).
 int run_result_exit_code(RunResult result) noexcept;

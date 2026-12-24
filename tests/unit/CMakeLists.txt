@@ -1703,6 +1703,16 @@ engine_add_test_executable(engine_unit_sim_control
     engine_runtime
 )
 
+engine_add_test_executable(engine_unit_startup_hold
+    SOURCES
+    startup_hold_test.cpp
+    ${CMAKE_SOURCE_DIR}/runtime/src/startup_hold.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_play_transitions
     SOURCES
     play_transitions_test.cpp

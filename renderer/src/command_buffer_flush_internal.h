@@ -291,7 +291,8 @@ bool seed_scene_depth(FrameFlushContext &ctx) noexcept;
 /// The Game view's present: clears the back buffer for the editor overlay
 /// and, in player mode (r_present_scene), draws the view's image, the
 /// final target or the scene colour the FXAA pass drew it into, onto it,
-/// with `present`, which draws nothing while unavailable. Render thread.
+/// with `present`, which draws nothing while unavailable, and black for a
+/// view that holds its image back. Render thread.
 void present_view(const FrameFlushContext &ctx,
                   const PresentProgram &present) noexcept;
 

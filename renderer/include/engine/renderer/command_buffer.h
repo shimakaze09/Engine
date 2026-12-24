@@ -51,6 +51,11 @@ struct RenderViewDesc final {
   /// False draws no scene: the Game view whose panel is hidden still
   /// clears the back buffer for the editor UI.
   bool drawScene = true;
+  /// Whether player mode (r_present_scene) puts the Game view's image on the
+  /// back buffer. False draws the view into its targets all the same and
+  /// leaves the window black, for a scene not ready to be seen. Read for the
+  /// Game view only.
+  bool presents = true;
   /// Whether the Game view's flush prepares the backend and the frame's
   /// lighting (the environment, the reflection probes) even when it draws
   /// no scene: for a Scene view drawn after it, which they light, or for a

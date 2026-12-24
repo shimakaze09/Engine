@@ -1064,6 +1064,22 @@ engine_add_test_executable(engine_integration_pipeline_warmup_gpu
 set_tests_properties(engine_integration_pipeline_warmup_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+# A player's first scene stays behind a black window until it can show whole
+# (startup_hold.h), watched one presented frame at a time.
+engine_add_test_executable(engine_integration_player_first_frame_gpu
+    SOURCES
+    player_first_frame_gpu_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_audio
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_player_first_frame_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 # #1455: FXAA runs on every frame temporal AA did not resolve.
 engine_add_test_executable(engine_integration_fxaa_gpu
     SOURCES

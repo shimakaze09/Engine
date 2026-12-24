@@ -4,7 +4,8 @@
 // from editor/, opens the project named on its command line (with none,
 // the sample beside it), and plays its startup scene in a window titled
 // with the project's name; --headless runs it without a window and
-// --max-frames stops it after that many frames, for tests and servers;
+// --max-frames stops it after it has shown that many frames, or run them
+// without a window, for tests and servers;
 // --mcp serves the Model Context Protocol on standard input and output, so
 // an agent harness can drive it, with the simulation held until the agent
 // steps it, and stops when the harness closes; --mcp-port serves it on a

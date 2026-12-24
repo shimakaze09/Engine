@@ -2,9 +2,12 @@
 // by frame, with the World, the job graph and the scan the runtime uses and
 // stand-ins for the renderer's flush and the device: one of each effect
 // first and nothing else before them, then one kind of draw a frame until
-// the World holds no other, all of it again when the passes change, again a
-// few times what the device dropped, and nothing on a frame that loses its
+// the World holds no other, several a frame of a World looked at whole
+// while it hurries, all of it again when the passes change, again a few
+// times what the device dropped, and nothing on a frame that loses its
 // off-screen work, on a device that draws nothing or while the cvar is off.
+// The same with no worker, one and three beside the main thread, which the
+// scan then runs on.
 
 #include "../fake_render_device.h"
 #include "../test_harness.h"
@@ -22,6 +25,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -216,6 +220,45 @@ void check_order(TestContext &test) {
                  warmup.settled(),
              "with every kind drawn there is nothing left to do");
   test.check(g_palettes == 0U, "the frame's own palettes stay none");
+}
+
+/// Behind a loading screen: a World of more entities than one frame looks
+/// at otherwise, whose five kinds are all at its end.
+void check_hurry(TestContext &test) {
+  const DrawKindStage stage{};
+  if (!stage.ready()) {
+    test.fail("a stage for the hurry");
+    return;
+  }
+  reset_renderer();
+  const std::vector<AssetId> meshes = stage.add_variants(5U);
+  constexpr int kPlainEntities = 600;
+  for (int i = 0; i < kPlainEntities; ++i) {
+    static_cast<void>(stage.add_object(engine::content::kInvalidAssetId));
+  }
+  for (const AssetId mesh : meshes) {
+    static_cast<void>(stage.add_object(mesh));
+  }
+  PipelineWarmup warmup{};
+  warmup.hurry(true);
+  static_cast<void>(run_frame(stage, warmup));
+  test.check((g_flushes.size() == 1U) && g_flushes[0].effects,
+             "in a hurry the effects still come first");
+  static_cast<void>(run_frame(stage, warmup));
+  test.check((warmup.kinds_ready() == 4U) && (warmup.kinds_waiting() == 1U),
+             "then a whole World is looked at, and four kinds drawn");
+  static_cast<void>(run_frame(stage, warmup));
+  test.check((g_flushes.size() == 3U) && (warmup.kinds_ready() == 5U) &&
+                 warmup.settled(),
+             "so three frames see all of it");
+
+  warmup.hurry(false);
+  ++g_stamp;
+  static_cast<void>(run_frames(stage, warmup, 2));
+  test.check((warmup.kinds_ready() == 0U) && (warmup.kinds_waiting() == 0U),
+             "without it a frame looks at a part");
+  static_cast<void>(run_frames(stage, warmup, 2));
+  test.check(warmup.kinds_ready() == 1U, "and draws one kind");
 }
 
 /// A scene's characters keep the palettes the frame gave them.
@@ -419,18 +462,14 @@ void check_full_graph(TestContext &test) {
   static_cast<void>(engine::core::end_frame_graph());
 }
 
-} // namespace
-
-int main() {
-  TestContext test{};
-  if (!engine::core::initialize_logging() ||
-      !engine::core::initialize_cvars() ||
-      !engine::core::cvar_register_bool("r_pipeline_warmup", true, "test") ||
-      !engine::core::initialize_job_system(0U)) {
-    test.fail("core starts");
-    return test.finish("pipeline_warmup");
+/// Every check, with `workers` threads beside the main one.
+void check_all(TestContext &test, std::uint32_t workers) {
+  if (!engine::core::initialize_job_system(workers)) {
+    test.fail("the job system starts");
+    return;
   }
   check_order(test);
+  check_hurry(test);
   check_palettes(test);
   check_passes_change(test);
   check_drops(test);
@@ -439,6 +478,21 @@ int main() {
   check_drops_logged(test);
   check_full_graph(test);
   engine::core::shutdown_job_system();
+}
+
+} // namespace
+
+int main() {
+  TestContext test{};
+  if (!engine::core::initialize_logging() ||
+      !engine::core::initialize_cvars() ||
+      !engine::core::cvar_register_bool("r_pipeline_warmup", true, "test")) {
+    test.fail("core starts");
+    return test.finish("pipeline_warmup");
+  }
+  for (const std::uint32_t workers : {0U, 1U, 3U}) {
+    check_all(test, workers);
+  }
   engine::core::shutdown_cvars();
   engine::core::shutdown_logging();
   return test.finish("pipeline_warmup");

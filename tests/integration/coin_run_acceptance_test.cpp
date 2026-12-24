@@ -39,13 +39,11 @@
 
 #include <SDL3/SDL.h>
 
-#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <system_error>
-#include <vector>
 
 namespace {
 
@@ -211,20 +209,6 @@ struct FrameContent final {
   std::size_t distinctColours = 0U;
 };
 
-/// Counts the distinct BGR colours in a captured frame.
-std::size_t distinct_colours(const engine::tests::CapturedFrame &frame) {
-  std::vector<std::uint32_t> colours{};
-  colours.reserve(frame.bgra.size() / 4U);
-  for (std::size_t i = 0U; (i + 3U) < frame.bgra.size(); i += 4U) {
-    colours.push_back(static_cast<std::uint32_t>(frame.bgra[i]) |
-                      (static_cast<std::uint32_t>(frame.bgra[i + 1U]) << 8U) |
-                      (static_cast<std::uint32_t>(frame.bgra[i + 2U]) << 16U));
-  }
-  std::sort(colours.begin(), colours.end());
-  return static_cast<std::size_t>(std::unique(colours.begin(), colours.end()) -
-                                  colours.begin());
-}
-
 struct PlayResult final {
   bool ran = false;
   int coinsLeft = kCoinCount;
@@ -306,7 +290,7 @@ PlayResult play_once(engine::EnginePipeline &pipeline) noexcept {
     result.frame.captured =
         engine::tests::capture_presented_frame(pipeline, kFramePath, &captured);
     if (result.frame.captured) {
-      result.frame.distinctColours = distinct_colours(captured);
+      result.frame.distinctColours = engine::tests::distinct_colours(captured);
     }
   }
 

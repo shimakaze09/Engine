@@ -46,7 +46,14 @@ bool init_present_program(PresentProgram &present,
   if (!resolve_present(present, dev)) {
     destroy_shader_program(present.shader);
     present = PresentProgram{};
+    return true;
   }
+  const std::uint8_t blackTexel[4] = {0U, 0U, 0U, 255U};
+  TextureDesc black{};
+  black.width = 1;
+  black.height = 1;
+  black.pixels = blackTexel;
+  present.black = dev->create_texture(black);
   return true;
 }
 
@@ -65,9 +72,12 @@ bool resolve_present_program(PresentProgram &present,
 }
 
 void release_present_program(PresentProgram &present,
-                             const RenderDevice *) noexcept {
+                             const RenderDevice *dev) noexcept {
   if (present.shader != kInvalidShaderProgram) {
     destroy_shader_program(present.shader);
+  }
+  if ((present.black != kInvalidDeviceTexture) && (dev != nullptr)) {
+    dev->destroy_texture(present.black);
   }
   present = PresentProgram{};
 }
