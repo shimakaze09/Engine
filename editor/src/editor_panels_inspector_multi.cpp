@@ -12,6 +12,7 @@
 #include <cstring>
 
 #include "editor_component_ops.h"
+#include "editor_component_registry.h"
 #include "editor_entity_symbol.h"
 #include "editor_facet_controls.h"
 #include "editor_facet_properties.h"
@@ -165,14 +166,6 @@ void draw_multi_component_section(const MultiSectionDesc &desc) noexcept {
 }
 
 } // namespace
-
-bool multi_edit_section_listed(ComponentEditType type) noexcept {
-  return multi_section_row_exists(type);
-}
-
-bool multi_edit_type_deferred(ComponentEditType type) noexcept {
-  return multi_deferred_row_exists(type);
-}
 
 void draw_multi_select_inspector_panel() noexcept {
   const EditorSession &session = editor_session();

@@ -436,12 +436,6 @@ const char *log_file_path() noexcept {
   return g_logFilePath;
 }
 
-
-void log_message(LogLevel level, LogChannel channel,
-                 const char *message) noexcept {
-  log_message(level, log_channel_name(channel), message);
-}
-
 void log_message(LogLevel level,
                  const char *channel,
                  const char *message) noexcept {

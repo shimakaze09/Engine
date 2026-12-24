@@ -1,6 +1,6 @@
 // The joint solver and the contact manifold store: typed joint creation
-// and limits, the per-step constraint solve, and acquiring, filling and
-// evicting the manifolds whose data contact_manifold_types.h defines.
+// and limits, the per-step constraint solve, and acquiring and evicting the
+// manifolds whose data contact_manifold_types.h defines.
 
 #pragma once
 
@@ -66,15 +66,6 @@ bool set_joint_limits(PhysicsWorldView &world, JointId id, float minLimit,
 ContactManifold *manifold_acquire(PhysicsContext &context, Entity entityA,
                                   Entity entityB,
                                   std::uint32_t frameNumber) noexcept;
-
-// Update the manifold store with a new contact.  Returns the manifold index
-// (or kMaxContactManifolds when the store is unavailable).
-std::size_t manifold_add_contact(PhysicsContext &context, Entity entityA,
-                                 Entity entityB, const math::Vec3 &pointOnA,
-                                 const math::Vec3 &pointOnB,
-                                 const math::Vec3 &normal, float penetration,
-                                 std::uint32_t featureId,
-                                 std::uint32_t frameNumber) noexcept;
 
 // Evict stale manifolds (not used in `frameNumber`).
 void manifold_evict_stale(PhysicsContext &context,

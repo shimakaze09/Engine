@@ -205,9 +205,9 @@ because each of these does:
   by the step's tick. A replay feeds those to the steps in place of the
   recorded events, so with the delta override a run reproduces at any
   frame schedule (`engine_integration_input_replay`). Only step
-  snapshots are recorded; `on_tick`, touch and the event bus read live
-  devices during a replay. The pipeline ends a log with the play session,
-  whose ticks restart at zero. A play recording
+  snapshots are recorded; `on_tick` and touch read live devices during a
+  replay. The pipeline ends a log with the play session, whose ticks
+  restart at zero. A play recording
   (`runtime/include/engine/runtime/play_recording.h`) pairs the log with
   `World::state_hash` checkpoints the pipeline takes between frames, tick 0
   first, so a replay reports the first tick and hash section where it
@@ -699,8 +699,8 @@ registered recovery hook, the crash report, an error box and a plain exit code
 instead of abort), cvars, console (described commands, which a host that
 registers one on state it owns takes back with `console_unregister`, the newest
 registration winning through `console_register_replacing`:
-`engine_unit_console_registration`), event bus, input and input maps, VFS,
-JSON, atomic and durable file writes, job system, allocators, profiler,
+`engine_unit_console_registration`), input and input maps, VFS, JSON,
+atomic and durable file writes, job system, allocators, profiler,
 reflection, entity handle, service locator, `AssetGuid`/`AssetRef` value types,
 mesh and animation asset formats, `Rng`, simulation clock, debug draw, shared
 primitives such as `FixedHashTable`, and the engine's icon, whose shapes
@@ -741,8 +741,8 @@ sidecar holds one block per type, and `import_settings_resolve.h` gives an
 asset its own block, else the nearest enclosing folder's below the project
 root, else the defaults (`engine_unit_import_settings_resolve`); and a block on
 a type with none, or a block version newer than the build's, is malformed
-(`engine_unit_asset_sidecar`); labels become the catalog record's tags at
-mount), the `.project` document (a project's identity, roots, scene list,
+(`engine_unit_asset_sidecar`); labels, which only the editor's asset search
+reads), the `.project` document (a project's identity, roots, scene list,
 startup scene, optional Lua sandbox limits, optional collision
 layer names and layer collision matrix, an optional largest save slot, and the
 packages it depends on; refused whole on any unknown, repeated, missing or
@@ -775,7 +775,7 @@ controller names, recorded when the catalog is filled and again when the editor
 saves the document, read by one scanner that Find Usages shares) with change
 notification (a change reaches every dependent, transitively, found by scanning
 the forward edges), the closure of everything an asset needs
-(`collect_asset_closure`) and ordered load, what it takes to bring a folder that
+(`collect_asset_closure`), what it takes to bring a folder that
 another program changed up to date (`content_walk.h` is the one walk of a
 content folder, which passes over a folder in it that cannot be read and says
 which: `engine_unit_content_walk`; `asset_identification.h` gives each new file

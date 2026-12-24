@@ -2949,17 +2949,6 @@ if(WIN32)
     target_link_libraries(engine_integration_dap PRIVATE ws2_32)
 endif()
 
-# ---- P1-M4-B: Dependency Graph ----
-
-engine_add_test_executable(engine_integration_asset_dep_load
-    SOURCES
-    asset_dep_load_test.cpp
-    PRIVATE_DEPS
-    engine_renderer
-    LABELS
-    integration
-)
-
 # ---- H-16 (#85): scene-transition reset protocol ----
 
 engine_add_test_executable(engine_integration_scene_transition_reset

@@ -273,8 +273,8 @@ int check_state_machine_and_events() {
     return 1;
   }
 
-  if (!engine::runtime::set_anim_param(*world, entity, "speed", 1.0F)) {
-    std::puts("set_anim_param failed");
+  if (!engine::runtime::queue_anim_param(entity, "speed", 1.0F)) {
+    std::puts("queue_anim_param failed");
     return 1;
   }
   engine::runtime::update_animations(*world, kFixedDt);
@@ -317,8 +317,8 @@ int check_state_machine_and_events() {
     return 1;
   }
 
-  if (!engine::runtime::set_anim_param(*world, entity, "speed", 0.0F)) {
-    std::puts("set_anim_param reset failed");
+  if (!engine::runtime::queue_anim_param(entity, "speed", 0.0F)) {
+    std::puts("queue_anim_param reset failed");
     return 1;
   }
   engine::runtime::update_animations(*world, kFixedDt);
@@ -769,8 +769,8 @@ int check_reverse_crossfade_and_nonloop_clamp() {
   // Trigger the loop→once transition (0.1s blend) while playing in
   // reverse: the same update starts and advances the blend.
   component->playbackSpeed = -1.0F;
-  if (!engine::runtime::set_anim_param(*world, entity, "hold", 1.0F)) {
-    std::puts("set_anim_param failed");
+  if (!engine::runtime::queue_anim_param(entity, "hold", 1.0F)) {
+    std::puts("queue_anim_param failed");
     return 1;
   }
   engine::runtime::update_animations(*world, kFixedDt);

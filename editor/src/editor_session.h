@@ -576,8 +576,6 @@ bool game_owns_keyboard() noexcept;
 /// editor may quit now, or false when the unsaved-changes prompt was armed
 /// and the quit waits on it.
 bool editor_handle_quit_request() noexcept;
-/// Returns whether the default scene file is available on disk.
-bool default_scene_file_exists() noexcept;
 
 /// Draws the ids of entities authored in `world` from a stream seeded with
 /// OS entropy, so two authors adding to one scene on separate branches do

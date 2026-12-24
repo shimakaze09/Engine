@@ -44,8 +44,6 @@ struct FoundFile final {
   const char *unidentifiedWhy = nullptr;
   /// Whether it is about to get one (MountRegistration::awaitingIdentity).
   bool awaitsIdentity = false;
-  /// Its author's labels; null without any.
-  std::unique_ptr<AssetLabels> labels{};
   /// Whether its record came to it from another path.
   bool followed = false;
 };
@@ -103,9 +101,8 @@ void explain_no_sidecar(const CatalogueTarget &target, FoundFile *file) {
 /// producers, and picking one silently binds every reference to the
 /// wrong asset.
 ///
-/// A source's sidecar also carries its labels; an output owns no sidecar
-/// and so no labels. A file with no identity is still catalogued and still
-/// reachable by path, and the caller reports it.
+/// A file with no identity is still catalogued and still reachable by path,
+/// and the caller reports it.
 void read_identity(const CatalogueTarget &target,
                    const std::filesystem::path &osPath, bool source,
                    FoundFile *file) {
@@ -130,9 +127,6 @@ void read_identity(const CatalogueTarget &target,
   switch (read_asset_sidecar(path.c_str(), &sidecar)) {
   case SidecarReadResult::Ok:
     file->ref = asset_ref_primary(sidecar.guid);
-    if (sidecar.labels.count > 0U) {
-      file->labels = std::make_unique<AssetLabels>(sidecar.labels);
-    }
     return;
   case SidecarReadResult::Absent:
     explain_no_sidecar(target, file);
@@ -668,12 +662,6 @@ void register_file(const CatalogueTarget &target, AssetId id,
   metadata.typeTag = file.typeTag;
   metadata.ref = file.ref;
   write_metadata_path(&metadata.filePath, file.virtualPath.c_str());
-  // The author's labels become the record's tags.
-  for (std::size_t i = 0U; (file.labels != nullptr) && (i < file.labels->count);
-       ++i) {
-    static_cast<void>(
-        asset_metadata_add_tag(&metadata, file.labels->names[i].data()));
-  }
   // Whatever a cook stamp claims carries the edges it recorded; an
   // authored file has none, so the lookup finds nothing for it.
   add_cook_dependencies(*target.catalog, *target.provenance, file.relative,
@@ -710,13 +698,6 @@ void catalogue_file(const CatalogueTarget &target, const FoundFile &file,
   if (find_asset_metadata(target.catalog, id) == nullptr) {
     register_file(target, id, file, work);
     return;
-  }
-  // Labels are only added, never cleared: a record a loader registered first
-  // keeps tags of its own.
-  for (std::size_t i = 0U; (file.labels != nullptr) && (i < file.labels->count);
-       ++i) {
-    static_cast<void>(
-        add_asset_tag(target.catalog, id, file.labels->names[i].data()));
   }
   if (!file.followed) {
     take_identity(target, id, file, work);

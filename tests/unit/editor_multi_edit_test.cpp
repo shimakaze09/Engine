@@ -10,7 +10,6 @@
 
 #include "editor_commands.h"
 #include "editor_multi_edit.h"
-#include "editor_panels_inspector_multi.h"
 #include "editor_session.h"
 #include "engine/core/reflect.h"
 #include "engine/runtime/world.h"
@@ -565,23 +564,6 @@ int check_batch_remove_single_command_undo_redo() noexcept {
   return 0;
 }
 
-/// EXPECTATION (issue #225): the multi Inspector's section inventory and
-/// the explicit deferred list cover every registry-generated edit type
-/// exactly once, and Camera specifically has a section — the registry can
-/// grow without a component silently vanishing from multi-edit.
-int check_inventory_covers_registry_and_lists_camera() noexcept {
-  for (std::size_t t = 0U; t < kComponentEditTypeCount; ++t) {
-    const auto type = static_cast<ComponentEditType>(t);
-    if (multi_edit_section_listed(type) == multi_edit_type_deferred(type)) {
-      return 70; // exactly one of the two lists must own each type
-    }
-  }
-  if (!multi_edit_section_listed(ComponentEditType::Camera)) {
-    return 71;
-  }
-  return 0;
-}
-
 Entity make_camera_entity(World &world, float fovRadians,
                           float priority) noexcept {
   const Entity entity = world.create_scene_object();
@@ -773,8 +755,6 @@ int main() {
       {"check_typed_tensor_is_authored", &check_typed_tensor_is_authored},
       {"check_batch_remove_single_command_undo_redo",
        &check_batch_remove_single_command_undo_redo},
-      {"check_inventory_covers_registry_and_lists_camera",
-       &check_inventory_covers_registry_and_lists_camera},
       {"check_camera_batch_edit_and_remove",
        &check_camera_batch_edit_and_remove},
       {"check_camera_batch_edit_rolls_back_on_dead_entity",

@@ -274,10 +274,14 @@ void check_curves() {
   desc.colorKeys[0] = rt::ParticleColorKey{0.25F, Vec4(1.0F, 0.0F, 0.0F, 1.0F)};
   desc.colorKeys[1] = rt::ParticleColorKey{0.75F, Vec4(0.0F, 0.0F, 1.0F, 0.0F)};
   const Vec4 before = rt::particle_color_at(desc, 0.0F);
+  const Vec4 quarter = rt::particle_color_at(desc, 0.375F);
   const Vec4 middle = rt::particle_color_at(desc, 0.5F);
   const Vec4 after = rt::particle_color_at(desc, 1.0F);
   g_tests.check((before.x == 1.0F) && (before.w == 1.0F),
                 "before the first key the first key holds");
+  g_tests.check((quarter.x == 0.75F) && (quarter.y == 0.0F) &&
+                    (quarter.z == 0.25F) && (quarter.w == 0.75F),
+                "a quarter of the way has a quarter of the second colour");
   g_tests.check((middle.x == 0.5F) && (middle.z == 0.5F) && (middle.w == 0.5F),
                 "halfway between keys is halfway between their colours");
   g_tests.check((after.z == 1.0F) && (after.w == 0.0F),

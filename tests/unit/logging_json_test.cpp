@@ -102,12 +102,10 @@ void check_json_lines(const std::filesystem::path &dir) {
     for (const char *message : kMessages) {
       engine::core::log_message(level, "json \"chan\"\n", message);
       logged.push_back({level, "json \"chan\"\n", message});
-      engine::core::log_message(level, engine::core::LogChannel::Renderer,
-                                message);
-      logged.push_back(
-          {level,
-           engine::core::log_channel_name(engine::core::LogChannel::Renderer),
-           message});
+      const char *renderer =
+          engine::core::log_channel_name(engine::core::LogChannel::Renderer);
+      engine::core::log_message(level, renderer, message);
+      logged.push_back({level, renderer, message});
     }
   }
   engine::core::log_close_file();

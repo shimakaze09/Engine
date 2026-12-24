@@ -1,5 +1,5 @@
-// Bounding sphere with containment, sphere/sphere, sphere/box and
-// ray/sphere tests, defined inline for physics query and culling hot paths.
+// Bounding sphere with sphere/sphere, sphere/box and ray/sphere tests,
+// defined inline for physics query and culling hot paths.
 
 #pragma once
 
@@ -15,13 +15,6 @@ struct Sphere final {
   Vec3 center = Vec3(0.0F, 0.0F, 0.0F);
   float radius = 0.5F;
 };
-
-/// Whether the point lies inside or on the sphere.
-constexpr bool sphere_contains(const Sphere &sphere,
-                               const Vec3 &point) noexcept {
-  return length_sq(sub(point, sphere.center)) <=
-         (sphere.radius * sphere.radius);
-}
 
 /// Whether two spheres overlap (touching counts as overlap).
 constexpr bool sphere_intersects_sphere(const Sphere &a,

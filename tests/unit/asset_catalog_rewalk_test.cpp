@@ -253,8 +253,16 @@ void test_a_record_takes_the_identity_given_since() {
   const ct::MountRegistration without = mount.walk();
   const ct::AssetId id =
       ct::asset_id_for_path(mount.store.get(), "kit/textures/ruby.png");
+  const ct::AssetMetadata *found =
+      ct::find_asset_metadata(mount.store.get(), id);
+  if (found == nullptr) {
+    g_tests.fail("a file with no sidecar is catalogued");
+    return;
+  }
+  ct::AssetMetadata loaded = *found;
+  loaded.fileSize = 77U;
   g_tests.check(!without.ok && (without.unidentified == 1U) &&
-                    ct::add_asset_tag(mount.store.get(), id, "jewel") &&
+                    ct::register_asset_metadata(mount.store.get(), loaded) &&
                     ct::note_asset_reloaded(mount.store.get(), id),
                 "a file with no sidecar is catalogued without an identity");
 
@@ -264,9 +272,9 @@ void test_a_record_takes_the_identity_given_since() {
                     (again.alreadyKnown == 3U) && (again.registered == 0U),
                 "given its sidecar since, its record takes the identity");
   g_tests.check(is_at(mount.find(ruby), id, "kit/textures/ruby.png") &&
-                    ct::asset_has_tag(mount.store.get(), id, "jewel") &&
+                    (found->fileSize == 77U) &&
                     (ct::asset_reload_generation(mount.store.get(), id) == 1U),
-                "and keeps its id, its tags and its reload count");
+                "and keeps its id, what else it holds and its reload count");
 }
 
 void test_a_held_identity_is_not_taken() {

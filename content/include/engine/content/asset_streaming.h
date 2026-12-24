@@ -146,10 +146,6 @@ LoadHandle load_asset_async(AssetStreamingQueue *queue, AssetId id,
                             const char *sourcePath, LoadPriority priority,
                             core::Status *outStatus = nullptr) noexcept;
 
-/// Update the priority of a queued (not yet loading) request.
-bool update_load_priority(AssetStreamingQueue *queue, LoadHandle handle,
-                          LoadPriority newPriority) noexcept;
-
 /// Cancel a pending request. Fails (returns false) once the request's
 /// callback work is in flight — a worker inside the load callback or the
 /// pump inside the upload callback — because the slot cannot be reclaimed

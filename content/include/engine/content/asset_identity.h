@@ -1,8 +1,7 @@
-// Declares the three asset identities the content layer keeps apart, and
-// the operations over each. They exist as distinct types precisely so the
-// compiler refuses to mix them: one asset's persistent identity, its
-// current location, and the bytes it holds answer different questions and
-// change at different times.
+// Declares the two asset identities the content layer keeps apart, and the
+// operations over each. They exist as distinct types precisely so the
+// compiler refuses to mix them: one asset's persistent identity and its
+// current location answer different questions and change at different times.
 //
 //   AssetGuid   persistent logical identity. Survives rename, move, a
 //               case-only rename and any content edit. Generated once, in
@@ -12,11 +11,9 @@
 //               reference written before GUIDs is still resolved, and how
 //               a catalog answers "what is at this path". Changes whenever
 //               the asset moves.
-//   ContentHash the bytes. Drives cook and cache invalidation, and nothing
-//               else. Changes on every content edit.
 //
-// None of the three converts to another, implicitly or otherwise. A
-// function that needs two of them takes two parameters.
+// Neither converts to the other, implicitly or otherwise. A function that
+// needs both takes two parameters.
 //
 // The GUID and reference value types themselves are core's, so that a
 // component defined below this module can carry one; this header is
@@ -38,7 +35,6 @@ namespace engine::content {
 // either namespace holds the one definition.
 using core::AssetGuid;
 using core::AssetRef;
-using core::asset_guid_hash;
 using core::asset_guid_is_valid;
 using core::asset_guid_precedes;
 using core::asset_ref_is_valid;
@@ -158,35 +154,5 @@ constexpr bool path_key_is_valid(const PathKey &key) noexcept {
 /// whose canonical paths differ only by case are a portability conflict
 /// for the catalog to report, never something this function merges.
 PathKey make_path_key(const char *virtualPath) noexcept;
-
-/// True when two canonical paths differ only by ASCII letter case — the
-/// portability conflict above. False when they are equal, or differ in
-/// any way case folding would not explain.
-bool path_keys_collide_by_case(const char *virtualPathA,
-                               const char *virtualPathB) noexcept;
-
-// --- ContentHash -------------------------------------------------------
-
-/// Hash of an asset's bytes. Drives cook and cache invalidation only: it
-/// changes on every content edit, so it can never carry identity.
-struct ContentHash final {
-  std::uint64_t value = 0U;
-
-  friend constexpr bool operator==(const ContentHash &,
-                                   const ContentHash &) = default;
-};
-
-/// The hash of nothing, which no content owns.
-inline constexpr ContentHash kInvalidContentHash{};
-
-/// True for any hash real content may own.
-constexpr bool content_hash_is_valid(const ContentHash &hash) noexcept {
-  return hash.value != 0U;
-}
-
-/// Hashes `size` bytes at `bytes`. Returns kInvalidContentHash when
-/// `bytes` is null; empty content hashes to a valid, fixed value, since
-/// an empty file is content that a cook must still invalidate against.
-ContentHash make_content_hash(const void *bytes, std::size_t size) noexcept;
 
 } // namespace engine::content

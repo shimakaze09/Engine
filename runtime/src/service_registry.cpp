@@ -266,20 +266,4 @@ void unregister_engine_subsystem_services(
   remove_service_if_current<World>(locator, registered.world);
 }
 
-/// Removes engine subsystem services from an explicit service locator.
-void unregister_engine_subsystem_services(core::ServiceLocator &locator) noexcept {
-  static_cast<void>(locator.remove_service<EngineRendererService>());
-  static_cast<void>(locator.remove_service<renderer::RenderDevice>());
-  static_cast<void>(locator.remove_service<renderer::GpuMeshRegistry>());
-  static_cast<void>(locator.remove_service<renderer::CommandBufferBuilder>());
-  static_cast<void>(locator.remove_service<EngineAssetDatabaseService>());
-  static_cast<void>(locator.remove_service<renderer::AssetManager>());
-  static_cast<void>(locator.remove_service<renderer::AssetDatabase>());
-  static_cast<void>(locator.remove_service<EngineAudioService>());
-  static_cast<void>(locator.remove_service<EnginePhysicsService>());
-  static_cast<void>(locator.remove_service<physics::PhysicsContext>());
-  static_cast<void>(locator.remove_service<physics::PhysicsWorldView>());
-  static_cast<void>(locator.remove_service<World>());
-}
-
 } // namespace engine::runtime

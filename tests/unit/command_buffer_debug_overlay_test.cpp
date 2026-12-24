@@ -180,8 +180,7 @@ void test_sphere_renders_through_line_pipeline() noexcept {
   engine::core::shutdown_debug_draw();
 }
 
-/// EXPECTATION (audit M-08): lines and spheres share one vertex stream, and
-/// text submission does not disturb the drawn geometry.
+/// EXPECTATION (audit M-08): lines and spheres share one vertex stream.
 void test_lines_and_spheres_share_stream() noexcept {
   CHECK(engine::core::initialize_debug_draw(), "debug draw initializes");
   backend_state() = BackendState{};
@@ -194,7 +193,6 @@ void test_lines_and_spheres_share_stream() noexcept {
   engine::core::debug_draw_line({}, {1.0F, 0.0F, 0.0F}, {}, 1U);
   engine::core::debug_draw_line({}, {0.0F, 1.0F, 0.0F}, {}, 1U);
   engine::core::debug_draw_sphere({}, 1.0F, {}, 1U);
-  engine::core::debug_draw_text({}, "label", {}, 1U);
   FrameFlushContext ctx = make_context(lights, passRes, &device);
   flush_debug_overlay_pass(ctx, overlay);
 

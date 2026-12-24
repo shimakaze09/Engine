@@ -88,9 +88,10 @@ int main() {
   rendererService.meshRegistry = meshRegistry.get();
   rendererService.device = renderDevice.get();
 
+  engine::runtime::EngineRegisteredServices registered{};
   check(engine::runtime::register_engine_subsystem_services(
             loc, world.get(), &physicsService, &audioService, &assetService,
-            &rendererService),
+            &rendererService, &registered),
         "register subsystem services");
 
   check(loc.get_service<engine::runtime::World>() == world.get(),
@@ -128,11 +129,12 @@ int main() {
             &rendererService,
         "renderer service registered");
 
-  engine::runtime::unregister_engine_subsystem_services(loc);
+  engine::runtime::unregister_engine_subsystem_services(loc, registered);
   check(loc.get_service<engine::runtime::EngineRendererService>() == nullptr,
         "renderer service removed");
   check(loc.get_service<engine::runtime::World>() == nullptr,
         "world removed");
+  check(loc.count() == 0U, "every registered service removed");
 
   engine::core::ServiceLocator fullLoc{};
   check(register_filler_services<engine::core::ServiceLocator::kMaxServices -
@@ -154,8 +156,10 @@ int main() {
         "rollback preserves existing filler service");
 
   engine::core::ServiceLocator optionalLoc{};
+  engine::runtime::EngineRegisteredServices optionalRegistered{};
   check(engine::runtime::register_engine_subsystem_services(
-            optionalLoc, world.get(), nullptr, nullptr, nullptr, nullptr),
+            optionalLoc, world.get(), nullptr, nullptr, nullptr, nullptr,
+            &optionalRegistered),
         "register null optional subsystem services");
   check(optionalLoc.count() == 3U,
         "world physics services registered for null optionals");
@@ -169,7 +173,8 @@ int main() {
   check(optionalLoc.get_service<engine::runtime::EngineAudioService>() ==
             nullptr,
         "null audio service not registered");
-  engine::runtime::unregister_engine_subsystem_services(optionalLoc);
+  engine::runtime::unregister_engine_subsystem_services(optionalLoc,
+                                                        optionalRegistered);
   check(optionalLoc.count() == 0U, "optional services unregister cleanly");
 
   // Scoped-owner contract (audit #339): the scoped registry must remove only

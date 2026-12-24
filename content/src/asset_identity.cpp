@@ -1,7 +1,7 @@
-// Implements the three asset identities: v4 GUID generation, the derived
+// Implements the two asset identities: v4 GUID generation, the derived
 // built-in GUID, the canonical text round trips of a GUID and of a
-// reference, the canonical-path key, and the content hash. Each
-// derivation lives here so no call site can invent its own and drift.
+// reference, and the canonical-path key. Each derivation lives here so no
+// call site can invent its own and drift.
 
 #include "engine/content/asset_identity.h"
 
@@ -11,7 +11,6 @@
 #include "engine/core/hash.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
-#include "engine/core/string_util.h"
 #include "engine/core/vfs.h"
 
 namespace engine::content {
@@ -309,47 +308,6 @@ PathKey make_path_key(const char *virtualPath) noexcept {
     hash = 1ULL;
   }
   return PathKey{hash};
-}
-
-bool path_keys_collide_by_case(const char *virtualPathA,
-                               const char *virtualPathB) noexcept {
-  char a[core::kMaxVirtualPathLength] = {};
-  char b[core::kMaxVirtualPathLength] = {};
-  if (!core::canonical_virtual_path(virtualPathA, a, sizeof(a)) ||
-      !core::canonical_virtual_path(virtualPathB, b, sizeof(b))) {
-    return false;
-  }
-  if (std::strcmp(a, b) == 0) {
-    return false; // the same path, not a conflict
-  }
-
-  for (std::size_t i = 0U;; ++i) {
-    // Folded for the case-collision comparison only; a PathKey itself is
-    // never folded, since identity must not depend on case.
-    const char left = core::ascii_lower(a[i]);
-    const char right = core::ascii_lower(b[i]);
-    if (left != right) {
-      return false;
-    }
-    if (left == '\0') {
-      return true;
-    }
-  }
-}
-
-ContentHash make_content_hash(const void *bytes, std::size_t size) noexcept {
-  if (bytes == nullptr) {
-    return kInvalidContentHash;
-  }
-  const auto *cursor = static_cast<const unsigned char *>(bytes);
-  std::uint64_t hash = core::kFnv1a64Offset;
-  for (std::size_t i = 0U; i < size; ++i) {
-    hash = core::fnv1a_64_append(hash, static_cast<std::uint8_t>(cursor[i]));
-  }
-  if (hash == kInvalidContentHash.value) {
-    hash = 1ULL;
-  }
-  return ContentHash{hash};
 }
 
 } // namespace engine::content

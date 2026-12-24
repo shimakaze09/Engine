@@ -30,6 +30,7 @@ engine_add_module_library(engine_scripting
     src/audio_bindings.cpp
     src/effects_bindings.cpp
     src/binding_util.cpp
+    src/callback_slots.cpp
     src/script_chunk.cpp
     src/script_function.cpp
     src/lua_definitions.cpp

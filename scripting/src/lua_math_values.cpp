@@ -292,6 +292,14 @@ int vec3_cross(lua_State *state) noexcept {
   return 1;
 }
 
+/// v:reflect(normal): `v` as it leaves a surface it bounces off, whose
+/// normal is the unit vector `normal`.
+int vec3_reflect(lua_State *state) noexcept {
+  push_vec3_value(state,
+                  math::reflect(check_vec3(state, 1), check_vec3(state, 2)));
+  return 1;
+}
+
 int vec3_distance(lua_State *state) noexcept {
   return push_float(state,
                     math::distance(check_vec3(state, 1), check_vec3(state, 2)));
@@ -559,6 +567,7 @@ constexpr Function kVec3Functions[] = {
     {"normalized", &vec3_normalized, "fun(self: vec3): vec3"},
     {"dot", &vec3_dot, "fun(self: vec3, other: vec3): number"},
     {"cross", &vec3_cross, "fun(self: vec3, other: vec3): vec3"},
+    {"reflect", &vec3_reflect, "fun(self: vec3, normal: vec3): vec3"},
     {"distance", &vec3_distance, "fun(self: vec3, other: vec3): number"},
     {"lerp", &vec3_lerp, "fun(self: vec3, other: vec3, t: number): vec3"},
     {"move_towards", &vec3_move_towards,

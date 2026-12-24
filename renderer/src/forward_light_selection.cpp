@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "engine/math/sphere.h"
 #include "engine/math/vec3.h"
 #include "engine/renderer/scene_lights.h"
 
@@ -38,16 +39,15 @@ std::size_t select_reaching(const Light *lights, std::size_t count,
     std::copy_n(order.data(), candidates, out);
     return candidates;
   }
+  const math::Sphere drawn{reach.center, reach.radius};
   std::array<float, kMaxPointLights> distSq{};
   std::size_t reaching = 0U;
   for (std::size_t c = 0U; c < candidates; ++c) {
     const std::uint32_t i = order[c];
-    const math::Vec3 offset = math::sub(lights[i].position, reach.center);
-    const float d2 = math::dot(offset, offset);
-    const float range = lights[i].radius + reach.radius;
-    if ((lights[i].radius > 0.0F) && (d2 <= (range * range))) {
+    const math::Sphere range{lights[i].position, lights[i].radius};
+    if ((range.radius > 0.0F) && math::sphere_intersects_sphere(range, drawn)) {
       order[reaching++] = i;
-      distSq[i] = d2;
+      distSq[i] = math::length_sq(math::sub(range.center, drawn.center));
     }
   }
   const std::size_t selected = std::min(reaching, limit);

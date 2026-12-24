@@ -54,8 +54,6 @@
 
 #include "engine/editor/command_history.h"
 
-#include <stb_image.h>
-
 namespace engine::editor {
 
 runtime::Entity resolve_command_target(

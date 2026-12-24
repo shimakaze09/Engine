@@ -218,13 +218,13 @@ int test_compact_matches_contracts() {
     return 609; // index 0 and beyond-range rejected
   }
 
-  set.clear();
+  CompactPayloadSet full;
   for (std::uint32_t i = 0U; i < kMaxComponents; ++i) {
-    if (!set.add(Entity{i + 1U, 1U}, Payload{static_cast<int>(i)})) {
+    if (!full.add(Entity{i + 1U, 1U}, Payload{static_cast<int>(i)})) {
       return 610;
     }
   }
-  if (set.add(Entity{kMaxComponents + 1U, 1U}, Payload{})) {
+  if (full.add(Entity{kMaxComponents + 1U, 1U}, Payload{})) {
     return 611; // full pool rejects, never silently drops
   }
   return 0;

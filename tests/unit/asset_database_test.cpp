@@ -397,26 +397,6 @@ int verify_pinned_registration_budget() {
   return 0;
 }
 
-/// Verifies an over-long tag is rejected instead of silently truncated
-/// into an aliasing tag (audit M-28).
-int verify_overlong_tag_rejected() {
-  engine::content::AssetMetadata metadata{};
-  char longTag[64] = {};
-  for (std::size_t i = 0U; i < 40U; ++i) {
-    longTag[i] = 'a';
-  }
-  if (engine::content::asset_metadata_add_tag(&metadata, longTag)) {
-    return 800;
-  }
-  if (metadata.tagCount != 0U) {
-    return 801;
-  }
-  if (!engine::content::asset_metadata_add_tag(&metadata, "short")) {
-    return 802;
-  }
-  return 0;
-}
-
 /// Full texture and material tables keep their lookups short (#663), as
 /// the mesh table does. Both used to be probed from `id % capacity` and
 /// ended only by a never-used slot, so ids sharing a home slot chained
@@ -611,11 +591,6 @@ int main() {
     std::fprintf(stderr, "pinned registration budget failed: %d\n", pinned);
     return pinned;
   }
-  const int tagCheck = verify_overlong_tag_rejected();
-  if (tagCheck != 0) {
-    std::fprintf(stderr, "overlong tag rejection failed: %d\n", tagCheck);
-    return tagCheck;
-  }
   const int reclamation = verify_mesh_slot_reclamation();
   if (reclamation != 0) {
     std::fprintf(stderr, "mesh slot reclamation failed: %d\n", reclamation);
@@ -807,22 +782,10 @@ int main() {
 
   engine::content::AssetMetadata validMetadata{};
   validMetadata.assetId = 88ULL;
-  validMetadata.tagCount = engine::content::AssetMetadata::kMaxTags;
   validMetadata.dependencyCount =
       engine::content::AssetMetadata::kMaxDependencies;
   if (!engine::content::register_asset_metadata(g_catalog, validMetadata)) {
     return 23;
-  }
-
-  engine::content::AssetMetadata invalidTags{};
-  invalidTags.assetId = 89ULL;
-  invalidTags.tagCount = engine::content::AssetMetadata::kMaxTags + 1U;
-  if (engine::content::register_asset_metadata(g_catalog, invalidTags)) {
-    return 24;
-  }
-  if (engine::content::find_asset_metadata(g_catalog, invalidTags.assetId) !=
-      nullptr) {
-    return 25;
   }
 
   engine::content::AssetMetadata invalidDeps{};

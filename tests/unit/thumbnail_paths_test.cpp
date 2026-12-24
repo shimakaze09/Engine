@@ -4,35 +4,19 @@
 // rejected before any write, the PNG/checksum pair publishes atomically
 // as a unit with an unwritable destination failing cleanly, and a
 // successful publication is skip-gated on the second cook, for as long as the
-// mesh is the one it shows and the picture is there.
-
-// stb implementations, warning-suppressed exactly as the packer driver
-// does (third-party code compiled under the engine's strict flags).
-#if defined(__clang__) || defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#elif defined(_MSC_VER)
-#pragma warning(push)
-#pragma warning(disable : 4996)
-#pragma warning(disable : 4244)
-#endif
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include <stb_image_write.h>
-#define STB_IMAGE_IMPLEMENTATION
-#include <stb_image.h>
-#if defined(__clang__) || defined(__GNUC__)
-#pragma GCC diagnostic pop
-#elif defined(_MSC_VER)
-#pragma warning(pop)
-#endif
+// mesh is the one it shows and the picture is there. Also that a picture of a
+// texture is made for the formats a texture may have, and no other.
 
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
+#include <stb_image.h>
+
+#include "image_payloads.h"
 #include "packer_shared.h"
 
 /// Test double for the packer driver's directory helper (real definition
@@ -286,6 +270,40 @@ int check_unwritable_destination_fails_cleanly() {
   return 0;
 }
 
+/// Every source is named .png: the packer shrinks what the engine's loader
+/// reads, and refuses a picture in another format that stb_image could decode.
+int check_only_texture_formats_are_shrunk() {
+  remove_all(kWorkDir);
+  std::error_code ec{};
+  std::filesystem::create_directories(kWorkDir, ec);
+  if (ec) {
+    return 141;
+  }
+  const std::string picturePath = std::string(kWorkDir) + "/picture.png";
+  int result = 0;
+  for (const engine::tests::ImagePayload &picture :
+       engine::tests::image_payloads()) {
+    {
+      std::ofstream file(picturePath, std::ios::binary | std::ios::trunc);
+      file.write(reinterpret_cast<const char *>(picture.bytes.data()),
+                 static_cast<std::streamsize>(picture.bytes.size()));
+      if (!file.good()) {
+        result = 142;
+        break;
+      }
+    }
+    const bool wasRead =
+        generate_texture_thumbnail(picturePath.c_str(), picturePath.c_str());
+    if (wasRead != picture.engineReadsIt) {
+      std::printf("a %s picture named .png was %s\n", picture.format,
+                  wasRead ? "read" : "refused");
+      result = 143;
+    }
+  }
+  remove_all(kWorkDir);
+  return result;
+}
+
 } // namespace
 
 /// Runs this executable or test program.
@@ -303,6 +321,10 @@ int main() {
     return result;
   }
   result = check_nearest_surface_wins();
+  if (result != 0) {
+    return result;
+  }
+  result = check_only_texture_formats_are_shrunk();
   if (result != 0) {
     return result;
   }

@@ -76,9 +76,9 @@ struct AudioConfig final {
   bool nullDevice = false;
 };
 
-/// Initializes the owning system for audio against a real device.
-bool initialize_audio() noexcept;
-/// Initializes the owning system for audio with explicit choices.
+/// Starts the mixer and makes every one-shot voice, against the default
+/// device or, as `config` asks, against none. False, logged, when the engine
+/// or its device cannot be started; true, changing nothing, while audio runs.
 bool initialize_audio(const AudioConfig &config) noexcept;
 /// True while the audio engine mixes into no device.
 bool audio_uses_null_device() noexcept;

@@ -345,7 +345,7 @@ constexpr std::size_t kMaxLabelTerms = 8U;
 /// The query split into its "l:<label>" terms, as Unity's Project search
 /// reads them, and the rest of its words joined by single spaces.
 struct ParsedQuery final {
-  char labels[kMaxLabelTerms][content::AssetMetadata::kMaxTagLength] = {};
+  char labels[kMaxLabelTerms][content::AssetLabels::kMaxLength + 1U] = {};
   std::size_t labelCount = 0U;
   /// A label term that cannot be a label (too long, too many terms):
   /// nothing carries it, so nothing matches.
@@ -375,7 +375,7 @@ ParsedQuery parse_query(const char *query) noexcept {
       if (labelLength == 0U) {
         continue; // "l:" alone is a term still being typed
       }
-      if ((labelLength >= content::AssetMetadata::kMaxTagLength) ||
+      if ((labelLength > content::AssetLabels::kMaxLength) ||
           (parsed.labelCount == kMaxLabelTerms)) {
         parsed.impossible = true;
         continue;

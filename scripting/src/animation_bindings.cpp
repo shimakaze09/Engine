@@ -6,6 +6,7 @@
 #include "animation_bindings.h"
 
 #include "binding_util.h"
+#include "callback_slots.h"
 #include "entity_handle.h"
 #include "lua_state.h"
 #include "script_namespaces.h"
@@ -23,10 +24,8 @@ namespace engine::scripting {
 
 namespace {
 
-constexpr std::size_t kMaxAnimEventHandlers = 8U;
-int g_animEventHandlers[kMaxAnimEventHandlers] = {
-    LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF,
-    LUA_NOREF, LUA_NOREF, LUA_NOREF, LUA_NOREF};
+LuaCallbackSlots g_animEventHandlers{"on_anim_event_handler",
+                                     "animation event"};
 
 AnimationScriptBridge g_animationBridge{};
 
@@ -82,49 +81,16 @@ int lua_engine_set_anim_param(lua_State *state) noexcept {
 }
 
 int lua_engine_on_anim_event_register(lua_State *state) noexcept {
-  if (!lua_isfunction(state, 1)) {
-    lua_pushnil(state);
-    return 1;
-  }
-
-  for (std::size_t i = 0U; i < kMaxAnimEventHandlers; ++i) {
-    if (g_animEventHandlers[i] == LUA_NOREF) {
-      lua_pushvalue(state, 1);
-      g_animEventHandlers[i] = luaL_ref(state, LUA_REGISTRYINDEX);
-      lua_pushinteger(state, static_cast<lua_Integer>(i));
-      return 1;
-    }
-  }
-
-  lua_pushnil(state);
-  return 1;
+  return g_animEventHandlers.add(state);
 }
 
 int lua_engine_remove_anim_event_handler(lua_State *state) noexcept {
-  if (!lua_isnumber(state, 1)) {
-    return 0;
-  }
-
-  const auto id = static_cast<std::size_t>(lua_tointeger(state, 1));
-  if ((id < kMaxAnimEventHandlers) &&
-      (g_animEventHandlers[id] != LUA_NOREF)) {
-    luaL_unref(state, LUA_REGISTRYINDEX, g_animEventHandlers[id]);
-    g_animEventHandlers[id] = LUA_NOREF;
-  }
+  g_animEventHandlers.remove(state);
   return 0;
 }
 
 void clear_anim_event_handlers(lua_State *state) noexcept {
-  if (state == nullptr) {
-    return;
-  }
-
-  for (std::size_t i = 0U; i < kMaxAnimEventHandlers; ++i) {
-    if (g_animEventHandlers[i] != LUA_NOREF) {
-      luaL_unref(state, LUA_REGISTRYINDEX, g_animEventHandlers[i]);
-      g_animEventHandlers[i] = LUA_NOREF;
-    }
-  }
+  g_animEventHandlers.clear(state);
 }
 
 void dispatch_anim_event_handlers() noexcept {
@@ -147,16 +113,7 @@ void dispatch_anim_event_handlers() noexcept {
     args.entity = entity;
     args.eventName = eventName;
 
-    for (std::size_t h = 0U; h < kMaxAnimEventHandlers; ++h) {
-      if (g_animEventHandlers[h] == LUA_NOREF) {
-        continue;
-      }
-      args.handlerRef = g_animEventHandlers[h];
-      static_cast<void>(protected_engine_dispatch(state,
-                                                  &anim_event_call_trampoline,
-                                                  &args, 0,
-                                                  "on_anim_event_handler"));
-    }
+    g_animEventHandlers.dispatch(state, &anim_event_call_trampoline, args);
 
     args.handlerRef = LUA_NOREF;
     static_cast<void>(protected_engine_dispatch(

@@ -1,7 +1,8 @@
-// Verifies that engine::core::wait never mutates the calling thread's
-// thread-local worker index (audit M-12): a worker that waits inside a job
-// must keep its own current_thread_index so job stats stay attributed to the
-// executing thread and later helping runs on the right identity.
+// Verifies that engine::core::wait_all never changes the calling thread's
+// thread-local worker index (audit M-12): the main thread helps run jobs
+// while it waits, and each of those, like each a worker runs, must see the
+// index of the thread it runs on, so job stats stay attributed to the
+// executing thread.
 
 #include "engine/core/job_system.h"
 
@@ -15,27 +16,26 @@ namespace {
 
 constexpr std::uint32_t kJobsPerGraph = 64U;
 
-/// Thread-index observation captured by one job around a production wait().
-struct WaitObservation final {
-  std::uint32_t before = 0U;
-  std::uint32_t after = 0U;
+/// The thread one job ran on, and the index that thread had there.
+struct RunObservation final {
+  std::thread::id thread{};
+  std::uint32_t index = 0U;
   bool executed = false;
 };
 
-WaitObservation g_observations[kJobsPerGraph];
+RunObservation g_observations[kJobsPerGraph];
+/// The thread that waits, set before the graph is dispatched.
+std::thread::id g_mainThread{};
 /// Jobs of the current graph a worker thread has run.
 std::atomic<std::uint32_t> g_workerRuns{0U};
 
-/// Job body: records current_thread_index before and after calling the
-/// production wait() entry point (with an invalid handle so the call returns
-/// immediately instead of deadlocking on its own pending job).
+/// Job body: records the thread it runs on and that thread's index.
 void observing_job(void *data) noexcept {
-  auto *slot = static_cast<WaitObservation *>(data);
-  slot->before = engine::core::current_thread_index();
-  engine::core::wait(engine::core::JobHandle{});
-  slot->after = engine::core::current_thread_index();
+  auto *slot = static_cast<RunObservation *>(data);
+  slot->thread = std::this_thread::get_id();
+  slot->index = engine::core::current_thread_index();
   slot->executed = true;
-  if (slot->before != 0U) {
+  if (slot->thread != g_mainThread) {
     g_workerRuns.fetch_add(1U, std::memory_order_release);
     return;
   }
@@ -54,12 +54,35 @@ void observing_job(void *data) noexcept {
   }
 }
 
-/// Runs one graph of observing jobs; returns 0 on contract failure paths,
-/// otherwise the number of jobs that executed on a nonzero thread index.
+/// Whether every job saw its thread's own index: 0 on the main thread,
+/// nonzero on a worker, and one index a thread and one thread an index
+/// through the whole graph.
+bool indices_follow_threads() noexcept {
+  for (const auto &slot : g_observations) {
+    if ((slot.index == 0U) != (slot.thread == g_mainThread)) {
+      std::fprintf(stderr, "a job on the %s thread saw index %u\n",
+                   (slot.thread == g_mainThread) ? "main" : "worker",
+                   slot.index);
+      return false;
+    }
+    for (const auto &other : g_observations) {
+      if ((slot.thread == other.thread) != (slot.index == other.index)) {
+        std::fprintf(stderr, "a thread's index changed: %u and %u\n",
+                     slot.index, other.index);
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/// Runs one graph of observing jobs; negative when it does not run or a job
+/// saw another thread's index, otherwise the number of jobs workers ran.
 int run_observed_graph() noexcept {
   for (auto &slot : g_observations) {
-    slot = WaitObservation{};
+    slot = RunObservation{};
   }
+  g_mainThread = std::this_thread::get_id();
   g_workerRuns.store(0U, std::memory_order_relaxed);
 
   if (!engine::core::begin_frame_graph()) {
@@ -87,17 +110,11 @@ int run_observed_graph() noexcept {
     if (!slot.executed) {
       return -4;
     }
-    if (slot.after != slot.before) {
-      std::fprintf(stderr,
-                   "wait() changed current_thread_index: %u -> %u\n",
-                   slot.before, slot.after);
-      return -5;
-    }
-    if (slot.before != 0U) {
+    if (slot.index != 0U) {
       ++workerExecutions;
     }
   }
-  return workerExecutions;
+  return indices_follow_threads() ? workerExecutions : -5;
 }
 
 } // namespace

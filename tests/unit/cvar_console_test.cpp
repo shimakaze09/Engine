@@ -561,8 +561,8 @@ static bool test_cvar_handle_reads_match_name() noexcept {
   const CVarHandle hi = cvar_find("h.i");
   const CVarHandle hf = cvar_find("h.f");
   const CVarHandle hs = cvar_find("h.s");
-  bool ok = hb.resolved() && hi.resolved() && hf.resolved() && hs.resolved();
-  ok = ok && cvar_handle_live(hb) && cvar_handle_live(hs);
+  bool ok = cvar_handle_live(hb) && cvar_handle_live(hi) &&
+            cvar_handle_live(hf) && cvar_handle_live(hs);
   ok = ok && cvar_get_bool(hb, false) && (cvar_get_int(hi, 0) == 7) &&
        (cvar_get_float(hf, 0.0F) == 2.5F) &&
        (std::strcmp(cvar_get_string(hs, ""), "abc") == 0);
@@ -588,8 +588,9 @@ static bool test_cvar_handle_reads_match_name() noexcept {
   ok = ok && (cvar_get_int(hb, 42) == 42) && !cvar_get_bool(hi, false) &&
        (std::strcmp(cvar_get_string(hi, "fb"), "fb") == 0);
   const CVarHandle none = cvar_find("h.missing");
-  ok = ok && !none.resolved() && !cvar_handle_live(none) &&
-       (cvar_get_int(none, 9) == 9) && (cvar_change_stamp(none) == 0U);
+  ok = ok && (none.index == CVarHandle::kInvalidIndex) &&
+       !cvar_handle_live(none) && (cvar_get_int(none, 9) == 9) &&
+       (cvar_change_stamp(none) == 0U);
 
   shutdown_cvars();
   return ok;
@@ -603,7 +604,7 @@ static bool test_cvar_handle_stale_after_reset() noexcept {
   cvar_register_int("old.first", 5, "d");
   const CVarHandle stale = cvar_find("old.first");
   const std::uint64_t oldStamp = cvar_change_stamp(stale);
-  bool ok = stale.resolved() && (cvar_get_int(stale, -1) == 5);
+  bool ok = cvar_handle_live(stale) && (cvar_get_int(stale, -1) == 5);
 
   shutdown_cvars();
   ok = ok && !cvar_handle_live(stale) && (cvar_get_int(stale, -1) == -1) &&

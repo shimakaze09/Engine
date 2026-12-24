@@ -713,16 +713,6 @@ scripting_create_scene_object_op(runtime::World *world,
                                 : world->create_scene_object();
 }
 
-void scripting_for_each_alive(runtime::World *world,
-                              scripting::EntityVisitFn visit,
-                              void *context) noexcept {
-  if ((world == nullptr) || (visit == nullptr)) {
-    return;
-  }
-  world->for_each_alive(
-      [visit, context](runtime::Entity entity) noexcept { visit(entity, context); });
-}
-
 void scripting_for_each_child(runtime::World *world, runtime::Entity parent,
                               scripting::EntityVisitFn visit,
                               void *context) noexcept {
@@ -1003,11 +993,6 @@ void scripting_timer_clear(runtime::World *world) noexcept {
   }
 }
 
-std::size_t scripting_timer_advance(runtime::World *world,
-                                    float deltaSeconds) noexcept {
-  return (world != nullptr) ? world->timer_manager().advance(deltaSeconds) : 0U;
-}
-
 std::size_t scripting_timer_dispatch(runtime::World *world) noexcept {
   return (world != nullptr) ? world->timer_manager().dispatch() : 0U;
 }
@@ -1064,7 +1049,6 @@ scripting::RuntimeServices make_scripting_runtime_services() noexcept {
   s.persistent_id = &scripting_persistent_id;
   s.create_scene_object_op = &scripting_create_scene_object_op;
   s.clone_entity_op = &scripting_clone_entity_op;
-  s.for_each_alive = &scripting_for_each_alive;
   s.for_each_child = &scripting_for_each_child;
   s.for_each_subtree_member = &scripting_for_each_subtree_member;
   s.for_each_needs_begin_play = &scripting_for_each_needs_begin_play;
@@ -1090,7 +1074,6 @@ scripting::RuntimeServices make_scripting_runtime_services() noexcept {
   s.timer_slot_for_id = &scripting_timer_slot_for_id;
   s.timer_slot_state = &scripting_timer_slot_state;
   s.timer_clear = &scripting_timer_clear;
-  s.timer_advance = &scripting_timer_advance;
   s.timer_dispatch = &scripting_timer_dispatch;
   s.entity_pool_init = &scripting_entity_pool_init;
   s.entity_pool_acquire = &scripting_entity_pool_acquire;

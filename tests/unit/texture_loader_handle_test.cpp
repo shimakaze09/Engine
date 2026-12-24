@@ -1,8 +1,8 @@
 // Verifies texture handle generation prevents stale slot reuse, that the
 // loader serves every slot its handle can name, that a device whose
-// texture table is full refuses a texture before the file is read, and
-// that a texture's import settings, its own or its folder's, decide how it
-// is created.
+// texture table is full refuses a texture before the file is read, that a
+// texture's import settings, its own or its folder's, decide how it is
+// created, and that only the formats a texture may have are read.
 
 #include "engine/core/cvar.h"
 #include "engine/core/logging.h"
@@ -12,6 +12,7 @@
 #include "texture_handle_codec.h"
 
 #include "../fake_render_device.h"
+#include "image_payloads.h"
 
 #include <chrono>
 #include <cstdint>
@@ -220,6 +221,41 @@ int check_import_settings_reach_the_device() {
   static_cast<void>(std::remove("texture_import_settings.png"));
   std::filesystem::remove_all("texture_import_folder", ec);
   static_cast<void>(std::remove("texture_import_folder.meta"));
+  engine::core::shutdown_vfs();
+  return result;
+}
+
+/// Every picture is named .png, as a shared texture may be whatever it holds.
+/// The formats a texture may have become one, and a picture in any other that
+/// stb_image could decode is refused.
+int check_only_texture_formats_are_read() {
+  constexpr const char *kPath = "tex/texture_format.png";
+  engine::renderer::reset_fake_device();
+  if (!engine::core::initialize_vfs() || !engine::core::mount("tex", ".") ||
+      !engine::renderer::initialize_texture_system()) {
+    engine::core::shutdown_vfs();
+    return 100;
+  }
+  int result = 0;
+  for (const engine::tests::ImagePayload &picture :
+       engine::tests::image_payloads()) {
+    if (!engine::core::vfs_write_binary(kPath, picture.bytes.data(),
+                                        picture.bytes.size())) {
+      result = 101;
+      break;
+    }
+    const engine::renderer::TextureHandle texture =
+        engine::renderer::load_texture(kPath);
+    const bool wasRead = texture != engine::renderer::kInvalidTextureHandle;
+    if (wasRead != picture.engineReadsIt) {
+      std::printf("a %s picture named .png was %s\n", picture.format,
+                  wasRead ? "read" : "refused");
+      result = 102;
+    }
+    engine::renderer::unload_texture(texture);
+  }
+  engine::renderer::shutdown_texture_system();
+  static_cast<void>(std::remove("texture_format.png"));
   engine::core::shutdown_vfs();
   return result;
 }
@@ -715,6 +751,11 @@ int main() {
   const int settingsResult = check_import_settings_reach_the_device();
   if (settingsResult != 0) {
     return settingsResult;
+  }
+
+  const int formatResult = check_only_texture_formats_are_read();
+  if (formatResult != 0) {
+    return formatResult;
   }
 
   const int anisotropicResult = check_anisotropic_filtering_opt_in();

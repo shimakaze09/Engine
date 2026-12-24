@@ -119,8 +119,8 @@ void resolve_contact(PhysicsWorldView &world,
                                     invInertiaB, physicsCtx.solverFrameNumber);
 }
 
-// Writes a fresh 1-point manifold: single-point paths do not clip/match
-// features, so each resolve simply replaces the prior contact (mirroring
+// Writes a fresh 1-point manifold: single-point paths do not clip or match
+// contacts, so each resolve simply replaces the prior one (mirroring
 // resolve_manifold_contact's own whole-set-replace write-back).
 void record_single_point_contact_cache(
     PhysicsContext &context, Entity colliderEntityA, Entity colliderEntityB,
@@ -142,7 +142,6 @@ void record_single_point_contact_cache(
   c.normal = normal;
   c.penetration = penetration;
   c.accumulatedNormalImpulse = accumulatedImpulse;
-  c.featureId = 0U;
 }
 
 // Sequential-impulse iterations over one clipped contact manifold.
@@ -254,9 +253,9 @@ void resolve_manifold_contact(
 
   float accumulated[ClippedManifold::kMaxPoints] = {};
   if (cached != nullptr) {
-    // Warm start: replay last step's solved impulse on each matched point
-    // (same proximity threshold as the cache's own contact matching, plus
-    // normal agreement) so resting stacks begin near their converged state
+    // Warm start: replay last step's solved impulse on each point that is
+    // within a tenth of a unit of one the cache holds and whose normal
+    // agrees with it, so resting stacks begin near their converged state
     // instead of cold-starting every step.
     constexpr float kWarmStartMatchDistSq = 0.01F;
     for (std::size_t p = 0U; p < manifold.count; ++p) {
@@ -463,7 +462,6 @@ void resolve_manifold_contact(
       c.normal = normal;
       c.penetration = manifold.penetrations[p];
       c.accumulatedNormalImpulse = accumulated[p];
-      c.featureId = 0U;
     }
     cached->invInertiaA = invInertiaA;
     cached->invInertiaB = invInertiaB;

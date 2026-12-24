@@ -464,8 +464,6 @@ bool audio_mix_null_device(std::uint32_t frames, float *peak, float *leftPeak,
   return true;
 }
 
-bool initialize_audio() noexcept { return initialize_audio(AudioConfig{}); }
-
 bool audio_uses_null_device() noexcept {
   return g_audio.initialized && g_audio.nullDevice;
 }

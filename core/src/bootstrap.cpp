@@ -11,7 +11,6 @@
 #include "engine/core/debug_draw.h"
 #include "engine/core/engine_stats.h"
 #include "engine/core/engine_version.h"
-#include "engine/core/event_bus.h"
 #include "engine/core/input.h"
 #include "engine/core/job_system.h"
 #include "engine/core/logging.h"
@@ -77,7 +76,6 @@ bool initialize_core(const CoreConfig &config) noexcept {
   bool consoleInitialized = false;
   bool debugDrawInitialized = false;
   bool vfsInitialized = false;
-  bool eventBusInitialized = false;
   bool platformInitialized = false;
   bool inputInitialized = false;
   bool profilerInitialized = false;
@@ -112,12 +110,6 @@ bool initialize_core(const CoreConfig &config) noexcept {
       break;
     }
     vfsInitialized = true;
-
-    if (!initialize_event_bus()) {
-      failureMessage = "failed to initialize event bus";
-      break;
-    }
-    eventBusInitialized = true;
 
     if (config.initializePlatform) {
       if (!initialize_platform(config.platform)) {
@@ -203,10 +195,6 @@ bool initialize_core(const CoreConfig &config) noexcept {
     shutdown_platform();
   }
 
-  if (eventBusInitialized) {
-    shutdown_event_bus();
-  }
-
   if (vfsInitialized) {
     shutdown_vfs();
   }
@@ -242,7 +230,6 @@ void shutdown_core() noexcept {
   shutdown_input();
   shutdown_platform();
   clear_project_data_root();
-  shutdown_event_bus();
   shutdown_vfs();
   shutdown_console();
   shutdown_cvars();

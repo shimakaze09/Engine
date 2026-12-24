@@ -721,16 +721,16 @@ bool test_timer_armed_in_coroutine_does_not_capture_its_thread() noexcept {
 
   bool ok = engine::scripting::active_timer_ref_count() == 1U;
 
-  // Deliberately no tick_timers() before this: the base revision reset its
-  // cached state at the top of each timer tick, so a tick here would hide
-  // the defect.
+  // Deliberately no frame of timers before this: the base revision reset its
+  // cached state at the top of each one, so one here would hide the defect.
   engine::scripting::call_script_function("on_cancel");
   ok = ok && (engine::scripting::active_timer_ref_count() == 0U);
 
   // The cancelled timer must not fire afterwards.
   engine::tests::publish_frame_time(200.0F, 200.0F);
   engine::tests::publish_frame_index(2U);
-  engine::scripting::tick_timers();
+  static_cast<void>(world->timer_manager().advance(200.0F));
+  engine::scripting::dispatch_timers();
   ok = ok && (count_named(world.get(), "armed_fired") == 0);
 
   engine::scripting::clear_timers();

@@ -677,13 +677,6 @@ engine_add_test_executable(engine_unit_project_document
     engine_content
 )
 
-engine_add_test_executable(engine_unit_content_dependency_dedup
-    SOURCES
-    content_dependency_dedup_test.cpp
-    PRIVATE_DEPS
-    engine_content
-)
-
 engine_add_test_executable(engine_unit_content_asset_queue
     SOURCES
     content_asset_queue_test.cpp
@@ -1248,13 +1241,6 @@ engine_add_test_executable(engine_unit_durable_replace
     durable_replace_test.cpp
     PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/core/src
-    PRIVATE_DEPS
-    engine_core
-)
-
-engine_add_test_executable(engine_unit_event_bus
-    SOURCES
-    event_bus_test.cpp
     PRIVATE_DEPS
     engine_core
 )
@@ -2446,6 +2432,8 @@ engine_add_test_executable(engine_unit_runtime_service_registry
 engine_add_test_executable(engine_unit_input_map
     SOURCES
     input_map_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/core/src
     PRIVATE_DEPS
     # Builds native SDL events to drive input the way the platform does.
     ${ENGINE_SDL_TARGET}
@@ -2586,6 +2574,7 @@ engine_add_test_executable(engine_unit_manifold
     manifold_test.cpp
     PRIVATE_DEPS
     engine_physics
+    engine_runtime
 )
 
 engine_add_test_executable(engine_unit_manifold_warmstart
@@ -3436,6 +3425,7 @@ if(ENGINE_BUILD_TOOLS)
     engine_add_test_executable(engine_unit_thumbnail_paths
         SOURCES
         thumbnail_paths_test.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/stb_impl.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/thumbnail_generate.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/thumbnail_resample.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/mesh_cook.cpp

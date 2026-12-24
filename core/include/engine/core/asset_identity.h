@@ -33,11 +33,6 @@ constexpr bool asset_guid_is_valid(const AssetGuid &guid) noexcept {
   return !((guid.high == 0U) && (guid.low == 0U));
 }
 
-/// A 64-bit hash of the GUID, for keying a fixed-capacity table. Not an
-/// identity: two different GUIDs may hash alike, so a table must still
-/// compare the full value.
-std::uint64_t asset_guid_hash(const AssetGuid &guid) noexcept;
-
 /// Deterministic total order over GUIDs, for reporting a set of them in a
 /// stable sequence. Never use it to choose between two assets that claim
 /// one GUID: that collision is an error to report, not to resolve.

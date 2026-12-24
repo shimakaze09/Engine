@@ -2,7 +2,7 @@
 // under the Assets panel's selection that lists the selected asset's
 // labels, removes one with its button and adds one typed in, and the save
 // that writes them to the asset's sidecar (the only place they live) and
-// then brings the asset index and the catalog's tags up to date.
+// then brings the asset index up to date.
 
 #pragma once
 
@@ -12,9 +12,9 @@ namespace engine::editor {
 
 /// Writes `labels` into the sidecar of the asset at `assetOsPath`, keeping
 /// the rest of the sidecar as it was, through the sidecar's staged write.
-/// Then the asset index entry and the catalog's tags follow. False, logged,
-/// with nothing changed, when the asset has no readable sidecar (it has no
-/// identity to label yet) or the write fails.
+/// Then the asset index entry follows. False, logged, with nothing changed,
+/// when the asset has no readable sidecar (it has no identity to label yet)
+/// or the write fails.
 bool save_asset_labels(const char *assetOsPath,
                        const content::AssetLabels &labels) noexcept;
 

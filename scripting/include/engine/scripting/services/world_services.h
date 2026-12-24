@@ -55,8 +55,6 @@ struct WorldServices {
                                   core::Entity source) noexcept = nullptr;
 
   // Iteration, in the World's own order.
-  void (*for_each_alive)(runtime::World *world, EntityVisitFn visit,
-                         void *context) noexcept = nullptr;
   void (*for_each_child)(runtime::World *world, core::Entity parent,
                          EntityVisitFn visit, void *context) noexcept = nullptr;
   void (*for_each_subtree_member)(runtime::World *world, core::Entity root,

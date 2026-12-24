@@ -684,10 +684,11 @@ A run holds up to 1,024 distinct script files, entity scripts and
 and the Log names each refused file once.
 
 `engine.start_coroutine`, `engine.on_collision_handler`,
-`engine.on_trigger_handler` and `engine.pool_create` return an id, or `nil`
-and a reason. The reason separates a bad argument from a full table. The
-tables hold 1,024 coroutines, 64 collision handlers, 64 trigger handlers and
-64 pools of up to 1,024 entities each.
+`engine.on_trigger_handler`, `engine.on_anim_event_handler` and
+`engine.pool_create` return an id, or `nil` and a reason. The reason separates
+a bad argument from a full table. The tables hold 1,024 coroutines, 64
+collision handlers, 64 trigger handlers, 64 animation event handlers and 64
+pools of up to 1,024 entities each.
 The first refusal by a full table logs a Warning.
 
 `print` writes to the log, so its line shows in the editor's Log panel and
@@ -944,7 +945,8 @@ and `Quaternion` and Godot's `Vector3` and `Quaternion` are:
 `*` by a number, `/`, unary `-`, `==` and fields `.x`, `.y`, `.z`,
 `.w`. A value never changes; arithmetic makes a new one. `vec3` has
 `length`, `length_sq`, `normalized`, `dot`, `cross`, `distance`, `lerp`,
-`move_towards`, `exp_decay` and `smooth_damp`, and the constants
+`move_towards`, `exp_decay`, `smooth_damp` and `reflect(normal)`, which
+bounces a direction off a surface with that unit normal, and the constants
 `vec3.zero`, `one`, `up`, `down`, `left`, `right`, `forward` (-Z, the way
 a camera looks) and `back`. `quat` has `quat.euler(pitch, yaw, roll
 [, order])` in radians (the default order is YXZ, the Inspector's;

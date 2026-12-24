@@ -309,31 +309,6 @@ bool editor_primary_output_os_path(const char *sourceOsPath, char *out,
       sourceOsPath, out, size);
 }
 
-bool editor_retag_asset(const char *virtualPath,
-                        const content::AssetLabels &before,
-                        const content::AssetLabels &after) noexcept {
-  if ((virtualPath == nullptr) || (g_editorAssetService == nullptr) ||
-      (g_editorAssetService->catalog == nullptr)) {
-    return false;
-  }
-  content::AssetCatalog *catalog = g_editorAssetService->catalog;
-  const content::AssetId id = content::asset_id_for_path(catalog, virtualPath);
-  if (content::find_asset_metadata(catalog, id) == nullptr) {
-    return false;
-  }
-  for (std::size_t i = 0U; i < before.count; ++i) {
-    if (!content::asset_labels_has(after, before.names[i].data())) {
-      static_cast<void>(
-          content::remove_asset_tag(catalog, id, before.names[i].data()));
-    }
-  }
-  for (std::size_t i = 0U; i < after.count; ++i) {
-    static_cast<void>(
-        content::add_asset_tag(catalog, id, after.names[i].data()));
-  }
-  return true;
-}
-
 namespace {
 
 /// Builds the state struct from an already-registered material id; false

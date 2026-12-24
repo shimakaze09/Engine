@@ -109,13 +109,12 @@ void reset_anim_controllers() noexcept;
 /// them to the renderer, and stamps each component's paletteSlot.
 void update_animations(World &world, float dt) noexcept;
 
-/// Sets (or adds) a named parameter on the entity's animation component;
-/// false when the entity has no component or the parameter budget is full.
-bool set_anim_param(World &world, core::Entity entity, const char *name,
-                    float value) noexcept;
-
-/// Queues a parameter write applied at the start of the next
-/// update_animations call — the phase-safe entry point for scripts.
+/// Queues a write of the entity's named animation parameter, new or not. The
+/// next update_animations applies it before it looks at any transition, so
+/// scripts may call this from any phase. An entity without an animation
+/// component is passed over then, and a new parameter past
+/// AnimationComponent::kMaxParams is refused with a warning. False for an
+/// empty name or a full queue; a full one warns.
 bool queue_anim_param(core::Entity entity, const char *name,
                       float value) noexcept;
 

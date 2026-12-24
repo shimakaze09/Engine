@@ -1,9 +1,8 @@
 // Implements the asset catalog's table and the asset-id constructors: the
 // record store, which grows in pages up to a configured limit, its lookups
 // by id and identity, the write rules and the change generation, and the
-// tag, dependency and query logic. The path index is
-// asset_catalog_paths.cpp's; the mount walk that fills the catalog lives
-// in asset_catalog.cpp.
+// dependency and query logic. The path index is asset_catalog_paths.cpp's;
+// the mount walk that fills the catalog lives in asset_catalog.cpp.
 
 #include "engine/content/asset_catalog.h"
 
@@ -180,26 +179,15 @@ bool reserve_record(AssetCatalog *catalog) noexcept {
          grow_indexes(catalog);
 }
 
-/// True when `metadata` can be stored: a valid id, counts within their
-/// arrays, and every fixed-width string terminated. The strings are
-/// compared with strcmp downstream (asset_metadata_has_tag), so a
-/// caller-filled array without a terminator is refused here rather than
-/// read past its end there.
+/// True when `metadata` can be stored: a valid id, no more dependencies than
+/// its array holds, and a terminated path. The path is compared with strcmp
+/// downstream (find_assets_of_type), so a caller-filled array without a
+/// terminator is refused here rather than read past its end there.
 bool is_well_formed(const AssetMetadata &metadata) noexcept {
-  if ((metadata.assetId == kInvalidAssetId) ||
-      (metadata.tagCount > AssetMetadata::kMaxTags) ||
-      (metadata.dependencyCount > AssetMetadata::kMaxDependencies) ||
-      (std::memchr(metadata.filePath.data(), '\0',
-                   metadata.filePath.size()) == nullptr)) {
-    return false;
-  }
-  for (std::size_t i = 0U; i < metadata.tagCount; ++i) {
-    if (std::memchr(metadata.tags[i].data(), '\0',
-                    AssetMetadata::kMaxTagLength) == nullptr) {
-      return false;
-    }
-  }
-  return true;
+  return (metadata.assetId != kInvalidAssetId) &&
+         (metadata.dependencyCount <= AssetMetadata::kMaxDependencies) &&
+         (std::memchr(metadata.filePath.data(), '\0',
+                      metadata.filePath.size()) != nullptr);
 }
 
 /// True when a record other than `self` (kNoRecord for a new one) is at
@@ -356,123 +344,6 @@ const AssetMetadata *find_asset_metadata_by_ref(const AssetCatalog *catalog,
   return nullptr;
 }
 
-std::size_t find_duplicate_guid_records(const AssetCatalog *catalog,
-                                        const AssetMetadata **outRecords,
-                                        std::size_t capacity) noexcept {
-  if (catalog == nullptr) {
-    return 0U;
-  }
-  std::size_t found = 0U;
-  for (std::size_t i = 0U; i < catalog->recordCount; ++i) {
-    const AssetMetadata &record = record_at(*catalog, i);
-    if (!asset_ref_is_valid(record.ref)) {
-      continue;
-    }
-    // Only a full ref collision is a duplicate: two outputs of one
-    // source share its GUID by design and are told apart by local id.
-    bool collides = false;
-    for (std::size_t other = 0U; other < catalog->recordCount; ++other) {
-      if ((other != i) && (record_at(*catalog, other).ref == record.ref)) {
-        collides = true;
-        break;
-      }
-    }
-    if (!collides) {
-      continue;
-    }
-    if ((outRecords != nullptr) && (found < capacity)) {
-      outRecords[found] = &record;
-    }
-    ++found;
-  }
-  return found;
-}
-
-bool add_asset_tag(AssetCatalog *catalog, AssetId id,
-                   const char *tag) noexcept {
-  if ((catalog == nullptr) || (id == kInvalidAssetId) || (tag == nullptr)) {
-    return false;
-  }
-  const std::size_t found = find_record(catalog, id);
-  if (found == kNoRecord) {
-    return false;
-  }
-
-  ENGINE_ASSERT_MAIN_THREAD();
-  AssetMetadata &record = record_at(*catalog, found);
-  const std::size_t before = record.tagCount;
-  if (!asset_metadata_add_tag(&record, tag)) {
-    return false;
-  }
-  if (record.tagCount != before) {
-    ++catalog->generation;
-  }
-  return true;
-}
-
-bool remove_asset_tag(AssetCatalog *catalog, AssetId id,
-                      const char *tag) noexcept {
-  if ((catalog == nullptr) || (id == kInvalidAssetId) || (tag == nullptr)) {
-    return false;
-  }
-  const std::size_t found = find_record(catalog, id);
-  if (found == kNoRecord) {
-    return false;
-  }
-
-  ENGINE_ASSERT_MAIN_THREAD();
-  if (!asset_metadata_remove_tag(&record_at(*catalog, found), tag)) {
-    return false;
-  }
-  ++catalog->generation;
-  return true;
-}
-
-bool asset_has_tag(const AssetCatalog *catalog, AssetId id,
-                   const char *tag) noexcept {
-  if ((catalog == nullptr) || (id == kInvalidAssetId) || (tag == nullptr)) {
-    return false;
-  }
-  const AssetMetadata *record = find_asset_metadata(catalog, id);
-  return (record != nullptr) && asset_metadata_has_tag(record, tag);
-}
-
-std::size_t query_assets_by_tag(const AssetCatalog *catalog, const char *tag,
-                                AssetId *outIds, std::size_t maxIds) noexcept {
-  if ((catalog == nullptr) || (tag == nullptr) || (outIds == nullptr) ||
-      (maxIds == 0U)) {
-    return 0U;
-  }
-
-  std::size_t count = 0U;
-  for (std::size_t i = 0U; (i < catalog->recordCount) && (count < maxIds);
-       ++i) {
-    const AssetMetadata &record = record_at(*catalog, i);
-    if (asset_metadata_has_tag(&record, tag)) {
-      outIds[count++] = record.assetId;
-    }
-  }
-  return count;
-}
-
-std::size_t query_assets_by_type(const AssetCatalog *catalog,
-                                 AssetTypeTag typeTag, AssetId *outIds,
-                                 std::size_t maxIds) noexcept {
-  if ((catalog == nullptr) || (outIds == nullptr) || (maxIds == 0U)) {
-    return 0U;
-  }
-
-  std::size_t count = 0U;
-  for (std::size_t i = 0U; (i < catalog->recordCount) && (count < maxIds);
-       ++i) {
-    const AssetMetadata &record = record_at(*catalog, i);
-    if (record.typeTag == typeTag) {
-      outIds[count++] = record.assetId;
-    }
-  }
-  return count;
-}
-
 std::size_t find_assets_of_type(const AssetCatalog *catalog,
                                 AssetTypeTag typeTag, const char *query,
                                 AssetId *outIds, std::size_t maxIds) noexcept {
@@ -547,178 +418,31 @@ std::size_t get_dependencies(const AssetCatalog *catalog, AssetId id,
   return count;
 }
 
-bool add_asset_dependency(AssetCatalog *catalog, AssetId id,
-                          AssetId depId) noexcept {
-  if ((catalog == nullptr) || (id == kInvalidAssetId) ||
-      (depId == kInvalidAssetId)) {
-    return false;
-  }
-  const std::size_t found = find_record(catalog, id);
-  if (found == kNoRecord) {
-    return false;
-  }
-
-  ENGINE_ASSERT_MAIN_THREAD();
-  AssetMetadata &record = record_at(*catalog, found);
-  const std::size_t before = record.dependencyCount;
-  if (!asset_metadata_add_dependency(&record, depId)) {
-    return false;
-  }
-  if (record.dependencyCount != before) {
-    ++catalog->generation;
-  }
-  return true;
-}
-
 namespace {
 
-/// Longest dependency chain one traversal follows before reporting the
-/// graph as too deep.
-constexpr std::size_t kMaxDependencyDepth = 64U;
-
-/// Assets already visited during one traversal. A catalogued asset is
-/// marked by its record number in a bitset sized to the records the
-/// catalog held when the traversal began; an id with no record then, which
-/// includes one a load callback registers mid-traversal, is held in a side
-/// list instead.
-struct VisitedAssets final {
-  static constexpr std::size_t kMaxUnregistered = 256U;
+/// Which of a catalog's records one change notification has reached.
+struct ReachedRecords final {
   static constexpr std::size_t kMarkBits = 64U;
 
-  std::unique_ptr<std::uint64_t[]> recordMarks{};
-  std::size_t markedRecords = 0U;
-  AssetId unregistered[kMaxUnregistered] = {};
-  std::size_t unregisteredCount = 0U;
+  std::unique_ptr<std::uint64_t[]> marks{};
 
-  /// Sizes the bitset for `records` records; false when it cannot be
+  /// Sizes the set for `records` records; false when it cannot be
   /// allocated.
   bool reserve(std::size_t records) noexcept {
     const std::size_t words = (records + kMarkBits - 1U) / kMarkBits;
-    recordMarks.reset(new (std::nothrow)
-                          std::uint64_t[(words > 0U) ? words : 1U]());
-    markedRecords = records;
-    return recordMarks != nullptr;
+    marks.reset(new (std::nothrow) std::uint64_t[(words > 0U) ? words : 1U]());
+    return marks != nullptr;
+  }
+
+  /// Marks `record`; false when it was marked before.
+  bool add(std::size_t record) noexcept {
+    std::uint64_t &word = marks[record / kMarkBits];
+    const std::uint64_t bit = 1ULL << (record % kMarkBits);
+    const bool added = (word & bit) == 0ULL;
+    word |= bit;
+    return added;
   }
 };
-
-/// Whether the asset was already visited. `record` is the id's record
-/// number, or kNoRecord when the catalog holds none. The side list is
-/// scanned either way, because a callback that registers metadata can give
-/// an id a record it did not have when it was first visited.
-bool asset_visited(const VisitedAssets &visited, std::size_t record,
-                   AssetId id) noexcept {
-  if (record < visited.markedRecords) {
-    const std::uint64_t bit = 1ULL << (record % VisitedAssets::kMarkBits);
-    if ((visited.recordMarks[record / VisitedAssets::kMarkBits] & bit) !=
-        0ULL) {
-      return true;
-    }
-  }
-
-  for (std::size_t i = 0U; i < visited.unregisteredCount; ++i) {
-    if (visited.unregistered[i] == id) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-/// Records that the asset was visited. False only when an id outside the
-/// bitset finds the side list full: the caller reports that instead of
-/// continuing, because continuing would load an id shared by several
-/// dependents once per dependent.
-bool mark_asset_visited(VisitedAssets &visited, std::size_t record,
-                        AssetId id) noexcept {
-  if (record < visited.markedRecords) {
-    const std::uint64_t bit = 1ULL << (record % VisitedAssets::kMarkBits);
-    visited.recordMarks[record / VisitedAssets::kMarkBits] |= bit;
-    return true;
-  }
-
-  if (visited.unregisteredCount >= VisitedAssets::kMaxUnregistered) {
-    return false;
-  }
-
-  visited.unregistered[visited.unregisteredCount] = id;
-  ++visited.unregisteredCount;
-  return true;
-}
-
-/// State one traversal carries across the recursion: the catalog it walks,
-/// the callback and its user data, the ancestor chain cycles are detected
-/// against, and the assets already loaded.
-struct DependencyTraversal final {
-  AssetCatalog *catalog = nullptr;
-  bool (*loadCallback)(AssetId id, void *userData) = nullptr;
-  void *userData = nullptr;
-  AssetId visitStack[kMaxDependencyDepth] = {};
-  VisitedAssets visited{};
-};
-
-/// Depth-first dependency load: rejects cycles via the visit stack,
-/// skips assets already loaded this traversal, and loads every dependency
-/// before the asset itself.
-bool load_with_deps_recursive(DependencyTraversal &traversal, AssetId id,
-                              std::size_t visitDepth) noexcept {
-  for (std::size_t i = 0U; i < visitDepth; ++i) {
-    if (traversal.visitStack[i] == id) {
-      std::fprintf(stderr,
-                   "error: circular dependency detected for asset %016llx\n",
-                   static_cast<unsigned long long>(id));
-      return false;
-    }
-  }
-
-  if (visitDepth >= kMaxDependencyDepth) {
-    std::fprintf(stderr,
-                 "error: dependency chain exceeds maximum depth for asset "
-                 "%016llx\n",
-                 static_cast<unsigned long long>(id));
-    return false;
-  }
-
-  const std::size_t record = find_record(traversal.catalog, id);
-  if (asset_visited(traversal.visited, record, id)) {
-    return true;
-  }
-
-  traversal.visitStack[visitDepth] = id;
-
-  if (record != kNoRecord) {
-    // Copied: a load callback may register records, and the dependency
-    // list is read across those calls.
-    const AssetMetadata meta = record_at(*traversal.catalog, record);
-    for (std::size_t i = 0U; i < meta.dependencyCount; ++i) {
-      const AssetId depId = meta.dependencies[i];
-      if (depId == kInvalidAssetId) {
-        continue;
-      }
-
-      if (!load_with_deps_recursive(traversal, depId, visitDepth + 1U)) {
-        return false;
-      }
-    }
-  }
-
-  if (traversal.loadCallback != nullptr) {
-    if (!traversal.loadCallback(id, traversal.userData)) {
-      return false;
-    }
-  }
-
-  if (!mark_asset_visited(traversal.visited, record, id)) {
-    std::fprintf(stderr,
-                 "error: dependency traversal reached more than %zu assets "
-                 "with no metadata record, at %016llx; register their "
-                 "metadata so each loads exactly once\n",
-                 VisitedAssets::kMaxUnregistered,
-                 static_cast<unsigned long long>(id));
-    return false;
-  }
-
-  return true;
-}
 
 /// Whether `meta`'s dependency list records `id`.
 bool lists_dependency(const AssetMetadata &meta, AssetId id) noexcept {
@@ -785,14 +509,14 @@ std::size_t notify_asset_changed(const AssetCatalog *catalog, AssetId changed,
   }
 
   // Every dependent owns a record, so a record bitset remembers what was
-  // visited, and a queue of record numbers can never hold more than the
+  // reached, and a queue of record numbers can never hold more than the
   // catalog. The changed asset starts the walk by id: it may own no record.
   // The visitor may not register records, so the count holds throughout.
   const std::size_t records = catalog->recordCount;
-  VisitedAssets visited{};
+  ReachedRecords reached{};
   std::unique_ptr<std::uint32_t[]> queue(
       new (std::nothrow) std::uint32_t[(records > 0U) ? records : 1U]);
-  if (!visited.reserve(records) || (queue == nullptr)) {
+  if (!reached.reserve(records) || (queue == nullptr)) {
     core::log_message(core::LogLevel::Error, "assets",
                       "asset change notification could not allocate its "
                       "walk; dependents were not told");
@@ -802,19 +526,17 @@ std::size_t notify_asset_changed(const AssetCatalog *catalog, AssetId changed,
   std::size_t tail = 0U;
   const std::size_t changedRecord = find_record(catalog, changed);
   if (changedRecord != kNoRecord) {
-    static_cast<void>(mark_asset_visited(visited, changedRecord, changed));
+    static_cast<void>(reached.add(changedRecord));
   }
 
   AssetId cause = changed;
   for (;;) {
     for_each_dependent(*catalog, cause, [&](std::size_t record) noexcept {
-      const AssetId dependent = record_at(*catalog, record).assetId;
-      if (asset_visited(visited, record, dependent)) {
+      if (!reached.add(record)) {
         return;
       }
-      static_cast<void>(mark_asset_visited(visited, record, dependent));
       queue[tail++] = static_cast<std::uint32_t>(record);
-      visit(dependent, cause, userData);
+      visit(record_at(*catalog, record).assetId, cause, userData);
     });
     if (head == tail) {
       break;
@@ -822,29 +544,6 @@ std::size_t notify_asset_changed(const AssetCatalog *catalog, AssetId changed,
     cause = record_at(*catalog, queue[head++]).assetId;
   }
   return tail;
-}
-
-/// Loads the requested resource for with dependencies.
-bool load_with_dependencies(AssetCatalog *catalog, AssetId rootId,
-                            bool (*loadCallback)(AssetId id, void *userData),
-                            void *userData) noexcept {
-  if ((catalog == nullptr) || (rootId == kInvalidAssetId)) {
-    return false;
-  }
-
-  // The traversal's state lives in this frame and is threaded through the
-  // recursion by reference; its visited bitset is sized to the catalog.
-  DependencyTraversal traversal{};
-  traversal.catalog = catalog;
-  traversal.loadCallback = loadCallback;
-  traversal.userData = userData;
-  if (!traversal.visited.reserve(catalog->recordCount)) {
-    core::log_message(core::LogLevel::Error, "assets",
-                      "dependency load could not allocate its walk");
-    return false;
-  }
-
-  return load_with_deps_recursive(traversal, rootId, 0U);
 }
 
 // --- Asset identity constructors ---

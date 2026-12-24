@@ -437,26 +437,6 @@ LoadHandle load_asset_async(AssetStreamingQueue *queue, AssetId id,
   return LoadHandle{slot, req.generation};
 }
 
-/// Advances this system for the current frame or tick for load priority.
-bool update_load_priority(AssetStreamingQueue *queue, LoadHandle handle,
-                          LoadPriority newPriority) noexcept {
-  if ((queue == nullptr) || !handle.valid()) {
-    return false;
-  }
-
-  std::lock_guard<std::mutex> lock(queue->mutex);
-  if (!is_current_handle_unlocked(queue, handle)) {
-    return false;
-  }
-  LoadRequest &req = queue->requests[handle.index];
-  if (!req.occupied || (req.state != LoadingState::Queued)) {
-    return false;
-  }
-
-  req.priority = newPriority;
-  return true;
-}
-
 bool cancel_load(AssetStreamingQueue *queue, LoadHandle handle) noexcept {
   if ((queue == nullptr) || !handle.valid()) {
     return false;

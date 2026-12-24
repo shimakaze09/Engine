@@ -1,14 +1,14 @@
 {
  "files": {
-  "audio/src/audio.cpp": 1032,
+  "audio/src/audio.cpp": 1030,
   "core/src/json.cpp": 1909,
-  "physics/src/convex_hull.cpp": 1108,
+  "physics/src/convex_hull.cpp": 1051,
   "physics/src/narrow_phase.cpp": 1064,
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
   "runtime/include/engine/runtime/world.h": 1291,
   "runtime/src/engine_pipeline.cpp": 2014,
-  "runtime/src/scripting_bridge.cpp": 1188,
+  "runtime/src/scripting_bridge.cpp": 1171,
   "runtime/src/world_components.cpp": 1548,
   "scripting/src/dap_server.cpp": 1009,
   "scripting/src/entity_script_bindings.cpp": 1430
@@ -79,8 +79,8 @@
   },
   "core/src/bootstrap.cpp": {
    "initialize_core": {
-    "cognitive": [44],
-    "lines": [163]
+    "cognitive": [41],
+    "lines": [152]
    }
   },
   "core/src/command_line.cpp": {
@@ -104,11 +104,6 @@
    },
    "parent_directory_of": {
     "lines": [67]
-   }
-  },
-  "core/src/input_map.cpp": {
-   "input_mapper_end_frame": {
-    "cognitive": [31]
    }
   },
   "core/src/job_system.cpp": {
@@ -382,15 +377,6 @@
     "lines": [78]
    }
   },
-  "physics/src/contact_manifold.cpp": {
-   "manifold_add_contact": {
-    "parameters": [9]
-   },
-   "reduce_manifold": {
-    "cognitive": [26],
-    "lines": [84]
-   }
-  },
   "physics/src/contact_resolution.cpp": {
    "apply_velocity_impulse": {
     "cognitive": [74],
@@ -411,7 +397,7 @@
    },
    "resolve_manifold_contact": {
     "cognitive": [150],
-    "lines": [291],
+    "lines": [290],
     "nesting": [5],
     "parameters": [19]
    },
@@ -754,7 +740,7 @@
    },
    "update_animations": {
     "cognitive": [40],
-    "lines": [138],
+    "lines": [137],
     "nesting": [5]
    }
   },
@@ -901,7 +887,7 @@
   },
   "runtime/src/scripting_bridge.cpp": {
    "make_scripting_runtime_services": {
-    "lines": [75]
+    "lines": [73]
    },
    "scripting_get_active_camera": {
     "parameters": [8]

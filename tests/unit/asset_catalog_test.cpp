@@ -146,8 +146,7 @@ bool has_path_and_type(const engine::content::AssetCatalog &store,
 
 std::size_t count_of_type(const engine::content::AssetCatalog &store,
                           engine::content::AssetTypeTag tag) noexcept {
-  engine::content::AssetId ids[64] = {};
-  return engine::content::query_assets_by_type(&store, tag, ids, 64U);
+  return engine::content::find_assets_of_type(&store, tag, "", nullptr, 0U);
 }
 
 /// Every built-in mesh is catalogued as a Mesh at its "builtin://" path,
@@ -216,15 +215,15 @@ void test_invalid_arguments(engine::content::AssetCatalog *store) noexcept {
 void test_walk(engine::content::AssetCatalog *store) noexcept {
   using engine::content::AssetTypeTag;
 
-  // A loader registered this mesh first, with a tag the walk must keep.
+  // A loader registered this mesh first, and the walk must keep its record.
   engine::content::AssetMetadata authored{};
   authored.assetId =
       engine::content::make_asset_id_from_path("kit/props/coin.mesh");
   authored.typeTag = AssetTypeTag::Mesh;
   engine::content::write_metadata_path(&authored.filePath,
                                        "kit/props/coin.mesh");
-  check(engine::content::asset_metadata_add_tag(&authored, "authored") &&
-            engine::content::register_asset_metadata(store, authored),
+  authored.fileSize = 77U;
+  check(engine::content::register_asset_metadata(store, authored),
         "the pre-registered record is in place");
 
   const engine::content::MountRegistration first =
@@ -236,8 +235,10 @@ void test_walk(engine::content::AssetCatalog *store) noexcept {
 
   check(has_path_and_type(*store, "kit/props/coin.mesh", AssetTypeTag::Mesh),
         "coin.mesh is a Mesh under the mount prefix");
-  check(engine::content::asset_has_tag(store, authored.assetId, "authored"),
-        "the pre-registered record keeps its tag");
+  const engine::content::AssetMetadata *kept =
+      engine::content::find_asset_metadata(store, authored.assetId);
+  check((kept != nullptr) && (kept->fileSize == 77U),
+        "the pre-registered record keeps what the loader put in it");
   check(has_path_and_type(*store, "kit/sub/deep/log.mesh", AssetTypeTag::Mesh),
         "a nested mesh keeps its full relative path");
   check(has_path_and_type(*store, "kit/textures/Grass.PNG",
@@ -395,7 +396,7 @@ void test_identity_survives_relocation() noexcept {
     g_tests.fail("the identity store could be allocated");
     return;
   }
-  static_cast<void>(walk(store.get()));
+  const engine::content::MountRegistration first = walk(store.get());
 
   // A source-policy asset is the primary asset of its own GUID.
   const engine::content::AssetMetadata *scriptRecord =
@@ -443,8 +444,7 @@ void test_identity_survives_relocation() noexcept {
             (clipRecord != meshRecord),
         "three outputs of one source are three distinct references");
 
-  check(engine::content::find_duplicate_guid_records(store.get(), nullptr,
-                                                     0U) == 0U,
+  check(first.duplicateRefs == 0U,
         "a tree with one sidecar per source has no duplicate identity");
 
   // Rename: the file and its sidecar move together, so the GUID does not.
@@ -499,12 +499,11 @@ void test_identity_survives_relocation() noexcept {
           "a case-only rename is a real rename where case is significant");
   }
 
-  // Editing the bytes changes the content hash and nothing else.
-  const engine::content::ContentHash before =
-      engine::content::make_content_hash("x", 1U);
-  const engine::content::ContentHash after =
-      engine::content::make_content_hash("edited", 6U);
-  check(!(before == after), "an edit changes the content hash");
+  {
+    std::ofstream edited(root / "gameplay" / scriptSpelling, std::ios::binary);
+    edited << "edited";
+    check(edited.good(), "the script is edited");
+  }
   static_cast<void>(walk(store.get()));
   check(find_asset_metadata_by_ref(
             store.get(), engine::content::asset_ref_primary(script)) != nullptr,
@@ -521,11 +520,8 @@ void test_identity_survives_relocation() noexcept {
   std::filesystem::copy_file(recasedSidecar, root / "scripts/dash.lua.meta",
                              std::filesystem::copy_options::overwrite_existing,
                              ec);
-  static_cast<void>(walk(store.get()));
-  const engine::content::AssetMetadata *records[8] = {};
-  const std::size_t duplicates =
-      engine::content::find_duplicate_guid_records(store.get(), records, 8U);
-  check(!ec && (duplicates >= 2U),
+  const engine::content::MountRegistration copied = walk(store.get());
+  check(!ec && !copied.ok && (copied.duplicateRefs == 2U),
         "a copied sidecar is reported as a duplicate identity");
 
   std::filesystem::remove_all(kIdentityRoot, ec);
@@ -857,83 +853,6 @@ void test_large_project_mounts_whole() noexcept {
 
 } // namespace
 
-/// Runs this executable or test program.
-/// An author's labels, kept in the source's sidecar, become the record's
-/// tags when the mount walk catalogues it: queryable by tag, added beside
-/// the tags a loader gave a record it registered first, never clearing
-/// them, and removable one at a time.
-void test_labels_become_tags() noexcept {
-  constexpr const char *kLabelRoot = "asset_catalog_label_root";
-  std::error_code ec{};
-  std::filesystem::remove_all(kLabelRoot, ec);
-  const std::filesystem::path root(kLabelRoot);
-  engine::content::AssetSidecar labelled{};
-  labelled.guid = engine::content::generate_asset_guid();
-  engine::content::AssetSidecar plain{};
-  plain.guid = engine::content::generate_asset_guid();
-  const bool built =
-      write_file(root / "textures/rock.png") &&
-      write_file(root / "scripts/hop.lua") &&
-      engine::content::asset_labels_add(&labelled.labels, "env") &&
-      engine::content::asset_labels_add(&labelled.labels, "Rock") &&
-      engine::content::write_asset_sidecar(
-          (root / "textures/rock.png").string().c_str(), labelled) &&
-      engine::content::write_asset_sidecar(
-          (root / "scripts/hop.lua").string().c_str(), plain);
-  if (!built) {
-    g_tests.fail("the label tree could be written");
-    return;
-  }
-
-  std::unique_ptr<engine::content::AssetCatalog> store(
-      new (std::nothrow) engine::content::AssetCatalog());
-  if (store == nullptr) {
-    g_tests.fail("the label store could be allocated");
-    return;
-  }
-  // A loader registered the script first, with a tag of its own.
-  const engine::content::AssetId script =
-      engine::content::make_asset_id_from_path("kit/scripts/hop.lua");
-  engine::content::AssetMetadata early{};
-  early.assetId = script;
-  early.typeTag = engine::content::AssetTypeTag::Script;
-  engine::content::write_metadata_path(&early.filePath, "kit/scripts/hop.lua");
-  check(engine::content::asset_metadata_add_tag(&early, "loader") &&
-            engine::content::register_asset_metadata(store.get(), early),
-        "the script's record is in place before the walk");
-  // Its sidecar gains a label only now, so the walk meets it already known.
-  check(engine::content::asset_labels_add(&plain.labels, "gameplay") &&
-            engine::content::write_asset_sidecar(
-                (root / "scripts/hop.lua").string().c_str(), plain),
-        "the script is labelled");
-
-  static_cast<void>(engine::content::register_mounted_assets(
-      store.get(), kPrefix, kLabelRoot));
-  const engine::content::AssetId rock =
-      engine::content::make_asset_id_from_path("kit/textures/rock.png");
-  engine::content::AssetId hits[4] = {};
-  check(engine::content::asset_has_tag(store.get(), rock, "env") &&
-            engine::content::asset_has_tag(store.get(), rock, "Rock") &&
-            (engine::content::query_assets_by_tag(store.get(), "Rock", hits,
-                                                  4U) == 1U) &&
-            (hits[0] == rock),
-        "a labelled source's labels are its tags after the walk");
-  check(engine::content::asset_has_tag(store.get(), script, "gameplay") &&
-            engine::content::asset_has_tag(store.get(), script, "loader"),
-        "a record known before the walk gains its labels and keeps its tag");
-
-  const std::uint64_t before = store->generation;
-  check(engine::content::remove_asset_tag(store.get(), rock, "env") &&
-            !engine::content::asset_has_tag(store.get(), rock, "env") &&
-            engine::content::asset_has_tag(store.get(), rock, "Rock") &&
-            (store->generation != before),
-        "a tag is removed, the rest kept, and the catalog notices");
-  check(!engine::content::remove_asset_tag(store.get(), rock, "env") &&
-            !engine::content::remove_asset_tag(store.get(), 0U, "Rock"),
-        "removing an absent tag or from an unknown id does nothing");
-  std::filesystem::remove_all(kLabelRoot, ec);
-}
-
 /// A package's asset that claims the identity of an asset in a mount
 /// catalogued before it (the project's, here) fails the package's walk,
 /// naming it; the project's own keeps resolving to the project's asset,
@@ -1058,6 +977,7 @@ void test_hidden_content_path() noexcept {
         "an empty or null path is not hidden");
 }
 
+/// Runs this executable or test program.
 int main() {
   if (!build_tree()) {
     g_tests.fail("the temporary asset tree could be written");
@@ -1082,7 +1002,6 @@ int main() {
   test_cook_dependencies_become_edges();
   test_a_dependency_takes_its_files_spelling();
   test_large_project_mounts_whole();
-  test_labels_become_tags();
   test_identity_claimed_across_mounts();
   test_tilde_folders_are_not_assets();
   test_hidden_content_path();

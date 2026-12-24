@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "anim_cook.h"
+#include "engine/core/hash.h"
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
 #include "engine/renderer/command_buffer.h"
@@ -237,10 +238,9 @@ int check_controller_plays_every_state(const char *name,
   }
   engine::runtime::update_animations(*world, kFixedDt);
   for (std::size_t state = 0U; state < shape.states; ++state) {
-    if ((state > 0U) &&
-        !engine::runtime::set_anim_param(*world, entity, "step",
-                                         static_cast<float>(state))) {
-      std::puts("set_anim_param failed");
+    if ((state > 0U) && !engine::runtime::queue_anim_param(
+                            entity, "step", static_cast<float>(state))) {
+      std::puts("queue_anim_param failed");
       return 1;
     }
     if (state > 0U) {
@@ -365,10 +365,56 @@ int check_every_component_binds_its_own_controller() {
   return 0;
 }
 
+/// Warnings on the animation channel while the sink is registered.
+std::size_t g_warningCount = 0U;
+
+void count_warnings(engine::core::LogLevel level, const char *channel,
+                    const char *, void *) noexcept {
+  if ((level == engine::core::LogLevel::Warning) &&
+      (std::strcmp(channel, "animation") == 0)) {
+    ++g_warningCount;
+  }
+}
+
+/// The component's value of a named parameter, or null when it has none.
+const float *param_value(const AnimationComponent &component,
+                         const char *name) {
+  const std::uint32_t hash = engine::core::fnv1a_32(name);
+  for (std::uint32_t i = 0U; i < component.paramCount; ++i) {
+    if (component.params[i].nameHash == hash) {
+      return &component.params[i].value;
+    }
+  }
+  return nullptr;
+}
+
+/// True when the component holds param_0 to param_<kMaxParams - 1>, each at
+/// its own number, and so no parameter besides them.
+bool holds_every_param(const AnimationComponent *component) {
+  if ((component == nullptr) ||
+      (component->paramCount != AnimationComponent::kMaxParams)) {
+    return false;
+  }
+  char name[32] = {};
+  for (std::size_t i = 0U; i < AnimationComponent::kMaxParams; ++i) {
+    std::snprintf(name, sizeof(name), "param_%zu", i);
+    const float *value = param_value(*component, name);
+    if ((value == nullptr) || (*value != static_cast<float>(i))) {
+      std::printf("parameter %zu is gone or changed\n", i);
+      return false;
+    }
+  }
+  return true;
+}
+
 /// EXPECTATION: a component drives kMaxParams distinct parameters, more
-/// than the eight a character controller outgrew; one more is refused
-/// while every existing one still updates.
+/// than the eight a character controller outgrew; one more is refused, with
+/// a warning and none of the others touched, and every existing one still
+/// updates.
 int check_parameter_budget() {
+  engine::runtime::reset_anim_controllers();
+  const std::string path =
+      write_controller("anim_capacity_params", ControllerShape{});
   std::unique_ptr<engine::runtime::World> world(new (std::nothrow)
                                                     engine::runtime::World());
   if (world == nullptr) {
@@ -378,33 +424,54 @@ int check_parameter_budget() {
   const auto entity = world->create_entity();
   AnimationComponent component{};
   std::snprintf(component.controllerPath, sizeof(component.controllerPath),
-                "%s", "animcap/params.animctrl");
-  if (!world->add_animation_component(entity, component)) {
+                "%s", path.c_str());
+  if (path.empty() || !world->add_animation_component(entity, component)) {
     return 1;
   }
   static_assert(AnimationComponent::kMaxParams > 8U);
   char name[32] = {};
   for (std::size_t i = 0U; i < AnimationComponent::kMaxParams; ++i) {
     std::snprintf(name, sizeof(name), "param_%zu", i);
-    if (!engine::runtime::set_anim_param(*world, entity, name,
-                                         static_cast<float>(i))) {
-      std::printf("parameter %zu was refused\n", i);
+    if (!engine::runtime::queue_anim_param(entity, name,
+                                           static_cast<float>(i))) {
+      std::printf("parameter %zu was not queued\n", i);
       return 1;
     }
   }
-  if (engine::runtime::set_anim_param(*world, entity, "one_past", 1.0F)) {
+  engine::runtime::update_animations(*world, kFixedDt);
+  if (!holds_every_param(world->get_animation_component_ptr(entity))) {
+    std::puts("a parameter within the budget was refused");
+    return 1;
+  }
+
+  g_warningCount = 0U;
+  const bool sinkOk = engine::core::log_register_sink(&count_warnings, nullptr);
+  bool queued = engine::runtime::queue_anim_param(entity, "one_past", 1.0F);
+  engine::runtime::update_animations(*world, kFixedDt);
+  if (sinkOk) {
+    engine::core::log_unregister_sink(&count_warnings, nullptr);
+  }
+  if (!queued ||
+      !holds_every_param(world->get_animation_component_ptr(entity))) {
     std::puts("a parameter past the budget was accepted");
     return 1;
   }
-  if (!engine::runtime::set_anim_param(*world, entity, "param_0", 5.0F)) {
+  if (!sinkOk || (g_warningCount != 1U)) {
+    std::printf("the refused parameter logged %zu warnings\n", g_warningCount);
+    return 1;
+  }
+
+  queued = engine::runtime::queue_anim_param(entity, "param_0", 5.0F);
+  engine::runtime::update_animations(*world, kFixedDt);
+  const AnimationComponent *live = world->get_animation_component_ptr(entity);
+  const float *updated =
+      (live != nullptr) ? param_value(*live, "param_0") : nullptr;
+  if (!queued || (updated == nullptr) || (*updated != 5.0F)) {
     std::puts("an existing parameter could not be updated at the budget");
     return 1;
   }
-  const AnimationComponent *live = world->get_animation_component_ptr(entity);
-  return ((live != nullptr) &&
-          (live->paramCount == AnimationComponent::kMaxParams))
-             ? 0
-             : 1;
+  engine::renderer::set_skin_palettes(nullptr, 0U);
+  return 0;
 }
 
 /// EXPECTATION: kMaxAnimControllers distinct controllers load into distinct

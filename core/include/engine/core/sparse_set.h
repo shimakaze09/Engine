@@ -263,12 +263,6 @@ public:
   static_assert(HasIndexMember<EntityType>,
                 "EntityType must have a uint32_t index member");
 
-  /// Removes every entry and resets the lookup index.
-  void clear() noexcept {
-    m_index.clear();
-    m_count = 0U;
-  }
-
   /// Inserts or overwrites the component for an entity across all states.
   /// A slot held under an older generation of the same index is adopted:
   /// distinct generations of one index cannot both be alive, so the newer

@@ -58,11 +58,4 @@ bool ServiceLocator::remove_raw(TypeId id) noexcept {
   return false;
 }
 
-void ServiceLocator::clear() noexcept {
-  for (std::size_t i = 0U; i < m_count; ++i) {
-    m_entries[i] = {};
-  }
-  m_count = 0U;
-}
-
 } // namespace engine::core

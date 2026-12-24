@@ -75,10 +75,10 @@ static void test_sound_generation_wraps_skipping_zero() noexcept {
 static void test_double_init_and_shutdown() {
   using namespace engine::audio;
   // init may fail in CI (no audio device) — either result is acceptable.
-  const bool first = initialize_audio();
+  const bool first = initialize_audio(AudioConfig{});
   if (first) {
     // Double init should succeed.
-    TEST_ASSERT(initialize_audio());
+    TEST_ASSERT(initialize_audio(AudioConfig{}));
     shutdown_audio();
   }
   // Double shutdown is safe.
@@ -157,7 +157,7 @@ static void test_extended_api_without_init() {
 /// succeeds.
 static void test_bus_volume_roundtrip() {
   using namespace engine::audio;
-  if (!initialize_audio()) {
+  if (!initialize_audio(AudioConfig{})) {
     g_tests.skip("bus volume roundtrip (no audio device)");
     return;
   }
@@ -197,7 +197,7 @@ static void test_out_of_range_bus_rejected() {
   set_bus_volume(forgedBus, 123.0F);
   TEST_ASSERT(bus_volume(forgedBus) == 1.0F);
 
-  if (initialize_audio()) {
+  if (initialize_audio(AudioConfig{})) {
     set_bus_volume(AudioBus::Sfx, 0.5F);
     set_bus_volume(forgedBus, 123.0F);
     TEST_ASSERT(bus_volume(forgedBus) == 1.0F);
@@ -213,7 +213,7 @@ static void test_out_of_range_bus_rejected() {
 /// fail in CI (no audio device) — checks run only when it succeeds.
 static void test_master_volume_stored() {
   using namespace engine::audio;
-  if (!initialize_audio()) {
+  if (!initialize_audio(AudioConfig{})) {
     g_tests.skip("master volume stored (no audio device)");
     return;
   }
@@ -242,7 +242,7 @@ static void test_master_volume_stored() {
 /// like the other live-engine tests.
 static void test_invalid_inputs_rejected() {
   using namespace engine::audio;
-  if (!initialize_audio()) {
+  if (!initialize_audio(AudioConfig{})) {
     g_tests.skip("invalid inputs rejected (no audio device)");
     return;
   }
@@ -299,7 +299,7 @@ static void test_decode_budgets() {
   TEST_ASSERT(engine::core::vfs_file_size("audiotest/normal.wav", &measured));
   TEST_ASSERT(measured == kFileBytes);
 
-  if (!initialize_audio()) {
+  if (!initialize_audio(AudioConfig{})) {
     engine::core::shutdown_vfs();
     fs::remove_all(scratch, ec);
     g_tests.skip("decode budgets (no audio device)");
@@ -393,7 +393,7 @@ static void test_registry_boundaries() {
   }
   TEST_ASSERT(engine::core::initialize_vfs());
   TEST_ASSERT(engine::core::mount("audioreg", scratch.string().c_str()));
-  if (!initialize_audio()) {
+  if (!initialize_audio(AudioConfig{})) {
     engine::core::shutdown_vfs();
     fs::remove_all(scratch, ec);
     g_tests.skip("registry boundaries (no audio device)");
@@ -540,7 +540,7 @@ void test_positional_attenuation() noexcept {
     std::error_code removeError{};
     fs::remove_all(scratch, removeError);
   };
-  if (!initialize_audio()) {
+  if (!initialize_audio(AudioConfig{})) {
     engine::core::shutdown_vfs();
     fs::remove_all(scratch, ec);
     g_tests.skip("inaudible one-shots are culled (no audio device)");

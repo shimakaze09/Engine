@@ -204,7 +204,7 @@ constexpr ScriptFunction kEngineFunctions[] = {
     {"set_anim_param", &lua_engine_set_anim_param,
      "fun(entity: Entity, name: string, value: number): boolean"},
     {"on_anim_event_handler", &lua_engine_on_anim_event_register,
-     "fun(callback: function): integer?"},
+     "fun(callback: fun(entity: Entity?, event: string)): integer?, string?"},
     {"remove_anim_event_handler", &lua_engine_remove_anim_event_handler,
 
      "fun(handler: integer)"},
@@ -679,16 +679,6 @@ const core::SimulationClock &simulation_clock() noexcept { return g_clock; }
 
 void dispatch_timers() noexcept {
   ENGINE_ASSERT_MAIN_THREAD();
-  dispatch_lua_timers(lua_state());
-}
-
-void tick_timers() noexcept {
-  // Advance and dispatch in one call, for a caller outside the fixed
-  // step: the pipeline advances per step and dispatches per frame
-  // instead, so this is what a test or tool stepping a world by hand
-  // uses. The delta is the published clock's, which is the time the
-  // world actually advanced.
-  advance_lua_timers(lua_state(), static_cast<float>(g_clock.deltaSeconds));
   dispatch_lua_timers(lua_state());
 }
 

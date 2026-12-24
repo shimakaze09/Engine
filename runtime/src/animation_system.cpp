@@ -379,13 +379,13 @@ bool parse_controller(const char *virtualPath,
   return ok;
 }
 
-/// Writes (or adds) a parameter by hash; false when the budget is full.
-bool set_param_by_hash(AnimationComponent &component, std::uint32_t nameHash,
+/// Writes a parameter by hash, adding a new one while the budget has room.
+void set_param_by_hash(AnimationComponent &component, std::uint32_t nameHash,
                        float value) noexcept {
   for (std::uint32_t i = 0U; i < component.paramCount; ++i) {
     if (component.params[i].nameHash == nameHash) {
       component.params[i].value = value;
-      return true;
+      return;
     }
   }
   if (component.paramCount >= AnimationComponent::kMaxParams) {
@@ -395,11 +395,10 @@ bool set_param_by_hash(AnimationComponent &component, std::uint32_t nameHash,
                         "an animation component already drives its maximum "
                         "of parameters; a new parameter was refused");
     }
-    return false;
+    return;
   }
   component.params[component.paramCount] = AnimParam{nameHash, value};
   ++component.paramCount;
-  return true;
 }
 
 /// Current value of a named parameter on the component (0 when unset).
@@ -631,8 +630,7 @@ void update_animations(World &world, float dt) noexcept {
     AnimationComponent *component =
         world.get_animation_component_ptr(pending.entity);
     if (component != nullptr) {
-      static_cast<void>(
-          set_param_by_hash(*component, pending.nameHash, pending.value));
+      set_param_by_hash(*component, pending.nameHash, pending.value);
     }
   }
   g_pendingParamCount = 0U;
@@ -759,18 +757,6 @@ void update_animations(World &world, float dt) noexcept {
   });
 
   renderer::set_skin_palettes(palettes, paletteCount);
-}
-
-bool set_anim_param(World &world, core::Entity entity, const char *name,
-                    float value) noexcept {
-  if ((name == nullptr) || (name[0] == '\0')) {
-    return false;
-  }
-  AnimationComponent *component = world.get_animation_component_ptr(entity);
-  if (component == nullptr) {
-    return false;
-  }
-  return set_param_by_hash(*component, core::fnv1a_32(name), value);
 }
 
 bool queue_anim_param(core::Entity entity, const char *name,

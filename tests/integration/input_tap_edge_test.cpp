@@ -70,18 +70,6 @@ bool push_gamepad_button(std::uint8_t button, bool down) noexcept {
   return SDL_PushEvent(&event);
 }
 
-int g_actionPresses = 0;
-int g_actionReleases = 0;
-
-void count_action(const char * /*name*/, bool pressed,
-                  void * /*userData*/) noexcept {
-  if (pressed) {
-    ++g_actionPresses;
-  } else {
-    ++g_actionReleases;
-  }
-}
-
 } // namespace
 
 /// Runs this executable or test program.
@@ -177,14 +165,20 @@ int main() {
     binding.code = kW;
     CHECK(engine::core::add_input_action("jump", &binding, 1U),
           "register a jump action on W");
-    CHECK(engine::core::set_action_callback("jump", &count_action, nullptr),
-          "watch the jump action");
     CHECK(push_key(SDL_SCANCODE_W, true, false), "tap W for jump: down");
     CHECK(push_key(SDL_SCANCODE_W, false, false), "tap W for jump: up");
     CHECK(pipeline.execute_frame(), "the jump tap frame");
-    CHECK(g_actionPresses == 1, "a tapped action fires its press once");
+    CHECK(engine::core::is_mapped_action_pressed("jump") &&
+              !engine::core::is_mapped_action_released("jump"),
+          "a tapped action presses in its frame");
     CHECK(pipeline.execute_frame(), "the frame after the jump tap");
-    CHECK(g_actionReleases == 1, "and its release on the next frame");
+    CHECK(engine::core::is_mapped_action_released("jump") &&
+              !engine::core::is_mapped_action_pressed("jump"),
+          "and releases in the next one");
+    CHECK(pipeline.execute_frame(), "the frame after the release");
+    CHECK(!engine::core::is_mapped_action_released("jump") &&
+              !engine::core::is_mapped_action_pressed("jump"),
+          "neither edge lingers");
 
     pipeline.teardown();
   }

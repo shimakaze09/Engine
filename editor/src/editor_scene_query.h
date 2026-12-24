@@ -111,11 +111,6 @@ struct SceneIconMetrics final {
 /// a positive finite number counts as 1.
 SceneIconMetrics scene_icon_metrics(float uiScale, float iconScale) noexcept;
 
-/// True when `entity` is shown as an icon: it has a light component of
-/// any kind, or a camera.
-bool entity_has_icon(const runtime::World &world,
-                     runtime::Entity entity) noexcept;
-
 /// The icons of every light and camera in front of the eye and within the
 /// view under `viewProjection`, in entity order, at most `capacity`. A
 /// light sits where runtime::light_world_pose puts it, a camera at its

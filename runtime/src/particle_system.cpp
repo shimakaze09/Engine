@@ -609,9 +609,7 @@ math::Vec4 particle_color_at(const ParticleSystemDesc &desc, float t) noexcept {
   if (weight <= 0.0F) {
     return a;
   }
-  const math::Vec4 &b = desc.colorKeys[index + 1U].color;
-  return math::Vec4(a.x + ((b.x - a.x) * weight), a.y + ((b.y - a.y) * weight),
-                    a.z + ((b.z - a.z) * weight), a.w + ((b.w - a.w) * weight));
+  return math::lerp(a, desc.colorKeys[index + 1U].color, weight);
 }
 
 float particle_size_scale_at(const ParticleSystemDesc &desc, float t) noexcept {

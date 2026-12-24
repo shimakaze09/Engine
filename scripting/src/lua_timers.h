@@ -31,9 +31,7 @@ void cancel_lua_timer(std::uint32_t timerId) noexcept;
 /// Releases Lua timer refs and clears the bound world's timers.
 void clear_lua_timer_bindings(lua_State *fallbackState) noexcept;
 
-/// Rewires restored Lua timers and advances the current world timer manager.
-void advance_lua_timers(lua_State *state, float deltaSeconds) noexcept;
-/// Runs the callbacks an advance marked as due.
+/// Runs the callbacks of the bound world's timers that came due.
 void dispatch_lua_timers(lua_State *state) noexcept;
 
 /// Count of live Lua registry refs held by timer callbacks (test/production

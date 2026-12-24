@@ -50,8 +50,6 @@
 
 #include "engine/editor/command_history.h"
 
-#include <stb_image.h>
-
 #include "editor_action_commands.h"
 #include "editor_scene_view_commands.h"
 #include "editor_agent_edits.h"

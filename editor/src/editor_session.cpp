@@ -668,12 +668,6 @@ bool world_can_load_scene() noexcept {
          (session.world->current_phase() == runtime::WorldPhase::Input);
 }
 
-/// Returns whether the default scene file is available on disk.
-bool default_scene_file_exists() noexcept {
-  std::error_code ec{};
-  return std::filesystem::is_regular_file(editor_scene_path(), ec) && !ec;
-}
-
 bool capture_play_snapshot() noexcept {
   if (editor_session().world == nullptr) {
     return false;

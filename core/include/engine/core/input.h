@@ -42,8 +42,8 @@ void end_input_frame() noexcept;
 // (engine_integration_input_replay).
 //
 // Only the step snapshots are recorded: what on_fixed_tick and the mapper
-// read inside a step. Per-frame queries (on_tick, touch, the event bus)
-// answer from the live devices during a replay, as they always do.
+// read inside a step. Per-frame queries (on_tick, touch) answer from the
+// live devices during a replay, as they always do.
 //
 // The log is a versioned binary document (docs/architecture.md,
 // "Serialization"). A recording streams through a fixed ring into a staged
@@ -128,8 +128,8 @@ bool register_axis(const char *name, KeyScancode negativeKey,
 float axis_value(const char *name) noexcept;
 
 // Clears run-scoped gameplay registrations — script-registered actions and
-// axes plus the action/touch callback tables that carry script-owned
-// userData — while keeping device state and the persisted bindings.
+// axes plus the touch callback tables that carry script-owned userData —
+// while keeping device state and the persisted bindings.
 // EnginePipeline::teardown calls it so no binding outlives its run.
 void clear_gameplay_bindings() noexcept;
 

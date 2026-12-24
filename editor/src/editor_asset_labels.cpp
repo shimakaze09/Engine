@@ -1,5 +1,5 @@
 // Implements asset labels in the editor: the sidecar read-modify-write, the
-// follow-up to the index and the catalog, and the label row.
+// follow-up to the index, and the label row.
 
 #include "editor_asset_labels.h"
 
@@ -14,8 +14,6 @@
 
 #include "engine/content/asset_sidecar.h"
 #include "engine/core/logging.h"
-#include "engine/runtime/editor_asset_service.h"
-#include "engine/runtime/editor_bridge.h"
 
 #include <cfloat>
 #include <cstdio>
@@ -29,7 +27,7 @@ namespace {
 /// to the asset they were typed for and are cleared when it changes.
 struct LabelEditState final {
   char assetOsPath[kMaxAssetIndexPath] = {};
-  char typed[content::AssetMetadata::kMaxTagLength + 8U] = {};
+  char typed[content::AssetLabels::kMaxLength + 9U] = {};
   const char *problem = nullptr;
 };
 LabelEditState g_edit{};
@@ -70,7 +68,6 @@ bool save_asset_labels(const char *assetOsPath,
                                    "there is nowhere to keep them");
     return false;
   }
-  const content::AssetLabels before = sidecar.labels;
   sidecar.labels = labels;
   if (!content::write_asset_sidecar(assetOsPath, sidecar)) {
     log_label_problem(assetOsPath, "the sidecar could not be written; the "
@@ -78,13 +75,6 @@ bool save_asset_labels(const char *assetOsPath,
     return false;
   }
   static_cast<void>(set_asset_index_labels(assetOsPath, labels));
-  const AssetIndexEntry *entry = asset_index_listed(assetOsPath);
-  if ((entry != nullptr) && (entry->virtualPath[0] != '\0')) {
-    // The catalog may not know the asset (no runtime service in a tool,
-    // or an asset outside the mount); the sidecar is the truth either way.
-    static_cast<void>(
-        runtime::editor_retag_asset(entry->virtualPath, before, labels));
-  }
   return true;
 }
 

@@ -99,18 +99,19 @@ static bool test_remove() noexcept {
   return true;
 }
 
-static bool test_clear() noexcept {
+static bool test_remove_all() noexcept {
   engine::core::ServiceLocator loc;
   AudioSystem audio;
   PhysicsWorld physics;
 
   loc.register_service<AudioSystem>(&audio);
   loc.register_service<PhysicsWorld>(&physics);
-  loc.clear();
+  check(loc.remove_service<AudioSystem>(), "audio removed");
+  check(loc.remove_service<PhysicsWorld>(), "physics removed");
 
-  check(loc.count() == 0U, "count is 0 after clear");
-  check(!loc.has_service<AudioSystem>(), "audio gone after clear");
-  check(!loc.has_service<PhysicsWorld>(), "physics gone after clear");
+  check(loc.count() == 0U, "count is 0 once every service is removed");
+  check(!loc.has_service<AudioSystem>(), "audio gone");
+  check(!loc.has_service<PhysicsWorld>(), "physics gone");
   return true;
 }
 
@@ -153,7 +154,7 @@ int main() {
   test_overwrite();
   test_multiple_types();
   test_remove();
-  test_clear();
+  test_remove_all();
   test_type_safety();
   test_register_null_service();
 

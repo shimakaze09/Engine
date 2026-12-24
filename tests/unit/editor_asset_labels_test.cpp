@@ -3,30 +3,22 @@
 // none), the Assets search keeps entries carrying every "l:<label>" term,
 // matched without case and across folders, with the rest of the query
 // still a name search, and a label edit writes the sidecar (keeping its
-// import settings), updates the index so the search sees it at once, and
-// moves the catalog's tags from the old labels to the new while leaving
-// other tags alone. An asset with no sidecar is refused with nothing
-// written.
+// import settings) and updates the index, so the search sees it at once. An
+// asset with no sidecar is refused with nothing written.
 
 #include "editor_asset_index.h"
 #include "editor_asset_labels.h"
 
-#include "engine/content/asset_catalog.h"
 #include "engine/content/asset_sidecar.h"
 #include "engine/core/logging.h"
-#include "engine/runtime/editor_asset_service.h"
-#include "engine/runtime/editor_bridge.h"
-#include "engine/runtime/service_registry.h"
 
 #include "../test_harness.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
-#include <initializer_list>
 #include <filesystem>
-#include <memory>
-#include <new>
+#include <initializer_list>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -148,25 +140,6 @@ void check_save(engine::tests::TestContext &t) noexcept {
     return;
   }
   const std::string sourcePath = source->osPath;
-  const std::string virtualPath = source->virtualPath;
-
-  // The catalog knows the source, with a tag a loader gave it.
-  std::unique_ptr<ct::AssetCatalog> catalog(new (std::nothrow)
-                                                ct::AssetCatalog());
-  if (catalog == nullptr) {
-    t.fail("the catalog could be allocated");
-    return;
-  }
-  ct::AssetMetadata record{};
-  record.assetId = ct::make_asset_id_from_path(virtualPath.c_str());
-  record.typeTag = ct::AssetTypeTag::Mesh;
-  ct::write_metadata_path(&record.filePath, virtualPath.c_str());
-  t.check(ct::asset_metadata_add_tag(&record, "loader") &&
-              ct::register_asset_metadata(catalog.get(), record),
-          "the catalog holds the source");
-  engine::runtime::EngineAssetDatabaseService service{};
-  service.catalog = catalog.get();
-  engine::runtime::set_editor_asset_service(&service);
 
   AssetFilterCache cache{};
   AssetFilterState filter{};
@@ -190,19 +163,13 @@ void check_save(engine::tests::TestContext &t) noexcept {
               (std::strcmp(asset_index_entry(cache.matches[0])->name,
                            "hero.gltf") == 0),
           "the search sees the new label at once");
-  t.check(ct::asset_has_tag(catalog.get(), record.assetId, "hero") &&
-              ct::asset_has_tag(catalog.get(), record.assetId, "character") &&
-              ct::asset_has_tag(catalog.get(), record.assetId, "loader"),
-          "the catalog's tags gain the labels beside its own tag");
 
   ct::AssetLabels fewer{};
   t.check(ct::asset_labels_add(&fewer, "character") &&
               save_asset_labels(sourcePath.c_str(), fewer) &&
-              !ct::asset_has_tag(catalog.get(), record.assetId, "hero") &&
-              ct::asset_has_tag(catalog.get(), record.assetId, "character") &&
-              ct::asset_has_tag(catalog.get(), record.assetId, "loader"),
-          "a removed label leaves the catalog's tags, and nothing else does");
-  engine::runtime::set_editor_asset_service(nullptr);
+              refresh_asset_filter_cache(filter, &cache) &&
+              cache.matches.empty() && (search("l:character") == "hero.gltf"),
+          "a removed label is searched for no more, and the other one is");
 
   const AssetIndexEntry *mesh = entry_named("hero.mesh");
   std::error_code ec{};

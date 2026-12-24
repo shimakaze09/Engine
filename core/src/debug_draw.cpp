@@ -3,7 +3,6 @@
 #include "engine/core/debug_draw.h"
 
 #include <array>
-#include <cstring>
 
 namespace engine::core {
 
@@ -11,7 +10,6 @@ namespace {
 
 constexpr std::size_t kMaxLines = 1024U;
 constexpr std::size_t kMaxSpheres = 512U;
-constexpr std::size_t kMaxTexts = 256U;
 
 struct LineStore final {
   std::array<DebugLine, kMaxLines> entries = std::array<DebugLine, kMaxLines>();
@@ -24,15 +22,9 @@ struct SphereStore final {
   std::size_t count = 0U;
 };
 
-struct TextStore final {
-  std::array<DebugText, kMaxTexts> entries = std::array<DebugText, kMaxTexts>();
-  std::size_t count = 0U;
-};
-
 bool g_initialized = false;
 LineStore g_lines{};
 SphereStore g_spheres{};
-TextStore g_texts{};
 
 // Compact-remove entries with lifeFrames == 0 from the front T[] store.
 template <typename T, std::size_t N>
@@ -58,7 +50,6 @@ bool initialize_debug_draw() noexcept {
   }
   g_lines = {};
   g_spheres = {};
-  g_texts = {};
   g_initialized = true;
   return true;
 }
@@ -67,7 +58,6 @@ bool initialize_debug_draw() noexcept {
 void shutdown_debug_draw() noexcept {
   g_lines = {};
   g_spheres = {};
-  g_texts = {};
   g_initialized = false;
 }
 
@@ -95,18 +85,6 @@ void debug_draw_sphere(DebugVec3 center, float radius, DebugColor color,
   s.lifeFrames = (lifeFrames > 0U) ? lifeFrames : 1U;
 }
 
-void debug_draw_text(DebugVec3 position, const char *text, DebugColor color,
-                     std::uint32_t lifeFrames) noexcept {
-  if ((text == nullptr) || (g_texts.count >= kMaxTexts)) {
-    return;
-  }
-  DebugText &t = g_texts.entries[g_texts.count++];
-  t.position = position;
-  std::snprintf(t.text, sizeof(t.text), "%s", text);
-  t.color = color;
-  t.lifeFrames = (lifeFrames > 0U) ? lifeFrames : 1U;
-}
-
 /// Ages every entry one frame and compacts the expired ones.
 void debug_draw_tick() noexcept {
   for (std::size_t i = 0U; i < g_lines.count; ++i) {
@@ -119,14 +97,8 @@ void debug_draw_tick() noexcept {
       --g_spheres.entries[i].lifeFrames;
     }
   }
-  for (std::size_t i = 0U; i < g_texts.count; ++i) {
-    if (g_texts.entries[i].lifeFrames > 0U) {
-      --g_texts.entries[i].lifeFrames;
-    }
-  }
   compact(g_lines.entries, g_lines.count);
   compact(g_spheres.entries, g_spheres.count);
-  compact(g_texts.entries, g_texts.count);
 }
 
 std::size_t debug_draw_get_lines(DebugLine *out,
@@ -151,19 +123,6 @@ std::size_t debug_draw_get_spheres(DebugSphere *out,
       (g_spheres.count < maxEntries) ? g_spheres.count : maxEntries;
   for (std::size_t i = 0U; i < n; ++i) {
     out[i] = g_spheres.entries[i];
-  }
-  return n;
-}
-
-std::size_t debug_draw_get_texts(DebugText *out,
-                                 std::size_t maxEntries) noexcept {
-  if (out == nullptr) {
-    return 0U;
-  }
-  const std::size_t n =
-      (g_texts.count < maxEntries) ? g_texts.count : maxEntries;
-  for (std::size_t i = 0U; i < n; ++i) {
-    out[i] = g_texts.entries[i];
   }
   return n;
 }

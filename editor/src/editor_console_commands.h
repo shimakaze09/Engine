@@ -24,8 +24,6 @@ public:
   /// one equal to the newest entry, or one longer than
   /// kConsoleCommandCapacity allows is not recorded.
   void push(const char *line) noexcept;
-  /// Entries held.
-  std::size_t size() const noexcept { return m_count; }
   /// Entry `index`, 0 the oldest; nullptr past the end.
   const char *at(std::size_t index) const noexcept;
   /// Steps to the next older entry and returns it, staying on the oldest;

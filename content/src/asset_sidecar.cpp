@@ -427,7 +427,7 @@ SidecarReadResult parse_sidecar(const char *path, ImportSettingsKind kind,
   }
 
   // Labels are optional. Every one must be a valid label and distinct, and
-  // there may be no more than the catalog holds: a label that does not fit
+  // there may be no more than an asset can carry: a label that does not fit
   // is refused, never shortened, because a shortened label is another one.
   AssetLabels labels{};
   const core::JsonValue *labelsValue = parser.get_object_field(*root, "labels");
@@ -437,14 +437,14 @@ SidecarReadResult parse_sidecar(const char *path, ImportSettingsKind kind,
       return SidecarReadResult::Malformed;
     }
     const std::size_t count = parser.array_size(*labelsValue);
-    if (count > AssetMetadata::kMaxTags) {
+    if (count > AssetLabels::kMaxCount) {
       log_sidecar_problem(path, "has more labels than an asset can carry");
       return SidecarReadResult::Malformed;
     }
     for (std::size_t i = 0U; i < count; ++i) {
       const core::JsonValue *element =
           parser.get_array_element(*labelsValue, i);
-      char label[AssetMetadata::kMaxTagLength] = {};
+      char label[AssetLabels::kMaxLength + 1U] = {};
       if ((element == nullptr) ||
           !parser.copy_string_strict(*element, label, sizeof(label)) ||
           !asset_label_is_valid(label) || asset_labels_has(labels, label) ||

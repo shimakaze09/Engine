@@ -9,6 +9,7 @@
 #include <imgui_internal.h>
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -287,13 +288,6 @@ void log_cjk_result(const EditorFontResult &result) noexcept {
 }
 
 } // namespace
-
-const char *const *editor_cjk_font_candidates(std::size_t *outCount) noexcept {
-  if (outCount != nullptr) {
-    *outCount = sizeof(kCjkCandidates) / sizeof(kCjkCandidates[0]);
-  }
-  return kCjkCandidates;
-}
 
 EditorFontResult load_editor_fonts(ImFontAtlas *atlas, float sizePixels,
                                    const char *cjkOverride) noexcept {

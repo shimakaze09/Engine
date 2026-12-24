@@ -76,9 +76,6 @@ void log_close_file() noexcept;
 /// closed so a failed start can still name it; empty when none was ever
 /// opened. Never null.
 const char *log_file_path() noexcept;
-/// Writes one log line under a named channel.
-void log_message(LogLevel level, LogChannel channel,
-                 const char *message) noexcept;
 /// Publishes the simulation frame index active while log_message runs, so
 /// sinks can attach best-effort frame context; callers update it once per
 /// frame (e.g. EnginePipeline). Never gates or blocks log_message itself.

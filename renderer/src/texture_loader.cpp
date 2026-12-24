@@ -44,6 +44,14 @@
 #pragma GCC diagnostic ignored "-Wsign-conversion"
 #endif
 
+// stb tells a format by the bytes, whatever the file is called, so a decoder
+// built in is reached by any file named .png. These four are the formats of
+// the asset type table that stb knows; the packer's stb_impl.cpp builds the
+// same ones.
+#define STBI_ONLY_JPEG
+#define STBI_ONLY_PNG
+#define STBI_ONLY_TGA
+#define STBI_ONLY_HDR
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_NO_STDIO
 #include <stb_image.h>
@@ -293,7 +301,7 @@ bool texture_decode_within_budget(const unsigned char *encodedBytes,
       (width <= 0) || (height <= 0) || (channels <= 0)) {
     char message[640] = {};
     std::snprintf(message, sizeof(message),
-                  "texture exceeds the decode budget (unreadable header): %s",
+                  "texture is not a PNG, JPEG, TGA or HDR picture: %s",
                   (label != nullptr) ? label : "(null)");
     core::log_message(core::LogLevel::Error, "renderer", message);
     return false;

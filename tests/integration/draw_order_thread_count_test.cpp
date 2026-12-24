@@ -156,7 +156,7 @@ int main() {
     if (!engine::core::initialize_job_system(workers)) {
       return 5;
     }
-    const std::uint32_t observed = engine::core::worker_count();
+    const std::uint32_t observed = engine::core::thread_count() - 1U;
     if (observed > maxObservedWorkers) {
       maxObservedWorkers = observed;
     }

@@ -50,10 +50,11 @@ TextureHandle load_hdr_equirect_cubemap(const char *virtualPath,
 bool texture_input_size_fits_stb(std::size_t fileSize,
                                  int *outStbSize) noexcept;
 /// Preflights an encoded image header against the decoded-size budget
-/// without decoding: false for an unreadable header,
-/// dimensions over the 16384 cap, or a decoded byte total over 512 MiB
-/// (HDR decodes to 32-bit floats; forcedChannels overrides the header's
-/// channel count when the decode will force one, 0 keeps the header's).
+/// without decoding: false for bytes that are no PNG, JPEG, TGA or Radiance
+/// HDR picture, dimensions over the 16384 cap, or a decoded byte total over
+/// 512 MiB (HDR decodes to 32-bit floats; forcedChannels overrides the
+/// header's channel count when the decode will force one, 0 keeps the
+/// header's).
 /// Logs the rejection with the label and offending numbers.
 /// outDecodedBytes (nullable) receives the projected decoded size.
 bool texture_decode_within_budget(const unsigned char *encodedBytes,

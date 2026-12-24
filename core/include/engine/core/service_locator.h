@@ -54,9 +54,6 @@ public:
     return remove_raw(type_id<T>());
   }
 
-  // Remove all registered services.
-  void clear() noexcept;
-
   // Number of currently registered services.
   std::size_t count() const noexcept { return m_count; }
 

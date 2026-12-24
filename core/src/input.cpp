@@ -65,7 +65,6 @@ bool initialize_input() noexcept {
 /// persisted input map stay untouched.
 void clear_gameplay_bindings() noexcept {
   clear_unpersisted_input_mappings();
-  clear_action_callbacks();
   clear_touch_callbacks();
 }
 

@@ -19,7 +19,6 @@
 #include <cstdio>
 #include <cstring>
 
-#include "engine/core/event_bus.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
 
@@ -434,31 +433,17 @@ namespace {
 /// Alt-Tab-while-walking character that keeps walking.
 ///
 /// Released rather than silently cleared: each held key records a release
-/// edge, so is_key_released and the mapper's release callbacks fire
-/// exactly as for a real release, and each
-/// key and button emits its up event so event-bus listeners that track
-/// held state see the same edge. A charge-and-release mechanic resolves
+/// edge, so is_key_released and the mapper's is_mapped_action_released read
+/// it exactly as a real release, and a charge-and-release mechanic resolves
 /// instead of hanging.
 void release_all_held_input() noexcept {
   for (std::size_t i = 0U; i < g_keyState.size(); ++i) {
     if (g_keyState[i]) {
       g_keyState[i] = false;
       g_keyReleasedEdge[i] = true;
-      KeyEvent ke{};
-      ke.scancode = static_cast<int>(i);
-      ke.down = false;
-      emit(ke);
     }
   }
-  for (std::size_t i = 0U; i < g_mouse.buttons.size(); ++i) {
-    if (g_mouse.buttons[i]) {
-      g_mouse.buttons[i] = false;
-      MouseButtonEvent mbe{};
-      mbe.button = static_cast<int>(i);
-      mbe.down = false;
-      emit(mbe);
-    }
-  }
+  g_mouse.buttons = {};
   // Sticks centre as well as buttons release: a stick held left when
   // focus went would otherwise keep steering.
   for (GamepadStateInternal &pad : g_gamepads) {
@@ -490,10 +475,6 @@ void apply_key(const PlatformEvent &event) noexcept {
     step.code = static_cast<std::int16_t>(scancode);
     record_step_event(step);
   }
-  KeyEvent ke{};
-  ke.scancode = scancode;
-  ke.down = down;
-  emit(ke);
 }
 
 void apply_mouse_move(const PlatformEvent &event) noexcept {
@@ -509,12 +490,6 @@ void apply_mouse_move(const PlatformEvent &event) noexcept {
   step.deltaX = static_cast<std::int32_t>(event.deltaX);
   step.deltaY = static_cast<std::int32_t>(event.deltaY);
   record_step_event(step);
-  MouseMoveEvent me{};
-  me.x = static_cast<int>(event.x);
-  me.y = static_cast<int>(event.y);
-  me.deltaX = static_cast<int>(event.deltaX);
-  me.deltaY = static_cast<int>(event.deltaY);
-  emit(me);
 }
 
 void apply_mouse_button(const PlatformEvent &event) noexcept {
@@ -541,10 +516,6 @@ void apply_mouse_button(const PlatformEvent &event) noexcept {
   step.x = g_mouse.x;
   step.y = g_mouse.y;
   record_step_event(step);
-  MouseButtonEvent mbe{};
-  mbe.button = button;
-  mbe.down = down;
-  emit(mbe);
 }
 
 void apply_mouse_wheel(const PlatformEvent &event) noexcept {
