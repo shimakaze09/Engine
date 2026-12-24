@@ -9,6 +9,7 @@
 // shaders and a device that runs them.
 
 #include "../asset_root.h"
+#include "command_buffer_test_hooks.h"
 #include "engine/engine.h"
 #include "engine/project.h"
 #include "engine/renderer/command_buffer.h"

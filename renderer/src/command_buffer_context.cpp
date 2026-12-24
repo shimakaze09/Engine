@@ -29,7 +29,6 @@ void reset_renderer_public_state() noexcept {
   renderer_context().sceneCaptureRequestCount = 0U;
   renderer_context().reflectionProbeRequests = {};
   renderer_context().reflectionProbeRequestCount = 0U;
-  renderer_context().activeReflectionProbe.fill(-1);
   // Stored skin palettes outlive the frame that flushed them; a run that
   // ends with skinned meshes must not hand its poses to the next run.
   renderer_context().skinPaletteCount = 0U;

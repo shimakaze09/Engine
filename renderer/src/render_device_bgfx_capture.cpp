@@ -13,6 +13,10 @@
 #include <cstring>
 #include <iterator>
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "render_device_bgfx_capture_test_hooks.h"
+#endif
+
 namespace engine::renderer::bgfx_backend {
 
 namespace {
@@ -81,3 +85,37 @@ void drop_held_captures_for_resize() noexcept {
 }
 
 } // namespace engine::renderer::bgfx_backend
+
+#if defined(ENGINE_TEST_HOOKS)
+namespace engine::renderer {
+
+namespace {
+
+/// The one pending request; empty when none is.
+char g_testCapturePath[512] = {};
+
+} // namespace
+
+bool render_device_bgfx_request_screenshot(const char *path) noexcept {
+  if (path == nullptr) {
+    return false;
+  }
+  const std::size_t length = std::strlen(path);
+  if ((length == 0U) || (length >= sizeof(g_testCapturePath))) {
+    return false;
+  }
+  std::memcpy(g_testCapturePath, path, length + 1U);
+  return true;
+}
+
+bool bgfx_backend::submit_test_capture() noexcept {
+  if (g_testCapturePath[0] == '\0') {
+    return false;
+  }
+  submit_capture(g_testCapturePath);
+  g_testCapturePath[0] = '\0';
+  return true;
+}
+
+} // namespace engine::renderer
+#endif

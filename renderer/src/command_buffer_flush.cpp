@@ -397,6 +397,15 @@ void clear_for_ui(std::size_t viewIndex) noexcept {
   }
 }
 
+/// Starts the next image of a view that draws its scene from `camera`; its
+/// targets hold that image from here on.
+void begin_view_image(RenderViewResources &view,
+                      const CameraState &camera) noexcept {
+  view.camera = camera;
+  ++view.renderedFrames;
+  view.hasImage = true;
+}
+
 } // namespace
 
 void flush_renderer_view(const RenderViewDesc &view,
@@ -501,11 +510,10 @@ void flush_renderer_view(const RenderViewDesc &view,
     }
     return;
   }
-  backend.view().camera = view.camera;
-  ++backend.view().renderedFrames;
-  backend.view().hasImage = true;
+  begin_view_image(backend.view(), view.camera);
   const IblSelection viewIbl =
-      select_view_environment(backend, viewIndex, camera.position, skyIbl);
+      select_view_environment(backend, camera.position, skyIbl);
+  record_view_environment(backend.view(), viewIbl);
   const std::size_t opaqueBatchCount =
       static_mesh_batches(backend, commandBufferView, opaqueCount);
 

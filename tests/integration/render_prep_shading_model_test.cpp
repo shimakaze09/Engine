@@ -165,7 +165,7 @@ int main() {
     const engine::renderer::DrawCommand &command = view.data[i];
     const std::uint8_t keyModel =
         engine::renderer::draw_key_shading_model(command.sortKey);
-    if (!engine::renderer::shading_model_is_valid(keyModel)) {
+    if (keyModel >= engine::renderer::kShadingModelCount) {
       std::fprintf(stderr, "draw %u carries unknown shading model %u\n", i,
                    static_cast<unsigned int>(keyModel));
       return 9;

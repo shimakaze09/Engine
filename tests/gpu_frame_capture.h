@@ -9,7 +9,7 @@
 
 #include "engine/runtime/engine_pipeline.h"
 
-#include "render_device_bgfx.h"
+#include "render_device_bgfx_capture_test_hooks.h"
 
 #include <cstddef>
 #include <cstdint>

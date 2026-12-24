@@ -142,6 +142,12 @@ struct RenderViewResources final {
   /// Whether this view's image ended in sceneColor (the FXAA pass ran)
   /// rather than finalColor.
   bool fxaaApplied = false;
+
+#if defined(ENGINE_TEST_HOOKS)
+  /// The probe request that lit this view's last scene, or -1 for the sky
+  /// (record_view_environment).
+  int litByProbe = -1;
+#endif
 };
 
 /// Owns private GPU backend state for command buffer rendering.
@@ -353,12 +359,6 @@ struct RendererContext final {
   // Bumped by request_reflection_probe_bake; a probe captured under an
   // older generation is captured again.
   std::uint32_t reflectionProbeBakeGeneration = 0U;
-  // Per view: the request index lighting its last flush, -1 for the sky.
-  std::array<int, kMaxRenderViews> activeReflectionProbe = [] {
-    std::array<int, kMaxRenderViews> none{};
-    none.fill(-1);
-    return none;
-  }();
   std::array<SkinPalette, kMaxSkinPalettes> skinPalettes =
       std::array<SkinPalette, kMaxSkinPalettes>();
   std::size_t skinPaletteCount = 0U;

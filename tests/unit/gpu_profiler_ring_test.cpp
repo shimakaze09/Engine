@@ -9,6 +9,7 @@
 
 #include "engine/renderer/gpu_profiler.h"
 #include "engine/renderer/render_device.h"
+#include "gpu_profiler_test_hooks.h"
 
 #include "../fake_render_device.h"
 

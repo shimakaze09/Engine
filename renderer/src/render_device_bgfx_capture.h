@@ -18,6 +18,14 @@ void submit_capture(const char *path) noexcept;
 /// it before this frame's own captures are made.
 void submit_held_captures() noexcept;
 
+#if defined(ENGINE_TEST_HOOKS)
+/// Submits the capture of this frame a suite asked for
+/// (render_device_bgfx_request_screenshot); false when none did.
+bool submit_test_capture() noexcept;
+#else
+constexpr bool submit_test_capture() noexcept { return false; }
+#endif
+
 /// Drops every held capture with an Error naming its path. Call this when
 /// issuing a swapchain reset that changes the back buffer's size: the
 /// reset recreates the buffers a held capture would read. A dropped

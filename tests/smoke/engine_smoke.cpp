@@ -1,6 +1,7 @@
 // Verifies engine smoke behavior for the Engine test suite.
 
 #include "engine/engine.h"
+#include "gpu_profiler_test_hooks.h"
 
 #include "../asset_root.h"
 #include "engine/core/cvar.h"

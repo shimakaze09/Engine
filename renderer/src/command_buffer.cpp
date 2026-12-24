@@ -10,6 +10,10 @@
 #include "command_buffer_sky.h"
 #include "renderer_lifetime_latch.h"
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "command_buffer_test_hooks.h"
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -424,6 +428,11 @@ DeviceTextureHandle get_render_view_texture(RenderViewId view) noexcept {
   return pass_resource_texture(passRes.finalColor);
 }
 
+RendererFrameStats renderer_get_last_frame_stats() noexcept {
+  return renderer_context().lastFrameStats;
+}
+
+#if defined(ENGINE_TEST_HOOKS)
 CameraState render_view_camera(RenderViewId view) noexcept {
   const std::size_t index = render_view_index(view);
   return (index < kMaxRenderViews) ? backend_state().views[index].camera
@@ -435,9 +444,6 @@ std::uint64_t render_view_frame_count(RenderViewId view) noexcept {
   return (index < kMaxRenderViews) ? backend_state().views[index].renderedFrames
                                    : 0U;
 }
-
-RendererFrameStats renderer_get_last_frame_stats() noexcept {
-  return renderer_context().lastFrameStats;
-}
+#endif
 
 } // namespace engine::renderer

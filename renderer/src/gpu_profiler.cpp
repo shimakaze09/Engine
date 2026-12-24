@@ -10,6 +10,10 @@
 #include "engine/core/logging.h"
 #include "engine/renderer/render_device.h"
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "gpu_profiler_test_hooks.h"
+#endif
+
 namespace engine::renderer {
 
 namespace {
@@ -45,10 +49,36 @@ struct GpuProfilerState final {
   std::size_t readFrame = 0U;
   std::array<QueryFrame, kFrameLag> queryFrames{};
   std::array<float, kPassCount> passDurationsMs{};
+#if defined(ENGINE_TEST_HOOKS)
   GpuProfilerDebugStats debugStats{};
+#endif
 };
 
 GpuProfilerState g_gpuProfiler{};
+
+#if defined(ENGINE_TEST_HOOKS)
+void count_begin_mark(GpuPassId pass) noexcept {
+  GpuProfilerDebugStats &stats = g_gpuProfiler.debugStats;
+  stats.beginMarksScene += (pass == GpuPassId::Scene) ? 1U : 0U;
+  stats.beginMarksTonemap += (pass == GpuPassId::Tonemap) ? 1U : 0U;
+  stats.beginMarksGBuffer += (pass == GpuPassId::GBuffer) ? 1U : 0U;
+}
+
+void count_end_mark(GpuPassId pass) noexcept {
+  GpuProfilerDebugStats &stats = g_gpuProfiler.debugStats;
+  stats.endMarksScene += (pass == GpuPassId::Scene) ? 1U : 0U;
+  stats.endMarksTonemap += (pass == GpuPassId::Tonemap) ? 1U : 0U;
+  stats.endMarksGBuffer += (pass == GpuPassId::GBuffer) ? 1U : 0U;
+}
+
+void count_dropped_frame() noexcept {
+  ++g_gpuProfiler.debugStats.droppedFrames;
+}
+#else
+void count_begin_mark(GpuPassId) noexcept {}
+void count_end_mark(GpuPassId) noexcept {}
+void count_dropped_frame() noexcept {}
+#endif
 
 /// Maps a pass id to its slot; kPassCount marks an out-of-range id so
 /// callers skip it instead of silently corrupting the Scene slot.
@@ -207,7 +237,7 @@ void gpu_profiler_begin_frame() noexcept {
   }
   g_gpuProfiler.writeBlocked = unresolved;
   if (unresolved) {
-    ++g_gpuProfiler.debugStats.droppedFrames;
+    count_dropped_frame();
     return;
   }
   for (QueryRange &range : writeSlot.ranges) {
@@ -218,14 +248,7 @@ void gpu_profiler_begin_frame() noexcept {
 }
 
 void gpu_profiler_begin_pass(GpuPassId pass) noexcept {
-  if (pass == GpuPassId::Scene) {
-    ++g_gpuProfiler.debugStats.beginMarksScene;
-  } else if (pass == GpuPassId::Tonemap) {
-    ++g_gpuProfiler.debugStats.beginMarksTonemap;
-  } else if (pass == GpuPassId::GBuffer) {
-    ++g_gpuProfiler.debugStats.beginMarksGBuffer;
-  }
-
+  count_begin_mark(pass);
   if (!g_gpuProfiler.supported || g_gpuProfiler.writeBlocked) {
     return;
   }
@@ -246,14 +269,7 @@ void gpu_profiler_begin_pass(GpuPassId pass) noexcept {
 }
 
 void gpu_profiler_end_pass(GpuPassId pass) noexcept {
-  if (pass == GpuPassId::Scene) {
-    ++g_gpuProfiler.debugStats.endMarksScene;
-  } else if (pass == GpuPassId::Tonemap) {
-    ++g_gpuProfiler.debugStats.endMarksTonemap;
-  } else if (pass == GpuPassId::GBuffer) {
-    ++g_gpuProfiler.debugStats.endMarksGBuffer;
-  }
-
+  count_end_mark(pass);
   if (!g_gpuProfiler.supported || g_gpuProfiler.writeBlocked) {
     return;
   }
@@ -285,8 +301,10 @@ bool gpu_profiler_supported() noexcept {
   return g_gpuProfiler.initialized && g_gpuProfiler.supported;
 }
 
+#if defined(ENGINE_TEST_HOOKS)
 GpuProfilerDebugStats gpu_profiler_debug_stats() noexcept {
   return g_gpuProfiler.debugStats;
 }
+#endif
 
 } // namespace engine::renderer

@@ -7,7 +7,6 @@
 
 #include "engine/math/vec3.h"
 #include "engine/math/world_component_types.h"
-#include "engine/renderer/render_view.h"
 
 namespace engine::renderer {
 
@@ -54,13 +53,6 @@ struct ReflectionProbeRequest final {
 /// nothing new.
 void set_reflection_probe_requests(const ReflectionProbeRequest *requests,
                                    std::size_t count) noexcept;
-/// Number of probe requests currently stored.
-std::size_t reflection_probe_request_count() noexcept;
-/// Writes stored request `index`, with its values normalized, to `*out`;
-/// false when there is no such request. Readable without a render backend,
-/// so it shows what the runtime handed the renderer.
-bool get_reflection_probe_request(std::size_t index,
-                                  ReflectionProbeRequest *out) noexcept;
 /// Captures every probe again on the coming frames, for a scene whose
 /// geometry or lights changed after its probes were baked. Probes are
 /// baked one per frame.
@@ -83,9 +75,5 @@ struct ReflectionProbeStatus final {
 /// such request.
 bool get_reflection_probe_status(std::size_t index,
                                  ReflectionProbeStatus *out) noexcept;
-
-/// The probe request lighting the last flush of view `id`, or -1 when the
-/// sky environment does.
-int active_reflection_probe(RenderViewId id) noexcept;
 
 } // namespace engine::renderer

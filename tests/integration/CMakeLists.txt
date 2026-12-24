@@ -38,13 +38,10 @@ engine_add_test_executable(engine_integration_pipeline_paused_edit
     integration
 )
 
-# Reads presented pixels back through the bgfx backend's private readback
-# hook, so it reaches into renderer/src the way the renderer unit suites do.
+# Reads presented pixels back, so it draws on a real device.
 engine_add_test_executable(engine_integration_deferred_tile_wrap_gpu
     SOURCES
     deferred_tile_wrap_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -78,8 +75,6 @@ endif()
 engine_add_test_executable(engine_integration_instanced_batches_gpu
     SOURCES
     instanced_batches_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -93,8 +88,6 @@ set_tests_properties(engine_integration_instanced_batches_gpu PROPERTIES
 engine_add_test_executable(engine_integration_game_camera_gpu
     SOURCES
     game_camera_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -108,8 +101,6 @@ set_tests_properties(engine_integration_game_camera_gpu PROPERTIES
 engine_add_test_executable(engine_integration_skinned_forward_gpu
     SOURCES
     skinned_forward_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -123,8 +114,6 @@ set_tests_properties(engine_integration_skinned_forward_gpu PROPERTIES
 engine_add_test_executable(engine_integration_local_light_shadows_gpu
     SOURCES
     local_light_shadows_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -138,8 +127,6 @@ set_tests_properties(engine_integration_local_light_shadows_gpu PROPERTIES
 engine_add_test_executable(engine_integration_offscreen_draws_gpu
     SOURCES
     offscreen_draws_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -153,8 +140,6 @@ set_tests_properties(engine_integration_offscreen_draws_gpu PROPERTIES
 engine_add_test_executable(engine_integration_forward_tail_capture_gpu
     SOURCES
     forward_tail_capture_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -168,8 +153,6 @@ set_tests_properties(engine_integration_forward_tail_capture_gpu PROPERTIES
 engine_add_test_executable(engine_integration_render_views_isolation_gpu
     SOURCES
     render_views_isolation_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -184,8 +167,6 @@ set_tests_properties(engine_integration_render_views_isolation_gpu PROPERTIES
 engine_add_test_executable(engine_integration_frame_pass_budget_gpu
     SOURCES
     frame_pass_budget_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -199,8 +180,6 @@ set_tests_properties(engine_integration_frame_pass_budget_gpu PROPERTIES
 engine_add_test_executable(engine_integration_first_frame_shadows_gpu
     SOURCES
     first_frame_shadows_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -214,8 +193,6 @@ set_tests_properties(engine_integration_first_frame_shadows_gpu PROPERTIES
 engine_add_test_executable(engine_integration_post_edge_wrap_gpu
     SOURCES
     post_edge_wrap_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -265,8 +242,6 @@ if(TARGET bgfx_shader_cook)
     engine_add_executable_target(authored_surface_gpu_host
         SOURCES
         authored_surface_gpu_test.cpp
-        PRIVATE_INCLUDE_DIRS
-        ${CMAKE_SOURCE_DIR}/renderer/src
         PRIVATE_DEPS
         engine_runtime
         engine_renderer
@@ -298,8 +273,6 @@ if(TARGET bgfx_shader_cook)
     engine_add_executable_target(surface_texture_gpu_host
         SOURCES
         surface_texture_gpu_test.cpp
-        PRIVATE_INCLUDE_DIRS
-        ${CMAKE_SOURCE_DIR}/renderer/src
         PRIVATE_DEPS
         engine_runtime
         engine_renderer
@@ -332,7 +305,6 @@ if(TARGET bgfx_shader_cook)
         SOURCES
         editor_surface_gpu_test.cpp
         PRIVATE_INCLUDE_DIRS
-        ${CMAKE_SOURCE_DIR}/renderer/src
         ${CMAKE_SOURCE_DIR}/editor/src
         PRIVATE_DEPS
         engine_editor
@@ -540,8 +512,6 @@ set_tests_properties(engine_integration_shader_program_budget_gpu PROPERTIES
 engine_add_test_executable(engine_integration_brdf_lut_edge_gpu
     SOURCES
     brdf_lut_edge_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -555,8 +525,6 @@ set_tests_properties(engine_integration_brdf_lut_edge_gpu PROPERTIES
 engine_add_test_executable(engine_integration_texture_mip_chain_gpu
     SOURCES
     texture_mip_chain_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -570,8 +538,6 @@ set_tests_properties(engine_integration_texture_mip_chain_gpu PROPERTIES
 engine_add_test_executable(engine_integration_shadow_cache_far_cascade_gpu
     SOURCES
     shadow_cache_far_cascade_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -606,8 +572,6 @@ set_property(TEST
 engine_add_test_executable(engine_integration_window_resize_present_gpu
     SOURCES
     window_resize_present_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -624,7 +588,6 @@ engine_add_test_executable(engine_integration_editor_ui_resize_gpu
     SOURCES
     editor_ui_resize_gpu_test.cpp
     PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     ${CMAKE_SOURCE_DIR}/editor/src
     PRIVATE_DEPS
     engine_runtime
@@ -641,8 +604,6 @@ set_tests_properties(engine_integration_editor_ui_resize_gpu PROPERTIES
 engine_add_test_executable(engine_integration_srgb_texture_gpu
     SOURCES
     srgb_texture_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -656,8 +617,6 @@ set_tests_properties(engine_integration_srgb_texture_gpu PROPERTIES
 engine_add_test_executable(engine_integration_deferred_directional_lights_gpu
     SOURCES
     deferred_directional_lights_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -671,8 +630,6 @@ set_tests_properties(engine_integration_deferred_directional_lights_gpu PROPERTI
 engine_add_test_executable(engine_integration_light_culling_mask_gpu
     SOURCES
     light_culling_mask_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -686,8 +643,6 @@ set_tests_properties(engine_integration_light_culling_mask_gpu PROPERTIES
 engine_add_test_executable(engine_integration_receive_shadows_gpu
     SOURCES
     receive_shadows_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -701,8 +656,6 @@ set_tests_properties(engine_integration_receive_shadows_gpu PROPERTIES
 engine_add_test_executable(engine_integration_mesh_scatter_gpu
     SOURCES
     mesh_scatter_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -718,8 +671,6 @@ set_tests_properties(engine_integration_mesh_scatter_gpu PROPERTIES
 engine_add_test_executable(engine_integration_instance_occlusion_scene_gpu
     SOURCES
     instance_occlusion_scene_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -733,8 +684,6 @@ set_tests_properties(engine_integration_instance_occlusion_scene_gpu
 engine_add_test_executable(engine_integration_decal_gpu
     SOURCES
     decal_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -748,8 +697,6 @@ set_tests_properties(engine_integration_decal_gpu PROPERTIES
 engine_add_test_executable(engine_integration_light_mask_shadows_gpu
     SOURCES
     light_mask_shadows_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -763,8 +710,6 @@ set_tests_properties(engine_integration_light_mask_shadows_gpu PROPERTIES
 engine_add_test_executable(engine_integration_deferred_emissive_hdr_gpu
     SOURCES
     deferred_emissive_hdr_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -778,8 +723,6 @@ set_tests_properties(engine_integration_deferred_emissive_hdr_gpu PROPERTIES
 engine_add_test_executable(engine_integration_post_nonfinite_gpu
     SOURCES
     post_nonfinite_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -794,8 +737,6 @@ set_tests_properties(engine_integration_post_nonfinite_gpu PROPERTIES
 engine_add_test_executable(engine_integration_bloom_extent_gpu
     SOURCES
     bloom_extent_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -810,8 +751,6 @@ set_tests_properties(engine_integration_bloom_extent_gpu PROPERTIES
 engine_add_test_executable(engine_integration_taa_gpu
     SOURCES
     taa_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -851,8 +790,6 @@ set_tests_properties(engine_integration_taa_foliage_gpu PROPERTIES
 engine_add_test_executable(engine_integration_motion_blur_gpu
     SOURCES
     motion_blur_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -866,8 +803,6 @@ set_tests_properties(engine_integration_motion_blur_gpu PROPERTIES
 engine_add_test_executable(engine_integration_dof_gpu
     SOURCES
     dof_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -881,8 +816,6 @@ set_tests_properties(engine_integration_dof_gpu PROPERTIES
 engine_add_test_executable(engine_integration_post_profile_gpu
     SOURCES
     post_profile_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -896,8 +829,6 @@ set_tests_properties(engine_integration_post_profile_gpu PROPERTIES
 engine_add_test_executable(engine_integration_post_look_mix_gpu
     SOURCES
     post_look_mix_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -911,8 +842,6 @@ set_tests_properties(engine_integration_post_look_mix_gpu PROPERTIES
 engine_add_test_executable(engine_integration_post_volume_gpu
     SOURCES
     post_volume_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -926,8 +855,6 @@ set_tests_properties(engine_integration_post_volume_gpu PROPERTIES
 engine_add_test_executable(engine_integration_particles_gpu
     SOURCES
     particles_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -941,8 +868,6 @@ set_tests_properties(engine_integration_particles_gpu PROPERTIES
 engine_add_test_executable(engine_integration_shading_models_gpu
     SOURCES
     shading_models_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -956,8 +881,6 @@ set_tests_properties(engine_integration_shading_models_gpu PROPERTIES
 engine_add_test_executable(engine_integration_scene_fog_gpu
     SOURCES
     scene_fog_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -976,7 +899,6 @@ engine_add_test_executable(engine_integration_golden_frames_gpu
     golden_frames_gpu_test.cpp
     ../golden_image.cpp
     PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     ${ENGINE_STB_INCLUDE_DIR}
     PRIVATE_DEPS
     engine_runtime
@@ -994,8 +916,6 @@ set_tests_properties(engine_integration_golden_frames_gpu PROPERTIES
 engine_add_test_executable(engine_integration_alpha_blend_gpu
     SOURCES
     alpha_blend_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -1009,8 +929,6 @@ set_tests_properties(engine_integration_alpha_blend_gpu PROPERTIES
 engine_add_test_executable(engine_integration_overlay_layer_gpu
     SOURCES
     overlay_layer_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -1024,8 +942,6 @@ set_tests_properties(engine_integration_overlay_layer_gpu PROPERTIES
 engine_add_test_executable(engine_integration_alpha_mask_shadow_gpu
     SOURCES
     alpha_mask_shadow_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -1039,8 +955,6 @@ set_tests_properties(engine_integration_alpha_mask_shadow_gpu PROPERTIES
 engine_add_test_executable(engine_integration_vertex_colour_gpu
     SOURCES
     vertex_colour_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -1054,8 +968,6 @@ set_tests_properties(engine_integration_vertex_colour_gpu PROPERTIES
 engine_add_test_executable(engine_integration_texture_uv_set_gpu
     SOURCES
     texture_uv_set_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -1069,8 +981,6 @@ set_tests_properties(engine_integration_texture_uv_set_gpu PROPERTIES
 engine_add_test_executable(engine_integration_ssao_contact_gpu
     SOURCES
     ssao_contact_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -1084,8 +994,6 @@ set_tests_properties(engine_integration_ssao_contact_gpu PROPERTIES
 engine_add_test_executable(engine_integration_auto_exposure_gpu
     SOURCES
     auto_exposure_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -1100,8 +1008,6 @@ set_tests_properties(engine_integration_auto_exposure_gpu PROPERTIES
 engine_add_test_executable(engine_integration_device_call_budget_gpu
     SOURCES
     device_call_budget_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -1117,8 +1023,6 @@ set_tests_properties(engine_integration_device_call_budget_gpu PROPERTIES
 engine_add_test_executable(engine_integration_frame_pipelines_gpu
     SOURCES
     frame_pipelines_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -1133,8 +1037,6 @@ set_tests_properties(engine_integration_frame_pipelines_gpu PROPERTIES
 engine_add_test_executable(engine_integration_fxaa_gpu
     SOURCES
     fxaa_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -1149,8 +1051,6 @@ set_tests_properties(engine_integration_fxaa_gpu PROPERTIES
 engine_add_test_executable(engine_integration_debug_overlay_gpu
     SOURCES
     debug_overlay_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -1176,8 +1076,6 @@ set_tests_properties(engine_integration_tonemap_required_gpu PROPERTIES
 engine_add_test_executable(engine_integration_scene_environment_gpu
     SOURCES
     scene_environment_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -1191,8 +1089,6 @@ set_tests_properties(engine_integration_scene_environment_gpu PROPERTIES
 engine_add_test_executable(engine_integration_deferred_sky_gpu
     SOURCES
     deferred_sky_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -1207,7 +1103,6 @@ engine_add_test_executable(engine_integration_screenshot_region_gpu
     SOURCES
     screenshot_region_gpu_test.cpp
     PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     ${ENGINE_STB_INCLUDE_DIR}
     PRIVATE_DEPS
     engine_runtime
@@ -1222,8 +1117,6 @@ set_tests_properties(engine_integration_screenshot_region_gpu PROPERTIES
 engine_add_test_executable(engine_integration_reflection_probe_gpu
     SOURCES
     reflection_probe_gpu_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -1241,7 +1134,6 @@ engine_add_test_executable(engine_integration_imgui_late_glyph_gpu
     SOURCES
     imgui_late_glyph_gpu_test.cpp
     PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     ${CMAKE_SOURCE_DIR}/editor/src
     PRIVATE_DEPS
     engine_runtime
@@ -1258,7 +1150,6 @@ engine_add_test_executable(engine_integration_editor_cjk_glyph_gpu
     SOURCES
     editor_cjk_glyph_gpu_test.cpp
     PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     ${CMAKE_SOURCE_DIR}/editor/src
     PRIVATE_DEPS
     engine_runtime
@@ -1275,7 +1166,6 @@ engine_add_test_executable(engine_integration_editor_particle_panel_gpu
     SOURCES
     editor_particle_panel_gpu_test.cpp
     PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/renderer/src
     ${CMAKE_SOURCE_DIR}/editor/src
     PRIVATE_DEPS
     engine_runtime
@@ -1362,9 +1252,6 @@ engine_add_test_executable(engine_integration_acceptance_sequence
 engine_add_test_executable(engine_integration_coin_run_acceptance
     SOURCES
     coin_run_acceptance_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    # The frame readback the windowed play asserts on (gpu_frame_capture.h).
-    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     # Builds native SDL events to drive input the way the platform does.
     ${ENGINE_SDL_TARGET}
@@ -2537,8 +2424,6 @@ if(ENGINE_BUILD_TOOLS)
     engine_add_executable_target(multi_material_model_gpu_host
         SOURCES
         multi_material_model_gpu_test.cpp
-        PRIVATE_INCLUDE_DIRS
-        ${CMAKE_SOURCE_DIR}/renderer/src
         PRIVATE_DEPS
         engine_runtime
         engine_renderer

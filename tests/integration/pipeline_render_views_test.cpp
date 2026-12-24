@@ -7,6 +7,7 @@
 // the Game view at once. Before this the editor had one viewport that
 // changed owner on Play.
 
+#include "command_buffer_test_hooks.h"
 #include "engine/core/cvar.h"
 #include "engine/engine.h"
 #include "engine/math/quat.h"

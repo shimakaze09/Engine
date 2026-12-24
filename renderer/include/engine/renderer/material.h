@@ -53,11 +53,6 @@ constexpr std::uint8_t shading_program_id(ShadingModel model) noexcept {
   return static_cast<std::uint8_t>(model);
 }
 
-/// Whether `value` names a shading model this build ships.
-constexpr bool shading_model_is_valid(std::uint8_t value) noexcept {
-  return value < static_cast<std::uint8_t>(kShadingModelCount);
-}
-
 /// Whether `id` is an addressable program id. Addressable is not the same
 /// as registered: a key may name an id no program was registered for, and
 /// the flush falls back rather than indexing past its table.

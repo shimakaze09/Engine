@@ -13,6 +13,7 @@
 #include "../builtin_mesh_fixture.h"
 
 #include "../asset_root.h"
+#include "command_buffer_test_hooks.h"
 #include "engine/core/engine_stats.h"
 #include "engine/engine.h"
 #include "engine/math/vec3.h"
@@ -21,6 +22,7 @@
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/runtime/world.h"
+#include "reflection_probes_test_hooks.h"
 
 #include <chrono>
 #include <cstdio>

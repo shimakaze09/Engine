@@ -27,19 +27,6 @@ enum class GpuPassId : std::uint8_t {
   Count = 12U,
 };
 
-/// Query-pool bookkeeping counters for debugging the GPU profiler.
-/// droppedFrames counts frames whose timing was skipped because the query
-/// ring slot still held unresolved GPU results.
-struct GpuProfilerDebugStats final {
-  std::uint64_t beginMarksScene = 0U;
-  std::uint64_t endMarksScene = 0U;
-  std::uint64_t beginMarksTonemap = 0U;
-  std::uint64_t endMarksTonemap = 0U;
-  std::uint64_t beginMarksGBuffer = 0U;
-  std::uint64_t endMarksGBuffer = 0U;
-  std::uint64_t droppedFrames = 0U;
-};
-
 /// Initializes the owning system for gpu profiler.
 bool initialize_gpu_profiler() noexcept;
 /// Shuts down the owning system for gpu profiler.
@@ -60,7 +47,5 @@ float gpu_profiler_pass_ms(GpuPassId pass) noexcept;
 /// timestamp queries and the profiler initialized them. False before
 /// initialization and on a device without them, where every pass reads 0.
 bool gpu_profiler_supported() noexcept;
-/// Snapshot of the profiler bookkeeping counters.
-GpuProfilerDebugStats gpu_profiler_debug_stats() noexcept;
 
 } // namespace engine::renderer
