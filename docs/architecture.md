@@ -1002,7 +1002,9 @@ render views (the Game
 view the pipeline always renders, the editor's Scene view and the small Warmup
 view, which is shown nowhere and the runtime's pipeline warm-up draws into,
 each with its own camera, size, pass resources, history and cascade atlas,
-sharing programs, the spot and point shadow maps and environment maps), pass
+sharing programs, the spot and point shadow maps and environment maps; one the
+device has no room to make targets for draws nothing until it has:
+`engine_integration_render_views_isolation_gpu`), pass
 resources (a view's
 own targets and the view-sized resolves its passes make take their textures
 from the view (`view_textures.h`), which hands a target one it already holds

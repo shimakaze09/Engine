@@ -133,6 +133,12 @@ void ensure_view_targets(BackendState &backend, std::size_t viewIndex,
   }
 }
 
+/// Whether `view` has targets to draw into: none until the device has made
+/// them once, while a resize it refuses leaves the view its old ones.
+bool has_targets(const RenderViewResources &view) noexcept {
+  return view.lastWidth > 0;
+}
+
 /// Readies the backend for one view's flush. The Game view's is the
 /// frame's first device work, so the device brings its swapchain to the
 /// window here, before any pass binds, and the GPU profiler's frame and
@@ -399,6 +405,16 @@ void clear_for_ui(std::size_t viewIndex) noexcept {
   }
 }
 
+/// Ends the flush of a view that draws no scene this frame: it holds no
+/// image, and the Game view leaves the back buffer clear.
+void draw_no_scene(BackendState &backend, const RenderDevice *dev,
+                   bool gameView) noexcept {
+  backend.view().hasImage = false;
+  if (gameView) {
+    clear_back_buffer(dev);
+  }
+}
+
 /// Starts the next image of a view that draws its scene from `camera`; its
 /// targets hold that image from here on.
 void begin_view_image(RenderViewResources &view,
@@ -505,11 +521,9 @@ void flush_renderer_view(const RenderViewDesc &view,
     bake_pending_reflection_probe(probeInputs, skyIbl, envSkyboxTexture);
   }
 
-  if ((registry == nullptr) || !view.drawScene) {
-    backend.view().hasImage = false;
-    if (gameView) {
-      clear_back_buffer(dev);
-    }
+  if ((registry == nullptr) || !view.drawScene ||
+      !has_targets(backend.view())) {
+    draw_no_scene(backend, dev, gameView);
     return;
   }
   begin_view_image(backend.view(), view.camera);
