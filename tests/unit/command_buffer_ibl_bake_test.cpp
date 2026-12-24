@@ -4,21 +4,29 @@
 // per-face render-target creation aborts the bake, destroys the staged
 // cubemap, and leaves no cached success state, successful bakes destroy
 // every transient face target they created, no bake starts on a frame
-// a swapchain reset applies to, and a bake lets go of a run of faces once
+// a swapchain reset applies to, a bake lets go of a run of faces once
 // rather than after each, since each bind opens one of the bounded views a
-// frame holds (#1434).
+// frame holds (#1434), and each face is drawn the way lookups read it,
+// whichever end of a picture the device keeps first (#1670).
 
 #include "command_buffer_context.h"
 #include "command_buffer_ibl.h"
+#include "cube_lookup.h"
 #include "engine/core/cvar.h"
+#include "engine/math/mat4.h"
+#include "engine/math/vec3.h"
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shader_system.h"
 
 #include "../fake_render_device.h"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <initializer_list>
 
 namespace engine::renderer {
 
@@ -42,7 +50,65 @@ void counting_bind(RenderTargetHandle target) noexcept {
   tests::fake::bind_render_target(target);
 }
 
+/// The params both bakes' view and projection matrices resolve to.
+constexpr ShaderParam kViewParam{30};
+constexpr ShaderParam kProjectionParam{31};
+
+/// The faces a bake drew, in order, each with the camera uploaded for it.
+struct DrawnFaces final {
+  struct Face final {
+    CubeFace face = CubeFace::None;
+    math::Mat4 camera{};
+  };
+  std::array<Face, 64> faces{};
+  std::size_t count = 0U;
+  /// The face behind each render target, by handle value.
+  std::array<CubeFace, 256> faceOfTarget{};
+  math::Mat4 view{};
+  math::Mat4 projection{};
+};
+DrawnFaces g_drawnFaces{};
+
+RenderTargetHandle
+recording_create_render_target(const RenderTargetDesc &desc) noexcept {
+  const RenderTargetHandle target = tests::fake::create_render_target(desc);
+  if (target.value < g_drawnFaces.faceOfTarget.size()) {
+    g_drawnFaces.faceOfTarget[target.value] = desc.colors[0].face;
+  }
+  return target;
+}
+
+void recording_set_mat4(ShaderParam param, const float *value) noexcept {
+  if (param == kViewParam) {
+    std::memcpy(&g_drawnFaces.view, value, sizeof(math::Mat4));
+  } else if (param == kProjectionParam) {
+    std::memcpy(&g_drawnFaces.projection, value, sizeof(math::Mat4));
+  }
+}
+
+void recording_draw(DeviceGeometryHandle geometry, PrimitiveTopology topology,
+                    std::int32_t first, std::int32_t count) noexcept {
+  const std::uint32_t target = tests::fake_log().boundRenderTarget;
+  if ((g_drawnFaces.count < g_drawnFaces.faces.size()) &&
+      (target < g_drawnFaces.faceOfTarget.size())) {
+    g_drawnFaces.faces[g_drawnFaces.count] = {
+        g_drawnFaces.faceOfTarget[target],
+        math::mul(g_drawnFaces.projection, g_drawnFaces.view)};
+  }
+  ++g_drawnFaces.count;
+  tests::fake::draw(geometry, topology, first, count);
+}
+
 } // namespace
+
+/// Records the face and the camera of every draw from here on.
+void record_drawn_faces() noexcept {
+  g_drawnFaces = DrawnFaces{};
+  RenderDevice &device = tests::fake_device();
+  device.create_render_target = &recording_create_render_target;
+  device.set_param_mat4 = &recording_set_mat4;
+  device.draw = &recording_draw;
+}
 
 /// Installs the device the IBL TU resolves through the shared seam.
 void reset_fake_device() noexcept {
@@ -299,6 +365,43 @@ void test_bakes_release_faces_together() noexcept {
   check_state_restored("the counted irradiance leaves the back buffer bound");
 }
 
+/// EXPECTATION (#1670): every face of every mip the prefilter draws, and
+/// every face of the irradiance, is drawn the way a lookup reads it, on a
+/// device that keeps a picture's bottom row first and on one that keeps its
+/// top row first. On base each face was upside down on the second.
+void test_faces_are_drawn_as_read(bool bottomLeft) noexcept {
+  BackendState backend = make_bake_backend();
+  engine::tests::fake_device().caps.textureOriginBottomLeft = bottomLeft;
+  engine::renderer::record_drawn_faces();
+  backend.environmentPrefilterViewLoc = engine::renderer::kViewParam;
+  backend.environmentPrefilterProjectionLoc =
+      engine::renderer::kProjectionParam;
+  backend.environmentIrradianceViewLoc = engine::renderer::kViewParam;
+  backend.environmentIrradianceProjectionLoc =
+      engine::renderer::kProjectionParam;
+  const ReflectionProbeBakeSettings settings{};
+  CHECK((ensure_prefiltered_environment(backend, render_device(),
+                                        backend.skyEnvironment, bake_source(3U),
+                                        settings) != kInvalidDeviceTexture) &&
+            (ensure_irradiance_environment(
+                 backend, render_device(), backend.skyEnvironment,
+                 bake_source(3U), settings) != kInvalidDeviceTexture),
+        "both bakes succeed");
+  const engine::renderer::DrawnFaces &drawn = engine::renderer::g_drawnFaces;
+  const std::size_t runs =
+      static_cast<std::size_t>(settings.prefilteredMipLevels) + 1U;
+  CHECK((drawn.count == (runs * 6U)) && (drawn.count <= drawn.faces.size()),
+        "six faces for each mip and for the irradiance");
+  for (std::size_t i = 0U; (i < drawn.count) && (i < drawn.faces.size()); ++i) {
+    CHECK(drawn.faces[i].face == static_cast<CubeFace>(i % 6U),
+          "the faces are drawn in cube map order");
+    CHECK(engine::tests::draws_face_as_read(drawn.faces[i].camera,
+                                            engine::math::Vec3{}, i % 6U, 1.0F,
+                                            bottomLeft),
+          "a baked face is drawn the way it is read");
+  }
+}
+
 /// Runs the three bakes over one source, as the sky does each frame; true
 /// when every one gave a texture, false when none did, and a failure when
 /// they disagree.
@@ -359,6 +462,9 @@ int main() {
   test_bake_cache_follows_the_environment();
   test_no_bake_on_a_reset_frame();
   test_bakes_release_faces_together();
+  for (const bool bottomLeft : {true, false}) {
+    test_faces_are_drawn_as_read(bottomLeft);
+  }
   // Last: it registers the switches the bakes above leave at their default.
   test_switches_stop_the_bakes();
   engine::core::shutdown_cvars();

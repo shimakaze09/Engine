@@ -50,6 +50,8 @@ void fake_draw(DeviceGeometryHandle, PrimitiveTopology, std::int32_t,
   }
   if (g_log.currentTarget != 0U) {
     if (g_log.drawsOnTargets < FakeDeviceLog::kMaxDraws) {
+      g_log.drawTargets[g_log.drawsOnTargets] = g_log.currentTarget;
+      g_log.drawCulls[g_log.drawsOnTargets] = g_log.currentCull;
       g_log.drawPrograms[g_log.drawsOnTargets] = g_log.currentProgram;
       g_log.drawMasks[g_log.drawsOnTargets] = g_log.unit0Texture;
       g_log.drawCutoffs[g_log.drawsOnTargets] = g_log.cutoff;
@@ -65,6 +67,9 @@ void fake_draw_indexed(DeviceGeometryHandle, std::int32_t,
 }
 void fake_bind_program(DeviceProgramHandle program) noexcept {
   g_log.currentProgram = program.value;
+}
+void fake_apply_render_state(const RenderState &state) noexcept {
+  g_log.currentCull = state.cull;
 }
 void fake_bind_texture_slot(std::uint32_t slot,
                             DeviceTextureHandle texture) noexcept {
@@ -106,7 +111,7 @@ void reset_fake_device() noexcept {
   device.set_param_mat4 = &tests::fake::set_param_mat4;
   device.set_param_vec3 = &tests::fake::set_param_vec3;
   device.set_viewport = &fake_set_viewport;
-  device.apply_render_state = &tests::fake::apply_render_state;
+  device.apply_render_state = &fake_apply_render_state;
 }
 
 // Link seams for the shadow flush TU: the profiler, the mesh registry

@@ -8,6 +8,7 @@
 
 #include "command_buffer_context.h"
 #include "command_buffer_sky.h"
+#include "cube_faces.h"
 #include "target_formats.h"
 
 #include <algorithm>
@@ -23,9 +24,7 @@
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
 #include "engine/math/mat4.h"
-#include "engine/math/transform.h"
 #include "engine/renderer/camera.h"
-#include "engine/renderer/device_conventions.h"
 #include "engine/renderer/gpu_profiler.h"
 #include "engine/renderer/light_culling.h"
 #include "engine/renderer/mesh_loader.h"
@@ -110,20 +109,15 @@ bool bake_device_ready(const RenderDevice *dev) noexcept {
          (dev->bind_texture_slot != nullptr);
 }
 
-void cubemap_capture_views(std::array<math::Mat4, 6> &outViews) noexcept {
-  const math::Vec3 origin{};
-  outViews[0] = math::look_at(origin, math::Vec3(1.0F, 0.0F, 0.0F),
-                              math::Vec3(0.0F, -1.0F, 0.0F));
-  outViews[1] = math::look_at(origin, math::Vec3(-1.0F, 0.0F, 0.0F),
-                              math::Vec3(0.0F, -1.0F, 0.0F));
-  outViews[2] = math::look_at(origin, math::Vec3(0.0F, 1.0F, 0.0F),
-                              math::Vec3(0.0F, 0.0F, 1.0F));
-  outViews[3] = math::look_at(origin, math::Vec3(0.0F, -1.0F, 0.0F),
-                              math::Vec3(0.0F, 0.0F, -1.0F));
-  outViews[4] = math::look_at(origin, math::Vec3(0.0F, 0.0F, 1.0F),
-                              math::Vec3(0.0F, -1.0F, 0.0F));
-  outViews[5] = math::look_at(origin, math::Vec3(0.0F, 0.0F, -1.0F),
-                              math::Vec3(0.0F, -1.0F, 0.0F));
+/// The planes a bake's face camera sees between: the skybox cube it draws
+/// is all that has to fit.
+constexpr float kBakeNearPlane = 0.1F;
+constexpr float kBakeFarPlane = 10.0F;
+
+/// The view of a bake's camera, at the middle of the skybox cube, along face
+/// `face`.
+math::Mat4 bake_face_view(std::size_t face) noexcept {
+  return cube_face_view(math::Vec3{}, face);
 }
 
 } // namespace
@@ -185,12 +179,8 @@ ensure_prefiltered_environment(BackendState &backend, const RenderDevice *dev,
     return kInvalidDeviceTexture;
   }
 
-  std::array<math::Mat4, 6> views{};
-  cubemap_capture_views(views);
   const math::Mat4 projection =
-      (device_depth_zero_one()
-           ? math::perspective_zero_one(1.57079632679F, 1.0F, 0.1F, 10.0F)
-           : math::perspective(1.57079632679F, 1.0F, 0.1F, 10.0F));
+      cube_face_projection(kBakeNearPlane, kBakeFarPlane);
 
   dev->apply_render_state(RenderState{DepthTest::Disabled, true,
                                       BlendMode::Disabled, CullMode::None});
@@ -225,8 +215,9 @@ ensure_prefiltered_environment(BackendState &backend, const RenderDevice *dev,
       }
       bind_bake_face(dev, faceTargets[face], mipSize);
       if (backend.environmentPrefilterViewLoc.valid()) {
+        const math::Mat4 view = bake_face_view(face);
         dev->set_param_mat4(backend.environmentPrefilterViewLoc,
-                            &views[face].columns[0].x);
+                            &view.columns[0].x);
       }
       dev->draw(backend.skyboxGeometry, PrimitiveTopology::Triangles, 0,
                 kSkyboxVertexCount);
@@ -319,12 +310,8 @@ ensure_irradiance_environment(BackendState &backend, const RenderDevice *dev,
     return kInvalidDeviceTexture;
   }
 
-  std::array<math::Mat4, 6> views{};
-  cubemap_capture_views(views);
   const math::Mat4 projection =
-      (device_depth_zero_one()
-           ? math::perspective_zero_one(1.57079632679F, 1.0F, 0.1F, 10.0F)
-           : math::perspective(1.57079632679F, 1.0F, 0.1F, 10.0F));
+      cube_face_projection(kBakeNearPlane, kBakeFarPlane);
 
   dev->apply_render_state(RenderState{DepthTest::Disabled, true,
                                       BlendMode::Disabled, CullMode::None});
@@ -349,8 +336,9 @@ ensure_irradiance_environment(BackendState &backend, const RenderDevice *dev,
     }
     bind_bake_face(dev, faceTargets[face], faceSize);
     if (backend.environmentIrradianceViewLoc.valid()) {
+      const math::Mat4 view = bake_face_view(face);
       dev->set_param_mat4(backend.environmentIrradianceViewLoc,
-                          &views[face].columns[0].x);
+                          &view.columns[0].x);
     }
     dev->draw(backend.skyboxGeometry, PrimitiveTopology::Triangles, 0,
               kSkyboxVertexCount);

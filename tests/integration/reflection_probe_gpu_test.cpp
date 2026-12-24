@@ -5,9 +5,9 @@
 // top to bottom. A probe placed between the camera and the sphere, its box
 // around the camera, captures the sky above and the ground below; the
 // sphere's upper half then reflects the blue sky and its lower half the
-// grey ground. Checked on the deferred and the forward path. Blue on top
-// and grey below also shows the probe's cube is the right way up: a
-// capture flipped vertically would put the ground on top.
+// grey ground. Checked on the deferred and the forward path. That every
+// face of the probe's cube is the right way up takes a picture that differs
+// all around, and engine_integration_environment_faces_gpu checks it.
 
 #include "../gpu_scene_fixture.h"
 

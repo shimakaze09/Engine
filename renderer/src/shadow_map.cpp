@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include "cube_faces.h"
 #include "engine/core/logging.h"
 #include "engine/math/frustum.h"
 #include "engine/math/interpolation.h"
@@ -383,33 +384,10 @@ void shutdown_spot_shadow_maps(SpotShadowState &state) noexcept {
 void compute_point_shadow_matrices(const math::Vec3 &position, float radius,
                                    math::Mat4 outVP[6]) noexcept {
   constexpr float kNearPlane = 0.1F;
-  const float farPlane = std::max(radius, 1.0F);
-  constexpr float kFov = 3.14159265F / 2.0F;
-
-  const math::Mat4 proj =
-      device_depth_zero_one()
-          ? math::perspective_zero_one(kFov, 1.0F, kNearPlane, farPlane)
-          : math::perspective(kFov, 1.0F, kNearPlane, farPlane);
-
-  // Face order and up vectors follow the GL cubemap convention
-  // (GL_TEXTURE_CUBE_MAP_POSITIVE_X + i): +X, -X, +Y, -Y, +Z, -Z.
-  struct FaceDir {
-    math::Vec3 target;
-    math::Vec3 up;
-  };
-  const FaceDir faces[6] = {
-      {{position.x + 1, position.y, position.z}, {0, -1, 0}},  // +X
-      {{position.x - 1, position.y, position.z}, {0, -1, 0}},  // -X
-      {{position.x, position.y + 1, position.z}, {0, 0, 1}},   // +Y
-      {{position.x, position.y - 1, position.z}, {0, 0, -1}},  // -Y
-      {{position.x, position.y, position.z + 1}, {0, -1, 0}},  // +Z
-      {{position.x, position.y, position.z - 1}, {0, -1, 0}},  // -Z
-  };
-
-  for (int i = 0; i < 6; ++i) {
-    const math::Mat4 view =
-        math::look_at(position, faces[i].target, faces[i].up);
-    outVP[i] = math::mul(proj, view);
+  const math::Mat4 projection =
+      cube_face_projection(kNearPlane, std::max(radius, 1.0F));
+  for (std::size_t face = 0U; face < kCubeFaceCount; ++face) {
+    outVP[face] = math::mul(projection, cube_face_view(position, face));
   }
 }
 

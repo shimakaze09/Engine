@@ -2942,6 +2942,7 @@ engine_add_test_executable(engine_unit_shadow_caster_flush
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_math.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/render_settings.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/shadow_map.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/cube_faces.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_resources.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/view_textures.cpp
     PRIVATE_INCLUDE_DIRS
@@ -2967,6 +2968,7 @@ engine_add_test_executable(engine_unit_local_shadow_cache
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_math.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/render_settings.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/shadow_map.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/cube_faces.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_resources.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/view_textures.cpp
     PRIVATE_INCLUDE_DIRS
@@ -3079,6 +3081,7 @@ engine_add_test_executable(engine_unit_deferred_pass_viewport
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_math.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_sky.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_ibl.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/cube_faces.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/render_settings.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/shadow_map.cpp
@@ -3118,6 +3121,7 @@ engine_add_test_executable(engine_unit_command_buffer_reload_contract
     ${CMAKE_SOURCE_DIR}/renderer/src/view_post.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_sky.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_ibl.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/cube_faces.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_post_resources.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_resources.cpp
@@ -3137,11 +3141,26 @@ engine_add_test_executable(engine_unit_command_buffer_reload_contract
     engine_math
 )
 
+engine_add_test_executable(engine_unit_cube_faces
+    SOURCES
+    cube_faces_test.cpp
+    ../fake_render_device.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/cube_faces.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/include
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_core
+    engine_math
+)
+
 engine_add_test_executable(engine_unit_command_buffer_ibl_bake
     SOURCES
     command_buffer_ibl_bake_test.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_ibl.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/cube_faces.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/render_settings.cpp
@@ -3159,6 +3178,7 @@ engine_add_test_executable(engine_unit_reflection_probe_bake
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_reflection_probes.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_ibl.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/cube_faces.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/render_settings.cpp

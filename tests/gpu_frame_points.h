@@ -1,7 +1,10 @@
-// Where a point of the scene is in a captured frame, for the gpu-labelled
-// suites that measure the image at places they name in the world.
+// Where a point of the scene is in a captured frame and what lies behind a
+// pixel, for the gpu-labelled suites that measure the image at places they
+// name in the world.
 
 #pragma once
+
+#include <cmath>
 
 #include "gpu_frame_capture.h"
 
@@ -39,6 +42,25 @@ inline bool pixel_of(const CapturedFrame &frame, const math::Vec3 &point,
   return (*outX > 8) && (*outY > 8) &&
          (*outX < static_cast<int>(frame.width) - 8) &&
          (*outY < static_cast<int>(frame.height) - 8);
+}
+
+/// The unit direction in which the active camera sees the middle of the
+/// pixel (x, y) of `frame`.
+inline math::Vec3 pixel_ray(const CapturedFrame &frame, int x, int y) noexcept {
+  const renderer::CameraState camera = renderer::get_active_camera();
+  const math::Vec3 forward =
+      math::normalize(math::sub(camera.target, camera.position));
+  const math::Vec3 right = math::normalize(math::cross(forward, camera.up));
+  const math::Vec3 up = math::cross(right, forward);
+  const auto width = static_cast<float>(frame.width);
+  const auto height = static_cast<float>(frame.height);
+  const float reach = std::tan(camera.fovRadians * 0.5F);
+  const float across =
+      ((2.0F * (static_cast<float>(x) + 0.5F)) - width) * reach / height;
+  const float along =
+      (height - (2.0F * (static_cast<float>(y) + 0.5F))) * reach / height;
+  return math::normalize(math::add(
+      forward, math::add(math::mul(right, across), math::mul(up, along))));
 }
 
 } // namespace engine::tests

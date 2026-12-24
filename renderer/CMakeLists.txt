@@ -49,6 +49,7 @@ engine_add_module_library(engine_renderer
     src/decal_pass.cpp
     src/command_buffer_ibl.cpp
     src/command_buffer_reflection_probes.cpp
+    src/cube_faces.cpp
     src/command_buffer_math.cpp
     src/command_buffer_post_resources.cpp
     src/command_buffer_skinning.cpp
