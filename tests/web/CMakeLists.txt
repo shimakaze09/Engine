@@ -4,6 +4,10 @@
 # Playwright (npm ci) and its Chromium (npx playwright install
 # chromium-headless-shell).
 
+# The harness reads the modules' test hooks, as the host suites do.
+get_property(engine_test_hook_dirs GLOBAL PROPERTY ENGINE_TEST_HOOK_DIRS)
+include_directories(${engine_test_hook_dirs})
+
 engine_add_executable_target(engine_web_lifecycle
     SOURCES
     web_lifecycle_test.cpp

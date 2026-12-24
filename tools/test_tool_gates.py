@@ -333,6 +333,19 @@ def test_module_dependency_gate():
         check(run([script, "--root", str(private_header)]) != 0,
               "module deps: including another module's private header fails")
 
+        # Nor are the hooks a module gives its tests; its own sources
+        # include them.
+        foreign_hook = tmp / "foreign_hook"
+        write_source(foreign_hook, "core/test_hooks/vfs_test_hooks.h", [])
+        write_source(foreign_hook, "core/src/vfs.cpp", ["vfs_test_hooks.h"])
+        check(run([script, "--root", str(foreign_hook)]) == 0,
+              "module deps: a module's own test hooks are not a crossing")
+        write_source(foreign_hook, "editor/src/inspector.cpp",
+                     ["vfs_test_hooks.h"])
+        code, out = run_captured([script, "--root", str(foreign_hook)])
+        check(code != 0 and "from core/test_hooks" in out,
+              "module deps: including another module's test hooks fails")
+
         # A relative path can climb out of the module while still
         # resolving next to the including file; the owner is decided by
         # where it lands, not by the include spelling.
@@ -382,6 +395,9 @@ def test_module_dependency_gate():
         check(run([script, "--root", str(grant_case(
             "grant", ["${CMAKE_SOURCE_DIR}/runtime/include"]))]) != 0,
               "module deps: a hand-wired foreign include dir fails")
+        check(run([script, "--root", str(grant_case(
+            "grant_hooks", ["${CMAKE_SOURCE_DIR}/runtime/test_hooks"]))]) != 0,
+              "module deps: another module's test hooks hand-wired fail")
         check(run([script, "--root", str(grant_case(
             "grant_project", ["${PROJECT_SOURCE_DIR}/runtime/include"]))]) != 0,
               "module deps: the PROJECT_SOURCE_DIR spelling fails too")
@@ -2300,6 +2316,13 @@ def test_component_cycle_gate():
         held.write_text('{"cycles": [["core:a", "core:b"]]}\n')
         check(run([gate, "--root", tmp, "--baseline", str(held)]) == 0,
               "component cycles: a cycle the baseline holds passes")
+        hooks = root / "core" / "test_hooks"
+        hooks.mkdir()
+        (hooks / "a_test_hooks.h").write_text("#pragma once\n")
+        (src / "b.cpp").write_text('#include "b.h"\n'
+                                   '#include "a_test_hooks.h"\n')
+        check(run([gate, "--root", tmp, "--baseline", str(empty)]) == 1,
+              "component cycles: a component's test hooks are its own files")
         (src / "c.h").write_text('#pragma once\n#include "a.h"\n')
         (src / "a.cpp").write_text('#include "a.h"\n#include "b.h"\n'
                                    '#include "c.h"\n')

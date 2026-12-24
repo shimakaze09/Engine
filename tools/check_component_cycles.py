@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # Rejects circular dependencies between components, the unit John Lakos's
 # levelization builds on: a component is a module's files that share one
-# stem (world.h, world.cpp), and component A depends on B when any of A's
-# files includes B's header. check_module_deps keeps the modules acyclic;
+# stem (world.h, world.cpp, and world_test_hooks.h, which opens it to the
+# tests), and component A depends on B when any of A's files includes B's
+# header. check_module_deps keeps the modules acyclic;
 # this gate does the same one level down, so no system inside a module
 # calls into another that calls back into it, and every component can be
 # built, tested and understood with only the ones below it.
@@ -42,6 +43,10 @@ Edge = tuple[str, str]
 Graph = dict[str, dict[str, str]]  # component -> {dependency: "file:line include"}
 
 
+# What a component opens to the tests stands in files of its own.
+HOOK_SUFFIX = "_test_hooks"
+
+
 def component_files(root: pathlib.Path) -> dict[pathlib.Path, str]:
     """Maps every audited source and header to its component, module:stem.
     Tests live outside the modules and are not components."""
@@ -52,7 +57,7 @@ def component_files(root: pathlib.Path) -> dict[pathlib.Path, str]:
             continue
         for path in sorted(module_dir.rglob("*")):
             if path.is_file() and path.suffix.lower() in CPP_SUFFIXES:
-                files[path] = f"{module}:{path.stem}"
+                files[path] = f"{module}:{path.stem.removesuffix(HOOK_SUFFIX)}"
     return files
 
 

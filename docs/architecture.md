@@ -26,13 +26,14 @@ layer: it depends only on `core` and must never link a subsystem module.
 
 `tools/check_module_deps.py` enforces this. It validates every first-party
 `#include "engine/<module>/..."`, rejects includes of another module's
-private `src/` headers, rejects foreign include directories hand-wired via
-`*_INCLUDE_DIRS` (a dependency is expressed only as a dep on the target, so
-CMake usage requirements stay the single source of truth), and requires a
-module whose *public headers* include another's to declare that module as a
-PUBLIC dep. It also holds SDL behind the platform layer: an include of
-`<SDL3/...>`, or of the ImGui SDL3 backend header that declares SDL types,
-is legal only in the files the gate's `SANCTIONED_SDL_USERS` names: the
+private headers in `src/` or `test_hooks/`, rejects foreign include
+directories hand-wired via `*_INCLUDE_DIRS` (a dependency is expressed only
+as a dep on the target, so CMake usage requirements stay the single source
+of truth), and requires a module whose *public headers* include another's to
+declare that module as a PUBLIC dep. It also holds SDL behind the platform
+layer: an include of
+`<SDL3/...>`, or of the ImGui SDL3 backend header that declares SDL types, is
+legal only in the files the gate's `SANCTIONED_SDL_USERS` names: the
 platform layer's own files in `core/src/`, and `editor/src/editor.cpp`,
 which drives that backend. The platform layer is also where every program
 the engine or its tools start is started, through one child-process runner
@@ -1625,3 +1626,20 @@ binding generator, asset generators, the audit gates and their self-tests, CI he
 ### `tests/`
 
 Unit, integration, smoke (`gpu` label), benchmark, plus the shared harness.
+
+What only a suite calls never ships. A helper that needs no more than a
+module's own headers lives here, in `tests/`. One that reads private state,
+counts a cost or makes a call fail is a **test hook**: declared in
+`<module>/test_hooks/<component>_test_hooks.h`, defined in the component's
+own source under `ENGINE_TEST_HOOKS`, and visible to that module's sources
+and the suites alone (`engine_add_test_hooks` in
+`cmake/EngineHelpers.cmake`). Only a build with the tests defines
+`ENGINE_TEST_HOOKS`, so the player and the editor a user builds hold none of
+it. Three forms cover what suites have needed:
+
+- **Private state.** A class befriends `<Class>TestAccess` and nothing else;
+  the hook header defines that type.
+- **A counted cost.** A `core::TestCounter` (`core/include/engine/core/test_counter.h`)
+  counts in a build with the tests and compiles to nothing in any other.
+- **A fault to inject.** The product asks a function whether to fail now; in
+  any other build the answer is a constant.
