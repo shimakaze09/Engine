@@ -5,7 +5,8 @@
 // lives in render_device_bgfx_programs.cpp, textures in
 // render_device_bgfx_textures.cpp, render targets in
 // render_device_bgfx_targets.cpp, compute in
-// render_device_bgfx_compute.cpp; shared records in
+// render_device_bgfx_compute.cpp, the pipelines kept between runs in
+// render_device_bgfx_pipeline_cache.cpp; shared records in
 // render_device_bgfx_context.h). bgfx runs single-threaded —
 // windowed against the platform's native handles with the renderer from
 // r_bgfx_renderer, headless on Noop. Vertex data stages CPU-side until
@@ -23,6 +24,7 @@
 #include "engine/renderer/screenshot.h"
 #include "render_device_bgfx_capture.h"
 #include "render_device_bgfx_context.h"
+#include "render_device_bgfx_pipeline_cache.h"
 #include "render_device_bgfx_swapchain.h"
 #include "render_device_null.h"
 #include "renderer_backend_select.h"
@@ -149,9 +151,10 @@ void finish_screenshot(const char *filePath, std::uint32_t width,
 }
 
 /// Routes bgfx fatal errors and (cvar-gated) trace output into the
-/// engine log, and its screenshot readback to the screenshot writers;
-/// cache and capture callbacks stay inert. Virtual dispatch is bgfx's
-/// callback contract and only runs on cold paths.
+/// engine log, its screenshot readback to the screenshot writers, and each
+/// pipeline it creates to the device's PipelineCache; the capture callbacks
+/// stay inert. Virtual dispatch is bgfx's callback contract and only runs on
+/// cold paths.
 class BgfxCallback final : public bgfx::CallbackI {
 public:
   ~BgfxCallback() override = default;
@@ -199,11 +202,16 @@ public:
   void profilerBeginLiteral(const char *, std::uint32_t, const char *,
                             std::uint16_t) override {}
   void profilerEnd() override {}
-  std::uint32_t cacheReadSize(std::uint64_t) override { return 0U; }
-  bool cacheRead(std::uint64_t, void *, std::uint32_t) override {
-    return false;
+  std::uint32_t cacheReadSize(std::uint64_t id) override {
+    return device_context().pipelineCache.request(id);
   }
-  void cacheWrite(std::uint64_t, const void *, std::uint32_t) override {}
+  bool cacheRead(std::uint64_t id, void *data, std::uint32_t size) override {
+    return device_context().pipelineCache.read(id, data, size);
+  }
+  void cacheWrite(std::uint64_t id, const void *data,
+                  std::uint32_t size) override {
+    device_context().pipelineCache.keep(id, data, size);
+  }
   /// Writes bgfx's readback as an uncompressed TGA: the diagnostic
   /// screenshot path (ENGINE_BGFX_SCREENSHOT) needs zero image-codec
   /// dependencies, and TGA holds BGRA rows natively. The writer logs its
@@ -690,36 +698,9 @@ bool initialize_render_device() noexcept {
   // Renderer selection: r_bgfx_renderer names the API, and the platform's
   // capabilities decide what "auto" means and whether anything but Noop
   // can present at all.
+  init.type = bgfx_detail::bgfx_renderer_type(select_renderer_backend(
+      core::platform_caps(), core::cvar_get_string("r_bgfx_renderer", "auto")));
   const core::NativeWindow nativeWindow = core::platform_native_window();
-  switch (select_renderer_backend(
-      core::platform_caps(),
-      core::cvar_get_string("r_bgfx_renderer", "auto"))) {
-  case RendererBackendChoice::Noop:
-    init.type = bgfx::RendererType::Noop;
-    break;
-  case RendererBackendChoice::Vulkan:
-    init.type = bgfx::RendererType::Vulkan;
-    break;
-  case RendererBackendChoice::OpenGL:
-    init.type = bgfx::RendererType::OpenGL;
-    break;
-  case RendererBackendChoice::OpenGLES:
-    init.type = bgfx::RendererType::OpenGLES;
-    break;
-  case RendererBackendChoice::Metal:
-    init.type = bgfx::RendererType::Metal;
-    break;
-  case RendererBackendChoice::Direct3D11:
-    init.type = bgfx::RendererType::Direct3D11;
-    break;
-  case RendererBackendChoice::Direct3D12:
-    init.type = bgfx::RendererType::Direct3D12;
-    break;
-  case RendererBackendChoice::LibraryDefault:
-  default:
-    init.type = bgfx::RendererType::Count; // bgfx picks
-    break;
-  }
   if (nativeWindow.kind != core::NativeWindowKind::None) {
     // bgfx reads an X11 window id through its pointer-sized handle.
     init.platformData.nwh =
@@ -753,6 +734,7 @@ bool initialize_render_device() noexcept {
                       "bgfx initialization failed");
     return false;
   }
+  open_pipeline_cache();
   // Backend-owned fullscreen triangle for attribute-less engine draws:
   // bgfx submits nothing without a vertex stream, so the three vertices
   // live here rather than being synthesized in the shader.
@@ -815,6 +797,7 @@ void shutdown_render_device() noexcept {
       bgfx::destroy(ctx.fullscreenLayout);
     }
     bgfx::shutdown();
+    close_pipeline_cache();
   }
   {
     // A request still waiting for its frame will never get one: finish it

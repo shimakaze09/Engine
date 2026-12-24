@@ -241,6 +241,15 @@ bool non_empty_env(const char *name, char *out, std::size_t capacity) noexcept;
 /// deterministic read or cook path.
 bool platform_random_bytes(void *out, std::size_t size) noexcept;
 
+/// The version of the driver behind the display adapter with these PCI ids,
+/// as one number that differs whenever the driver does: on Windows the
+/// version's four parts, 16 bits each, so a newer driver's is higher. 0 when
+/// no such adapter is present, and on every other system, none of which is
+/// asked. Reads the system's device list on each call, so for cold paths
+/// only.
+std::uint64_t platform_gpu_driver_version(std::uint32_t vendorId,
+                                          std::uint32_t deviceId) noexcept;
+
 // ----- Gamepad devices -------------------------------------------------------
 // The platform owns the OS-level gamepad subsystem and the open device
 // handles: SDL announces a controller and delivers its button and axis

@@ -14,6 +14,7 @@
 #include "engine/core/cvar.h"
 #include "engine/core/fixed_hash_table.h"
 #include "engine/renderer/render_device.h"
+#include "pipeline_cache.h"
 #include "render_device_bgfx_internal.h"
 
 #include <cstdint>
@@ -285,6 +286,9 @@ struct BgfxDeviceContext final {
   // record_frame_stats counts into `stats` and clears.
   core::FixedHashTable<std::uint64_t, std::uint8_t, kMaxFramePipelineKeys>
       framePipelineKeys{};
+  // The pipelines bgfx creates, kept from run to run
+  // (render_device_bgfx_pipeline_cache.cpp).
+  PipelineCache pipelineCache{};
   // Swapchain reset tracking: the frame hook
   // re-resets bgfx when the drawable size or vsync intent changes.
   std::int32_t backBufferWidth = 0;

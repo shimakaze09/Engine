@@ -64,11 +64,12 @@ add_custom_target(engine_build_info ALL
     VERBATIM
 )
 
-# The OS services that do not use SDL (environment, random bytes, process
-# memory, console attach, the save-base directory, the loopback
-# socket, what a native window frame adds to SDL's borderless window) are
-# one file per OS, chosen here so no source branches on _WIN32 for them. Every
-# non-Windows target, Emscripten and Apple included, takes the POSIX file.
+# The OS services that do not use SDL (environment, random bytes, a display
+# adapter's driver version, process memory, console attach, the save-base
+# directory, the loopback socket, what a native window frame adds to SDL's
+# borderless window) are one file per OS, chosen here so no source branches
+# on _WIN32 for them. Every non-Windows target, Emscripten and Apple
+# included, takes the POSIX file.
 if(WIN32)
     set(ENGINE_CORE_PLATFORM_OS_SOURCE src/platform_os_windows.cpp)
     set(ENGINE_CORE_SOCKET_SOURCE src/loopback_socket_windows.cpp)
@@ -173,11 +174,12 @@ endif()
 
 engine_add_test_hooks(engine_core)
 
-# PRIVATE: Winsock is the loopback socket's implementation on Windows, and
-# DWM and the common controls' window subclassing are the app-drawn
-# frame's (platform_frame_windows.cpp).
+# PRIVATE: Winsock is the loopback socket's implementation on Windows, DWM
+# and the common controls' window subclassing are the app-drawn frame's
+# (platform_frame_windows.cpp), and the configuration manager knows the
+# display adapters' drivers (platform_os_windows.cpp).
 if(WIN32)
-    target_link_libraries(engine_core PRIVATE ws2_32 dwmapi comctl32)
+    target_link_libraries(engine_core PRIVATE ws2_32 dwmapi comctl32 cfgmgr32)
 endif()
 
 # Precompiled header remains PRIVATE via engine_add_module_library(... PCH ...).

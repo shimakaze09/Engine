@@ -3109,6 +3109,16 @@ engine_add_test_executable(engine_unit_pass_target
     engine_math
 )
 
+engine_add_test_executable(engine_unit_pipeline_cache
+    SOURCES
+    pipeline_cache_test.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/pipeline_cache.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_pipeline_key
     SOURCES
     pipeline_key_test.cpp
@@ -3581,6 +3591,13 @@ engine_add_test_executable(engine_unit_platform_window
     PRIVATE_DEPS
     # Builds native SDL events to drive input the way the platform does.
     ${ENGINE_SDL_TARGET}
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_platform_gpu_driver
+    SOURCES
+    platform_gpu_driver_test.cpp
+    PRIVATE_DEPS
     engine_core
 )
 

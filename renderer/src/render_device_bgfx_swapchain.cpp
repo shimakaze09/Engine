@@ -85,6 +85,9 @@ void record_frame_stats() noexcept {
   ctx.stats.frameDraws = ctx.frameDraws;
   ctx.stats.framePipelines =
       static_cast<std::uint32_t>(ctx.framePipelineKeys.size());
+  const PipelineCacheCounts pipelines = ctx.pipelineCache.counts();
+  ctx.stats.pipelinesReused = pipelines.reused;
+  ctx.stats.pipelinesCompiled = pipelines.compiled;
   ctx.framePipelineKeys.clear();
   ctx.frameBinds = 0U;
   ctx.frameParamUploads = 0U;

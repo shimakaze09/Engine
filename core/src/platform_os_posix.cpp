@@ -1,8 +1,9 @@
 // POSIX implementation of the platform layer's OS services that do not use
 // SDL: environment lookup, OS random bytes, process memory, the save-base
-// directory, and the web persistence flush. CMake selects this file for
-// every non-Windows target (Linux, macOS, Android, iOS and Emscripten) and
-// platform_os_windows.cpp for Windows.
+// directory, and the web persistence flush; it knows no display adapter's
+// driver version. CMake selects this file for every non-Windows target
+// (Linux, macOS, Android, iOS and Emscripten) and platform_os_windows.cpp
+// for Windows.
 
 #include "engine/core/platform.h"
 
@@ -94,6 +95,11 @@ bool non_empty_env(const char *name, char *out, std::size_t capacity) noexcept {
   }
   std::memcpy(out, value, length + 1U);
   return true;
+}
+
+std::uint64_t platform_gpu_driver_version(std::uint32_t,
+                                          std::uint32_t) noexcept {
+  return 0U;
 }
 
 bool platform_random_bytes(void *out, std::size_t size) noexcept {

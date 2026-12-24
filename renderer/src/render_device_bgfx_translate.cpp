@@ -1,8 +1,8 @@
 // Implements the pure engine-to-bgfx descriptor translation declared in
-// render_device_bgfx_internal.h: render-state and stencil bits,
-// texture format/staging shapes, sampler and clear flags, and vertex
-// semantic/layout mapping. Kept free of device state so the unit suite
-// pins the mapping without initializing bgfx.
+// render_device_bgfx_internal.h: the renderer type, render-state and
+// stencil bits, texture format/staging shapes, sampler and clear flags, and
+// vertex semantic/layout mapping. Kept free of device state so the unit
+// suite pins the mapping without initializing bgfx.
 
 #include "render_device_bgfx_internal.h"
 
@@ -12,6 +12,29 @@
 #include <cstdint>
 
 namespace engine::renderer::bgfx_detail {
+
+bgfx::RendererType::Enum
+bgfx_renderer_type(RendererBackendChoice choice) noexcept {
+  switch (choice) {
+  case RendererBackendChoice::Noop:
+    return bgfx::RendererType::Noop;
+  case RendererBackendChoice::Vulkan:
+    return bgfx::RendererType::Vulkan;
+  case RendererBackendChoice::OpenGL:
+    return bgfx::RendererType::OpenGL;
+  case RendererBackendChoice::OpenGLES:
+    return bgfx::RendererType::OpenGLES;
+  case RendererBackendChoice::Metal:
+    return bgfx::RendererType::Metal;
+  case RendererBackendChoice::Direct3D11:
+    return bgfx::RendererType::Direct3D11;
+  case RendererBackendChoice::Direct3D12:
+    return bgfx::RendererType::Direct3D12;
+  case RendererBackendChoice::LibraryDefault:
+    break;
+  }
+  return bgfx::RendererType::Count;
+}
 
 BgfxTexelUpload bgfx_texel_upload(TextureFormat format,
                                   TexelData texel) noexcept {

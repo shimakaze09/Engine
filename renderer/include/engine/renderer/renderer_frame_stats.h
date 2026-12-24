@@ -64,6 +64,11 @@ struct RendererFrameStats final {
   /// finished frame drew with (DeviceDebugStats::framePipelines); 0 on a
   /// device that does not count them.
   std::uint32_t devicePipelines = 0U;
+  /// The pipelines the device created up to the end of its last finished
+  /// frame: those an earlier run had compiled for it, and those compiled in
+  /// this one (DeviceDebugStats); 0 on a device that does not count them.
+  std::uint32_t pipelinesReused = 0U;
+  std::uint32_t pipelinesCompiled = 0U;
 };
 
 } // namespace engine::renderer

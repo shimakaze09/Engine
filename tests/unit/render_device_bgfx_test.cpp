@@ -6,9 +6,10 @@
 // contract, per-draw transient data for stream-access buffers (#523),
 // cooked-binary program linking with parameter/sampler
 // resolution (when the build cooked the proving shaders), and the pure
-// engine-to-bgfx translation (state bits, formats, sampler flags,
-// vertex layouts) pinned exactly, and the device's count of its textures
-// and buffers and their bytes, which follows every create and destroy.
+// engine-to-bgfx translation (renderer types, state bits, formats, sampler
+// flags, vertex layouts) pinned exactly, and the device's count of its
+// textures and buffers and their bytes, which follows every create and
+// destroy.
 
 #include "command_buffer_post_resources.h"
 #include "engine/renderer/pass_resources.h"
@@ -1288,6 +1289,32 @@ void test_cooked_instanced_variant(TestContext &t) {
 }
 #endif // ENGINE_TEST_COOKED_SHADER_DIR
 
+/// Each API goes by its own name, since one taken for another opens a device
+/// nobody asked for; the library's own choice has none.
+void test_renderer_types(TestContext &t) {
+  using engine::renderer::bgfx_detail::bgfx_renderer_type;
+  using Type = bgfx::RendererType;
+  t.check(bgfx_renderer_type(RendererBackendChoice::Noop) == Type::Noop,
+          "noop is bgfx's Noop");
+  t.check(bgfx_renderer_type(RendererBackendChoice::Vulkan) == Type::Vulkan,
+          "vulkan is bgfx's Vulkan");
+  t.check(bgfx_renderer_type(RendererBackendChoice::OpenGL) == Type::OpenGL,
+          "opengl is bgfx's OpenGL");
+  t.check(bgfx_renderer_type(RendererBackendChoice::OpenGLES) == Type::OpenGLES,
+          "gles is bgfx's OpenGL ES");
+  t.check(bgfx_renderer_type(RendererBackendChoice::Metal) == Type::Metal,
+          "metal is bgfx's Metal");
+  t.check(bgfx_renderer_type(RendererBackendChoice::Direct3D11) ==
+              Type::Direct3D11,
+          "d3d11 is bgfx's Direct3D 11");
+  t.check(bgfx_renderer_type(RendererBackendChoice::Direct3D12) ==
+              Type::Direct3D12,
+          "d3d12 is bgfx's Direct3D 12");
+  t.check(bgfx_renderer_type(RendererBackendChoice::LibraryDefault) ==
+              Type::Count,
+          "the library's default leaves the choice to bgfx");
+}
+
 /// Pure translation: exact state bits, format table, sampler flags,
 /// clear packing, and vertex layout building incl. gap/overlap rules.
 void test_translation(TestContext &t) {
@@ -1408,6 +1435,7 @@ int main() {
   test_cooked_pbr_full_variant(t);
   test_cooked_instanced_variant(t);
 #endif
+  test_renderer_types(t);
   test_translation(t);
   shutdown_render_device();
   return t.finish("render_device_bgfx");

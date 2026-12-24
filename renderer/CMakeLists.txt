@@ -10,6 +10,7 @@ engine_add_module_library(engine_renderer
     src/render_device_bgfx_capture.cpp
     src/render_device_bgfx_compute.cpp
     src/render_device_bgfx_indirect.cpp
+    src/render_device_bgfx_pipeline_cache.cpp
     src/render_device_bgfx_programs.cpp
     src/render_device_bgfx_state.cpp
     src/render_device_bgfx_swapchain.cpp
@@ -29,6 +30,7 @@ engine_add_module_library(engine_renderer
     src/program_parameter_upload.cpp
     src/pass_target.cpp
     src/mesh_draw.cpp
+    src/pipeline_cache.cpp
     src/pipeline_key.cpp
     src/frame_pass.cpp
     src/frame_pass_run.cpp

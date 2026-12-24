@@ -1033,6 +1033,22 @@ engine_add_test_executable(engine_integration_frame_pipelines_gpu
 set_tests_properties(engine_integration_frame_pipelines_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+# #1563: a run is handed the pipelines the run before it compiled.
+engine_add_test_executable(engine_integration_pipeline_cache_gpu
+    SOURCES
+    pipeline_cache_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_pipeline_cache_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 # #1455: FXAA runs on every frame temporal AA did not resolve.
 engine_add_test_executable(engine_integration_fxaa_gpu
     SOURCES
