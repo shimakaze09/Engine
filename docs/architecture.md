@@ -1034,8 +1034,10 @@ unchanged: `engine_unit_local_shadow_cache`; each cascade, spot map and point
 face draws only the casters whose bounds reach it, a cascade keeping those
 between it and the light and a local map those inside the light's range, and
 every shadow draw counts in the frame's stats:
-`engine_unit_shadow_caster_flush`; the deferred and the forward lighting read
-the maps through one set of lookups, `shadow_lookup.sh`, whose parameters
+`engine_unit_shadow_caster_flush`; every map draws a caster in the pose the
+lit passes show it in: `engine_unit_shadow_caster_motion`,
+`engine_integration_shadow_motion_gpu`; the deferred and the forward lighting
+read the maps through one set of lookups, `shadow_lookup.sh`, whose parameters
 `renderer/src/shadow_lookup_params.h` fills:
 `engine_unit_shadow_lookup_params`; each tap is compared with the depth the
 lit surface has there, less a few of the map's texels, so that nothing shades

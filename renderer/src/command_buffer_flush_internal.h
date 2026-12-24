@@ -507,8 +507,10 @@ bool upload_instance_matrices(BackendState &backend, const RenderDevice *dev,
 /// the upload when `*lastUploaded` says that palette is already resident;
 /// false when the param or the device's array upload is missing, or the
 /// index is out of range or names an empty palette (the caller then draws
-/// the mesh in bind pose). Whether a skinned program exists is the
-/// caller's to know: it has bound one before asking.
+/// the mesh in bind pose). The device holds one palette for all programs
+/// that read the parameter's name, so programs that share the name share
+/// `lastUploaded` too. Whether a skinned program exists is the caller's to
+/// know.
 bool upload_bone_palette(const RenderDevice *dev, std::uint32_t paletteIndex,
                          ShaderParam bonesParam,
                          std::uint32_t *lastUploaded) noexcept;

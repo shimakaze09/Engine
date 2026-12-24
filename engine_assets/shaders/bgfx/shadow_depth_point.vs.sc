@@ -1,16 +1,15 @@
 $input a_position
 $output v_worldpos
 
-// Point-shadow depth vertex stage. u_modelMatrix, not u_model — bgfx
-// reserves the latter.
+// Shadow depth vertex stage of a point light's maps: hands the fragment stage
+// the world position it measures the distance to the light from. Its variants
+// are sources of their own, since shaderc cannot guard $input lines.
 
 #include <bgfx_shader.sh>
-
-uniform mat4 u_lightMVP;
-uniform mat4 u_modelMatrix;
+#include "shadow_vertex.sh"
 
 void main() {
-    vec4 worldPos = mul(u_modelMatrix, vec4(a_position, 1.0));
+    vec4 worldPos = caster_world(a_position);
     v_worldpos = worldPos.xyz;
-    gl_Position = mul(u_lightMVP, worldPos);
+    gl_Position = mul(u_lightViewProjection, worldPos);
 }

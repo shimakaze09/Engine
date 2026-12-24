@@ -308,8 +308,8 @@ void test_cvar_gate_still_disables() noexcept {
 void test_masked_casters_draw_through_the_masked_programs() noexcept {
   reset_backend();
   reset_fake_device();
-  g_shadow.masked = fake_masked_program(11U);
-  g_shadow.pointMasked = fake_masked_program(12U);
+  g_shadow.depth.masked = fake_masked_program(11U);
+  g_shadow.point.masked = fake_masked_program(12U);
   g_draws[1].material.alphaMode = AlphaMode::Mask;
   g_draws[1].material.alphaCutoff = 0.25F;
   g_draws[1].material.opacityTexture = TextureHandle{5U};
@@ -359,7 +359,7 @@ void test_unmasked_casters_keep_the_pass_program() noexcept {
     reset_backend();
     reset_fake_device();
     if (row.maskedAvailable) {
-      g_shadow.masked = fake_masked_program(11U);
+      g_shadow.depth.masked = fake_masked_program(11U);
     }
     g_draws[1].material.alphaMode = row.mode;
     g_draws[1].material.opacityTexture = TextureHandle{row.mask};
@@ -397,10 +397,10 @@ void test_skinned_masked_casters_pick_the_fitting_program() noexcept {
   for (const auto &row : cases) {
     reset_backend();
     reset_fake_device();
-    g_shadow.skinned.program = DeviceProgramHandle{3U};
-    g_shadow.masked = fake_masked_program(11U);
+    g_shadow.depth.skinned = fake_caster_program(3U);
+    g_shadow.depth.masked = fake_masked_program(11U);
     if (row.skinnedMaskedAvailable) {
-      g_shadow.skinnedMasked = fake_masked_program(13U);
+      g_shadow.depth.skinnedMasked = fake_masked_program(13U);
     }
     g_paletteUploads = row.paletteUploads;
     g_mesh.hasSkin = true;
@@ -433,7 +433,7 @@ void test_skinned_masked_casters_pick_the_fitting_program() noexcept {
 void test_directional_cache_follows_what_casters_draw() noexcept {
   reset_backend();
   g_backend.shadowState.initialized = true;
-  g_shadow.masked = fake_masked_program(11U);
+  g_shadow.depth.masked = fake_masked_program(11U);
   g_draws[1].material.alphaMode = AlphaMode::Mask;
   g_draws[1].material.alphaCutoff = 0.25F;
   g_draws[1].material.opacityTexture = TextureHandle{5U};

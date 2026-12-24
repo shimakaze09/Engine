@@ -17,12 +17,12 @@
 
 namespace engine::tests {
 
-/// The pixel of `frame` that shows the world point `point` under the active
-/// camera. False for a point behind the camera or within eight pixels of the
+/// The pixel of `frame`, drawn from `camera`, that shows the world point
+/// `point`. False for a point behind the camera or within eight pixels of the
 /// frame's edge, where a block around it would leave the frame.
-inline bool pixel_of(const CapturedFrame &frame, const math::Vec3 &point,
-                     int *outX, int *outY) noexcept {
-  const renderer::CameraState camera = renderer::get_active_camera();
+inline bool pixel_of(const CapturedFrame &frame,
+                     const renderer::CameraState &camera,
+                     const math::Vec3 &point, int *outX, int *outY) noexcept {
   const float aspect =
       static_cast<float>(frame.width) / static_cast<float>(frame.height);
   const math::Mat4 viewProjection =
@@ -42,6 +42,12 @@ inline bool pixel_of(const CapturedFrame &frame, const math::Vec3 &point,
   return (*outX > 8) && (*outY > 8) &&
          (*outX < static_cast<int>(frame.width) - 8) &&
          (*outY < static_cast<int>(frame.height) - 8);
+}
+
+/// The same for a frame drawn from the active camera.
+inline bool pixel_of(const CapturedFrame &frame, const math::Vec3 &point,
+                     int *outX, int *outY) noexcept {
+  return pixel_of(frame, renderer::get_active_camera(), point, outX, outY);
 }
 
 /// The unit direction in which the active camera sees the middle of the

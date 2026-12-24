@@ -1,12 +1,12 @@
 $input a_position
 
-// Shadow depth vertex stage: u_lightMVP already contains the model matrix
-// (light VP x model on the CPU). Its variants are sources of their own.
+// Shadow depth vertex stage of the cascade and spot maps. Its variants are
+// sources of their own, since shaderc cannot guard $input lines.
 
 #include <bgfx_shader.sh>
-
-uniform mat4 u_lightMVP;
+#include "shadow_vertex.sh"
 
 void main() {
-    gl_Position = mul(u_lightMVP, vec4(a_position, 1.0));
+    vec4 worldPos = caster_world(a_position);
+    gl_Position = mul(u_lightViewProjection, worldPos);
 }

@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cstring>
+#include <initializer_list>
 
 #include "engine/core/hash.h"
 #include "engine/core/rng.h"
@@ -104,6 +105,18 @@ std::uint64_t hash_caster(const GpuMeshRegistry *registry,
   return hash_caster_resolution(caster, registry, command);
 }
 
+/// Appends the programs a family's maps are drawn through, which a shader
+/// reload replaces.
+std::uint64_t hash_programs(std::uint64_t hash,
+                            const ShadowMapPrograms &family) noexcept {
+  for (const ShadowCasterProgram *program :
+       {&family.plain, &family.skinned, &family.masked, &family.skinnedMasked,
+        &family.listed}) {
+    hash = hash_u64(hash, program->program.value);
+  }
+  return hash;
+}
+
 /// The mesh a caster draws, or null when it resolves to no geometry and
 /// draws nothing.
 const GpuMesh *drawn_mesh(const GpuMeshRegistry *registry,
@@ -116,126 +129,83 @@ const GpuMesh *drawn_mesh(const GpuMeshRegistry *registry,
 }
 
 /// Uploads the mask, cutoff and UV transform a bound MASKED program tests.
-void upload_mask(const RenderDevice *dev, const MaskedShadowProgram &program,
+void upload_mask(const RenderDevice *dev, const ShadowCasterProgram &program,
                  const Material &material, DeviceTextureHandle mask) noexcept {
-  dev->set_param_i32(program.opacityMaskLoc,
+  dev->set_param_i32(program.opacityMask,
                      static_cast<std::int32_t>(kOpacityMaskSlot));
   dev->bind_texture_slot(kOpacityMaskSlot, mask);
-  dev->set_param_f32(program.alphaCutoffLoc, material.alphaCutoff);
-  dev->set_param_vec2(program.uvTilingLoc, &material.uvTiling.x);
-  dev->set_param_vec2(program.uvOffsetLoc, &material.uvOffset.x);
+  dev->set_param_f32(program.alphaCutoff, material.alphaCutoff);
+  dev->set_param_vec2(program.uvTiling, &material.uvTiling.x);
+  dev->set_param_vec2(program.uvOffset, &material.uvOffset.x);
 }
 
-/// Issues the caster's draw call, of its section; returns the triangles
-/// drawn.
-std::uint32_t issue_draw(const RenderDevice *dev, const GpuMesh &mesh,
-                         const DrawCommand &command) noexcept {
-  return draw_mesh_section(dev, mesh, command.section);
-}
-
-/// Point pass: the world matrix and the face view-projection go up apart.
-std::uint32_t draw_point_caster(ShadowPrograms &programs,
-                                const RenderDevice *dev, const GpuMesh &mesh,
-                                const DrawCommand &command,
-                                const ShadowCasterPass &pass) noexcept {
-  const DeviceTextureHandle mask = alpha_mask_texture(command.material);
-  const MaskedShadowProgram &masked = programs.pointMasked;
-  if ((mask != kInvalidDeviceTexture) &&
-      (masked.program != kInvalidDeviceProgram)) {
-    dev->bind_program(masked.program);
-    dev->set_param_mat4(masked.lightMvpLoc, &pass.viewProjection.columns[0].x);
-    dev->set_param_mat4(masked.modelLoc, &command.modelMatrix.columns[0].x);
-    dev->set_param_vec3(masked.lightPosLoc, &pass.lightPosition.x);
-    dev->set_param_f32(masked.farPlaneLoc, pass.farPlane);
-    upload_mask(dev, masked, command.material, mask);
-    const std::uint32_t triangles = issue_draw(dev, mesh, command);
-    dev->bind_program(pass.baseProgram);
-    return triangles;
+/// The program of `family` that fits a caster best, its plain one when no
+/// other does. For a `posed` caster that a skinned one fits, the caster's
+/// palette is on the device then, and `*lastPalette` names it.
+const ShadowCasterProgram &
+fitting_program(const RenderDevice *dev, const ShadowMapPrograms &family,
+                std::uint32_t palette, bool posed, bool masked,
+                std::uint32_t *lastPalette) noexcept {
+  struct Choice final {
+    const ShadowCasterProgram *program;
+    bool posed;
+    bool masked;
+  };
+  const std::array<Choice, 3> choices = {{{&family.skinnedMasked, true, true},
+                                          {&family.skinned, true, false},
+                                          {&family.masked, false, true}}};
+  for (const Choice &choice : choices) {
+    const bool fits = (posed || !choice.posed) && (masked || !choice.masked) &&
+                      (choice.program->program != kInvalidDeviceProgram);
+    // A palette that cannot upload leaves the caster to the next that fits.
+    if (fits && (!choice.posed ||
+                 upload_bone_palette(dev, palette, choice.program->bones,
+                                     lastPalette))) {
+      return *choice.program;
+    }
   }
-  if (programs.point.lightMvpLoc.valid()) {
-    dev->set_param_mat4(programs.point.lightMvpLoc,
-                        &pass.viewProjection.columns[0].x);
-  }
-  if (programs.point.modelLoc.valid()) {
-    dev->set_param_mat4(programs.point.modelLoc,
-                        &command.modelMatrix.columns[0].x);
-  }
-  return issue_draw(dev, mesh, command);
+  return family.plain;
 }
 
 } // namespace
+
+void begin_shadow_casters(const RenderDevice *dev,
+                          const ShadowMapPrograms &family,
+                          const ShadowCasterPass &pass) noexcept {
+  const ShadowCasterProgram &plain = family.plain;
+  dev->bind_program(plain.program);
+  dev->set_param_mat4(plain.viewProjection, &pass.viewProjection.columns[0].x);
+  if (pass.point) {
+    dev->set_param_vec3(plain.lightPosition, &pass.lightPosition.x);
+    dev->set_param_f32(plain.farPlane, pass.farPlane);
+  }
+}
 
 std::uint32_t draw_shadow_caster(ShadowPrograms &programs,
                                  const RenderDevice *dev, const GpuMesh &mesh,
                                  const DrawCommand &command,
                                  const ShadowCasterPass &pass) noexcept {
-  if (pass.point) {
-    return draw_point_caster(programs, dev, mesh, command, pass);
-  }
-
-  const math::Mat4 lightMvp =
-      math::mul(pass.viewProjection, command.modelMatrix);
   const DeviceTextureHandle mask = alpha_mask_texture(command.material);
-  const bool masked = mask != kInvalidDeviceTexture;
   const bool posed =
       mesh.hasSkin && (command.skinPalette != kInvalidSkinPalette);
-
-  // Param tokens resolve against the bound program on both backends, so
-  // each program is bound before its palette and uniforms upload (a stale
-  // bind once sent the palette into the static program's uniforms). A
-  // palette that cannot upload drops to the next program that fits. The
-  // pass's base program is bound on entry and on every return.
-  bool baseBound = true;
-  if (posed && masked &&
-      (programs.skinnedMasked.program != kInvalidDeviceProgram)) {
-    const MaskedShadowProgram &program = programs.skinnedMasked;
+  const ShadowMapPrograms &family =
+      pass.point ? programs.point : programs.depth;
+  const ShadowCasterProgram &program =
+      fitting_program(dev, family, command.skinPalette, posed,
+                      mask != kInvalidDeviceTexture, &programs.lastBonePalette);
+  const bool plain = &program == &family.plain;
+  if (!plain) {
     dev->bind_program(program.program);
-    baseBound = false;
-    if (upload_bone_palette(dev, command.skinPalette, program.bonesParam,
-                            &programs.lastMaskedBonePalette)) {
-      dev->set_param_mat4(program.lightMvpLoc, &lightMvp.columns[0].x);
-      upload_mask(dev, program, command.material, mask);
-      const std::uint32_t triangles = issue_draw(dev, mesh, command);
-      dev->bind_program(pass.baseProgram);
-      return triangles;
-    }
   }
-  if (posed && (programs.skinned.program != kInvalidDeviceProgram)) {
-    dev->bind_program(programs.skinned.program);
-    baseBound = false;
-    if (upload_bone_palette(dev, command.skinPalette,
-                            programs.skinned.bonesParam,
-                            &programs.lastBonePalette)) {
-      if (programs.skinned.lightMvpLoc.valid()) {
-        dev->set_param_mat4(programs.skinned.lightMvpLoc,
-                            &lightMvp.columns[0].x);
-      }
-      const std::uint32_t triangles = issue_draw(dev, mesh, command);
-      dev->bind_program(pass.baseProgram);
-      return triangles;
-    }
-  }
-  if (masked && (programs.masked.program != kInvalidDeviceProgram)) {
-    const MaskedShadowProgram &program = programs.masked;
-    dev->bind_program(program.program);
-    dev->set_param_mat4(program.lightMvpLoc, &lightMvp.columns[0].x);
+  dev->set_param_mat4(program.model, &command.modelMatrix.columns[0].x);
+  if (program.opacityMask.valid()) {
     upload_mask(dev, program, command.material, mask);
-    const std::uint32_t triangles = issue_draw(dev, mesh, command);
-    dev->bind_program(pass.baseProgram);
-    return triangles;
   }
-
-  if (!baseBound) {
-    dev->bind_program(pass.baseProgram);
+  const std::uint32_t triangles = draw_mesh_section(dev, mesh, command.section);
+  if (!plain) {
+    dev->bind_program(family.plain.program);
   }
-  if (programs.depth.lightMvpLoc.valid()) {
-    dev->set_param_mat4(programs.depth.lightMvpLoc, &lightMvp.columns[0].x);
-  }
-  if (programs.depth.modelLoc.valid()) {
-    dev->set_param_mat4(programs.depth.modelLoc,
-                        &command.modelMatrix.columns[0].x);
-  }
-  return issue_draw(dev, mesh, command);
+  return triangles;
 }
 
 bool shadow_caster_reaches(const math::Frustum &frustum, const GpuMesh &mesh,
@@ -275,11 +245,11 @@ math::Frustum cascade_caster_frustum(const math::Mat4 &lightVP) noexcept {
 }
 
 CascadeCacheKeys directional_cascade_cache_keys(
-    const FrameFlushContext &ctx,
+    const FrameFlushContext &ctx, const ShadowMapPrograms &family,
     const std::array<math::Mat4, kShadowCascadeCount> &matrices,
     const InstanceSetList *castingSets) noexcept {
   const DirectionalLightData &light = ctx.lights.directionalLights[0];
-  std::uint64_t base = core::kFnv1a64Offset;
+  std::uint64_t base = hash_programs(core::kFnv1a64Offset, family);
   base = hash_vec3(base, light.direction);
   base = hash_vec3(base, light.color);
   base = hash_float(base, light.intensity);
@@ -332,17 +302,15 @@ bool local_caster_reaches(const LocalShadowVolume &volume, const GpuMesh &mesh,
          !math::frustum_excludes_box(volume.frustum, center, half);
 }
 
-LocalShadowCacheKey
-local_shadow_cache_key(const FrameFlushContext &ctx,
-                       const ShadowCasterPass &pass,
-                       const LocalShadowVolume &volume,
-                       const InstanceSetList *castingSets) noexcept {
-  std::uint64_t base = core::kFnv1a64Offset;
+LocalShadowCacheKey local_shadow_cache_key(
+    const FrameFlushContext &ctx, const ShadowMapPrograms &family,
+    const ShadowCasterPass &pass, const LocalShadowVolume &volume,
+    const InstanceSetList *castingSets) noexcept {
+  std::uint64_t base = hash_programs(core::kFnv1a64Offset, family);
   base = hash_mat4(base, pass.viewProjection);
   base = hash_u64(base, pass.point ? 1U : 0U);
   base = hash_vec3(base, pass.lightPosition);
   base = hash_float(base, pass.farPlane);
-  base = hash_u64(base, pass.baseProgram.value);
   for (std::size_t s = 0U; (castingSets != nullptr) && (s < castingSets->count);
        ++s) {
     const InstanceSetDraw &set = castingSets->sets[s];

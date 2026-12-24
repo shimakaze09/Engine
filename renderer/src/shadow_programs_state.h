@@ -1,7 +1,7 @@
-// Declares the shadows row's state: the depth programs its cascade, spot
-// and point maps are drawn with, their skinned and alpha-mask variants,
-// and the parameters they read, and which families can draw. The frame
-// pass set keeps the programs; the maps stay on the backend, since the
+// Declares the shadows row's state: the depth programs its maps are drawn
+// with, one per kind of caster for the cascade and spot maps and again for
+// the point maps, the parameters they read, and which families can draw. The
+// frame pass set keeps the programs; the maps stay on the backend, since the
 // lighting reads them.
 
 #pragma once
@@ -16,107 +16,66 @@
 
 namespace engine::renderer {
 
-/// The depth program the cascade and spot maps share. REQUIRED: the light
-/// MVP, into which the CPU pre-multiplies the model matrix. OPTIONAL: the
-/// model matrix, which shadow_depth.vert does not declare today; its
-/// upload is guarded on a resolved location.
-struct ShadowDepthProgram final {
+/// One shadow depth program and the parameters it reads. Those its kind
+/// declares are all REQUIRED: the program stays invalid while one is missing,
+/// which is what a caster checks before it draws through it. The others stay
+/// invalid.
+struct ShadowCasterProgram final {
   ShaderProgramHandle shader{};
   DeviceProgramHandle program{};
-  ShaderParam lightMvpLoc{};
-  ShaderParam modelLoc{};
+  ShaderParam viewProjection{}; // the light's, over the world
+  ShaderParam model{};          // all but INSTANCE_LIST
+  ShaderParam instanceList{};   // INSTANCE_LIST
+  ShaderParam bones{};          // SKINNED: mat4[kMaxSkinPaletteJoints]
+  ShaderParam opacityMask{};    // MASKED, with the three below
+  ShaderParam alphaCutoff{};
+  ShaderParam uvTiling{};
+  ShaderParam uvOffset{};
+  ShaderParam lightPosition{}; // point maps, which hold the distance to it
+  ShaderParam farPlane{};      // point maps, as a share of this
 };
 
-/// The cube-face depth program of the point maps. REQUIRED: all four, the
-/// face MVP, the model matrix the fragment distance needs, and the light
-/// position and far plane the depth normalization divides by.
-struct PointShadowDepthProgram final {
-  ShaderProgramHandle shader{};
-  DeviceProgramHandle program{};
-  ShaderParam lightMvpLoc{};
-  ShaderParam modelLoc{};
-  ShaderParam lightPosLoc{};
-  ShaderParam farPlaneLoc{};
+/// The programs one family of maps is drawn with. The plain one draws every
+/// caster the others are missing for: a posed mesh in its rest pose, a masked
+/// material as a full silhouette.
+struct ShadowMapPrograms final {
+  ShadowCasterProgram plain{};
+  ShadowCasterProgram skinned{};
+  /// Mask-mode casters draw through these two, discarding where the mask
+  /// falls below its cutoff.
+  ShadowCasterProgram masked{};
+  ShadowCasterProgram skinnedMasked{};
+  /// Draws the GPU instance sets, each instance fetched through a view's
+  /// list; without it their instances draw as commands.
+  ShadowCasterProgram listed{};
+  /// Whether `plain` resolved, without which the family draws nothing.
+  bool available = false;
 };
 
-/// An INSTANCE_LIST depth program a GPU instance set casts through, each
-/// instance fetched through a view's list. REQUIRED: the light MVP (the
-/// light's view-projection alone) and the list; on the point variant the
-/// light position and far plane too. Invalid program when it did not load,
-/// and the sets' casters then draw as commands.
-struct ListedShadowProgram final {
-  ShaderProgramHandle shader{};
-  DeviceProgramHandle program{};
-  ShaderParam lightMvpLoc{};
-  ShaderParam listLoc{};
-  ShaderParam lightPosLoc{}; // point variant
-  ShaderParam farPlaneLoc{}; // point variant
-};
-
-/// The SKINNED variant of the depth program. REQUIRED: the light MVP and
-/// the bone palette, without which it would draw the bind pose the static
-/// program already draws. Its program stays invalid while either is
-/// missing, which is what a skinned caster checks.
-struct SkinnedShadowDepthProgram final {
-  ShaderProgramHandle shader{};
-  DeviceProgramHandle program{};
-  ShaderParam lightMvpLoc{};
-  ShaderParam bonesParam{}; // mat4[kMaxSkinPaletteJoints]
-};
-
-/// One alpha-mask shadow program (the MASKED variant of a shadow depth
-/// program): the transform uniforms its opaque counterpart takes, plus the
-/// opacity mask, cutoff and UV transform it discards against. A field the
-/// variant does not declare stays an invalid param.
-struct MaskedShadowProgram final {
-  ShaderProgramHandle shaderHandle{};
-  DeviceProgramHandle program{};
-  ShaderParam lightMvpLoc{};
-  ShaderParam modelLoc{};    // point variant
-  ShaderParam lightPosLoc{}; // point variant
-  ShaderParam farPlaneLoc{}; // point variant
-  ShaderParam bonesParam{};  // skinned variant, mat4[kMaxSkinPaletteJoints]
-  ShaderParam opacityMaskLoc{};
-  ShaderParam alphaCutoffLoc{};
-  ShaderParam uvTilingLoc{};
-  ShaderParam uvOffsetLoc{};
-};
-
-/// The shadows row's programs. A family draws while its program resolved
-/// and the backend's maps for it were created (shadow_families_ready).
+/// The shadows row's programs. A family draws while it is available and the
+/// backend's maps for it were created (shadow_families_ready).
 struct ShadowPrograms final {
-  ShadowDepthProgram depth{};
-  PointShadowDepthProgram point{};
-  SkinnedShadowDepthProgram skinned{};
-  /// The cascade and spot maps' INSTANCE_LIST depth program, and the point
-  /// maps'.
-  ListedShadowProgram listed{};
-  ListedShadowProgram pointListed{};
-  /// Mask-mode casters draw through these, discarding where the mask
-  /// falls below its cutoff; every other caster keeps the programs above.
-  MaskedShadowProgram masked{};
-  MaskedShadowProgram skinnedMasked{};
-  MaskedShadowProgram pointMasked{};
-  /// Whether `depth` and `point` resolved every required parameter.
-  bool depthAvailable = false;
-  bool pointAvailable = false;
-  /// The palette each skinned program last uploaded: palettes go up as
-  /// plain mat4 arrays, per-program uniform state, and their contents are
-  /// per frame, so each run of the row starts both empty.
+  /// The cascade and spot maps', which hold depth along the light's axis.
+  ShadowMapPrograms depth{};
+  /// The point maps', which hold the distance to the light.
+  ShadowMapPrograms point{};
+  /// The palette the skinned programs last uploaded. One for all of them:
+  /// they read it under one name, which a device holds one value for. Its
+  /// contents are per frame, so each run of the row starts it empty.
   std::uint32_t lastBonePalette = 0xFFFFFFFFU;
-  std::uint32_t lastMaskedBonePalette = 0xFFFFFFFFU;
 };
 
-/// Which families can draw: each needs its program resolved and the
-/// backend's maps for it created. The cascade and spot maps share the
-/// depth program. Cannot fail.
+/// Which families can draw: each needs its programs and the backend's maps
+/// for it. The cascade and spot maps share theirs. Cannot fail.
 inline ShadowFamilies
 shadow_families_ready(const ShadowPrograms &programs,
                       const BackendState &backend) noexcept {
-  return ShadowFamilies{
-      .directional = programs.depthAvailable && backend.shadowState.initialized,
-      .spot = programs.depthAvailable && backend.spotShadowState.initialized,
-      .point = programs.pointAvailable && backend.pointShadowState.initialized};
+  return ShadowFamilies{.directional = programs.depth.available &&
+                                       backend.shadowState.initialized,
+                        .spot = programs.depth.available &&
+                                backend.spotShadowState.initialized,
+                        .point = programs.point.available &&
+                                 backend.pointShadowState.initialized};
 }
 
 } // namespace engine::renderer

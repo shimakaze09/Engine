@@ -653,11 +653,6 @@
     "parameters": [7]
    }
   },
-  "renderer/src/shadow_caster_draw.cpp": {
-   "draw_shadow_caster": {
-    "lines": [68]
-   }
-  },
   "renderer/src/shadow_map.cpp": {
    "compute_cascade_matrix": {
     "lines": [117],

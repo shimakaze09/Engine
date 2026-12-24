@@ -55,6 +55,7 @@ void fake_draw(DeviceGeometryHandle, PrimitiveTopology, std::int32_t,
       g_log.drawPrograms[g_log.drawsOnTargets] = g_log.currentProgram;
       g_log.drawMasks[g_log.drawsOnTargets] = g_log.unit0Texture;
       g_log.drawCutoffs[g_log.drawsOnTargets] = g_log.cutoff;
+      g_log.drawPalettes[g_log.drawsOnTargets] = g_log.palette;
     }
     ++g_log.drawsOnTargets;
   } else {
@@ -115,8 +116,8 @@ void reset_fake_device() noexcept {
 }
 
 // Link seams for the shadow flush TU: the profiler, the mesh registry
-// lookup (every handle resolves to one unskinned mesh) and the skinning
-// helpers the unskinned draws never reach.
+// lookup (every handle resolves to one mesh, unskinned until a case says
+// otherwise) and the skinning helpers.
 void gpu_profiler_begin_pass(GpuPassId) noexcept {}
 void gpu_profiler_end_pass(GpuPassId) noexcept {}
 bool g_meshResolves = true;
@@ -124,8 +125,12 @@ const GpuMesh *lookup_gpu_mesh(const GpuMeshRegistry *, MeshHandle) noexcept {
   return g_meshResolves ? &g_mesh : nullptr;
 }
 bool g_paletteUploads = false;
-bool upload_bone_palette(const RenderDevice *, std::uint32_t, ShaderParam,
-                         std::uint32_t *) noexcept {
+bool upload_bone_palette(const RenderDevice *, std::uint32_t paletteIndex,
+                         ShaderParam, std::uint32_t *lastUploaded) noexcept {
+  if (g_paletteUploads && (*lastUploaded != paletteIndex)) {
+    *lastUploaded = paletteIndex;
+    g_log.palette = paletteIndex;
+  }
   return g_paletteUploads;
 }
 std::size_t skin_palette_count() noexcept { return 0U; }
@@ -144,12 +149,12 @@ ShadowPrograms g_shadow{};
 void reset_backend() noexcept {
   g_backend = BackendState{};
   g_shadow = ShadowPrograms{};
-  g_shadow.depthAvailable = true;
-  g_shadow.pointAvailable = true;
+  g_shadow.depth.available = true;
+  g_shadow.point.available = true;
   g_backend.spotShadowState.initialized = true;
   g_backend.pointShadowState.initialized = true;
-  g_shadow.depth.program = DeviceProgramHandle{1U};
-  g_shadow.point.program = DeviceProgramHandle{2U};
+  g_shadow.depth.plain = fake_caster_program(1U);
+  g_shadow.point.plain = fake_caster_program(2U);
   g_backend.spotShadowState.atlasTarget = RenderTargetHandle{kSpotAtlasTarget};
   g_backend.shadowState.atlases[0].target =
       RenderTargetHandle{kCascadeAtlasTarget};
@@ -215,17 +220,22 @@ bool tile_rendered(std::uint32_t target, std::size_t index,
   return false;
 }
 
-MaskedShadowProgram fake_masked_program(std::uint32_t program) noexcept {
-  MaskedShadowProgram masked{};
-  masked.program = DeviceProgramHandle{program};
-  masked.lightMvpLoc = ShaderParam{41};
-  masked.modelLoc = ShaderParam{42};
-  masked.lightPosLoc = ShaderParam{43};
-  masked.farPlaneLoc = ShaderParam{44};
-  masked.opacityMaskLoc = ShaderParam{45};
-  masked.alphaCutoffLoc = kCutoffParam;
-  masked.uvTilingLoc = ShaderParam{46};
-  masked.uvOffsetLoc = ShaderParam{47};
+ShadowCasterProgram fake_caster_program(std::uint32_t program) noexcept {
+  ShadowCasterProgram caster{};
+  caster.program = DeviceProgramHandle{program};
+  caster.viewProjection = ShaderParam{41};
+  caster.model = ShaderParam{42};
+  caster.lightPosition = ShaderParam{43};
+  caster.farPlane = ShaderParam{44};
+  return caster;
+}
+
+ShadowCasterProgram fake_masked_program(std::uint32_t program) noexcept {
+  ShadowCasterProgram masked = fake_caster_program(program);
+  masked.opacityMask = ShaderParam{45};
+  masked.alphaCutoff = kCutoffParam;
+  masked.uvTiling = ShaderParam{46};
+  masked.uvOffset = ShaderParam{47};
   return masked;
 }
 

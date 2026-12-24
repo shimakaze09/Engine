@@ -61,9 +61,6 @@ bool upload_bone_palette(const RenderDevice *dev, std::uint32_t paletteIndex,
   if (palette.jointCount == 0U) {
     return false;
   }
-  // Plain-array palettes are per-program uniform state, so the caller
-  // passes its program's cache slot; the set applies to the currently
-  // bound (skinned) program.
   if (*lastUploaded == paletteIndex) {
     return true;
   }

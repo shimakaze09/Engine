@@ -36,17 +36,20 @@ struct FakeDeviceLog final {
   std::size_t drawsOnBackBuffer = 0U;
   /// Per depth draw, in order: the target, the program and the texture on
   /// unit 0 bound when it was issued, the cull mode applied, and the last
-  /// cutoff uploaded before it.
+  /// cutoff and palette uploaded before it, whichever program was bound
+  /// then: a device holds one value for a parameter's name.
   static constexpr std::size_t kMaxDraws = 64U;
   std::uint32_t drawTargets[kMaxDraws] = {};
   CullMode drawCulls[kMaxDraws] = {};
   std::uint32_t drawPrograms[kMaxDraws] = {};
   std::uint32_t drawMasks[kMaxDraws] = {};
   float drawCutoffs[kMaxDraws] = {};
+  std::uint32_t drawPalettes[kMaxDraws] = {};
   std::uint32_t currentProgram = 0U;
   CullMode currentCull = CullMode::None;
   std::uint32_t unit0Texture = 0U;
   float cutoff = -1.0F;
+  std::uint32_t palette = kInvalidSkinPalette;
   /// Every viewport set while a target was bound, with that target.
   struct Viewport final {
     std::uint32_t target = 0U;
@@ -107,8 +110,10 @@ bool bound(std::uint32_t target) noexcept;
 /// a viewport covering exactly that tile set while the atlas was bound.
 bool tile_rendered(std::uint32_t target, std::size_t index,
                    int tileResolution) noexcept;
-/// A MASKED program with every uniform resolved to a fake param.
-MaskedShadowProgram fake_masked_program(std::uint32_t program) noexcept;
+/// A program with every uniform a caster is placed by resolved to a fake
+/// param, and a MASKED one, with those of its mask as well.
+ShadowCasterProgram fake_caster_program(std::uint32_t program) noexcept;
+ShadowCasterProgram fake_masked_program(std::uint32_t program) noexcept;
 /// A model matrix placing a caster at `position`.
 math::Mat4 at(const math::Vec3 &position) noexcept;
 
