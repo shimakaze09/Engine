@@ -11,7 +11,9 @@
 // turning the sample hemisphere away from the normal, and the open floor
 // darkened more than half as much as the crease.
 //
-// An empty floor that reaches the horizon must not change at all.
+// The crease must also darken evenly: the kernel is turned by a noise that
+// repeats every four pixels, and what the blur leaves of it shows as fine
+// stripes. An empty floor that reaches the horizon must not change at all.
 // Far away one pixel covers more of the floor than the kernel reaches, and
 // a sample taken just above the floor used to find the very pixel it was
 // taken from in front of it, so that open ground grew darker with distance.
@@ -137,6 +139,14 @@ struct Region final {
   double darkening = 0.0;
 };
 
+/// Where the cube is looked at from, and the point looked at.
+constexpr engine::math::Vec3 kEye(0.6F, 1.6F, 3.2F);
+constexpr engine::math::Vec3 kLookedAt(0.0F, 0.4F, 0.0F);
+
+/// The point the crease is measured at, on the floor just in front of the
+/// cube's front face.
+constexpr engine::math::Vec3 kCrease(0.0F, 0.0F, 0.56F);
+
 /// The entities the scene is lit by.
 struct Lights final {
   Entity sun = kInvalidEntity;
@@ -178,6 +188,79 @@ Entity look_instead(World &world, const engine::runtime::Transform &transform,
   const bool added =
       (owner != kInvalidEntity) && world.add_camera_component(owner, camera);
   return added ? owner : kInvalidEntity;
+}
+
+/// How far apart, in levels, the parts of a pattern that repeats every four
+/// pixels stand along the lines about (cx, cy): rows, or columns when
+/// `upright`. Each pixel counts by its difference from the mean of the four
+/// pixels' length around it: that mean has the slope of the picture and
+/// nothing of the pattern, so the difference is the pattern alone. Thirty
+/// repeats are averaged, in which the rounding to whole levels cancels out.
+double pattern_of_four(const CapturedFrame &frame, int cx, int cy,
+                       bool upright) noexcept {
+  constexpr int kRepeats = 30;
+  constexpr int kLines = 8;
+  const int along = (upright ? cy : cx) - (2 * kRepeats);
+  const int across = (upright ? cx : cy) - (kLines / 2);
+  double spread = 0.0;
+  for (int line = across; line < across + kLines; ++line) {
+    const auto level = [&frame, line, upright](int at) noexcept {
+      return static_cast<double>(
+          frame.channel(static_cast<std::uint32_t>(upright ? line : at),
+                        static_cast<std::uint32_t>(upright ? at : line), 1U));
+    };
+    double parts[4] = {};
+    for (int i = 0; i < 4 * kRepeats; ++i) {
+      const int at = along + i;
+      const double about = ((level(at - 2) + level(at + 2)) * 0.5) +
+                           level(at - 1) + level(at) + level(at + 1);
+      parts[i % 4] += (level(at) - (about / 4.0)) / kRepeats;
+    }
+    const auto [least, most] = std::minmax_element(parts, parts + 4);
+    spread += (*most - *least) / kLines;
+  }
+  return spread;
+}
+
+/// Whether the crease in `frame`, which runs along the picture's rows, or
+/// along its columns when `upright`, is free of the noise's pattern.
+bool crease_is_even(const CapturedFrame &frame, bool upright) noexcept {
+  int x = 0;
+  int y = 0;
+  if (!project(frame, kCrease, &x, &y)) {
+    return false;
+  }
+  const double pattern = pattern_of_four(frame, x, y, upright);
+  std::printf("pattern along the crease at (%d, %d): %.3f levels\n", x, y,
+              pattern);
+  // Rounding leaves under 0.1 of a level. A blur that takes in one row or
+  // column of the noise's tile twice leaves 0.7 or more.
+  if (pattern > 0.3) {
+    std::fprintf(stderr, "FAIL: the crease is striped by %.3f levels\n",
+                 pattern);
+    return false;
+  }
+  return true;
+}
+
+/// The crease darkens evenly in `level`, the picture that shows it along
+/// the rows, and along the columns as a camera lying on its side sees it.
+bool check_even_crease(engine::EnginePipeline &pipeline, World &world,
+                       const CapturedFrame &level) noexcept {
+  engine::runtime::Transform transform{};
+  transform.position = kEye;
+  if (!crease_is_even(level, false) ||
+      !engine::math::look_rotation(engine::math::sub(kLookedAt, kEye),
+                                   engine::math::Vec3(1.0F, 0.0F, 0.0F),
+                                   &transform.rotation)) {
+    return false;
+  }
+  const engine::runtime::CameraComponent usual{};
+  const Entity camera = look_instead(world, transform, usual.fovRadians);
+  CapturedFrame upright{};
+  return (camera != kInvalidEntity) &&
+         capture_settled(pipeline, "ssao_contact_on_upright.tga", &upright) &&
+         crease_is_even(upright, true) && world.destroy_entity(camera);
 }
 
 /// The most any channel of any pixel differs between two pictures of one
@@ -282,8 +365,7 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   Lights lights{};
   if ((floor == kInvalidEntity) || (cube == kInvalidEntity) ||
       !add_white_environment(world, &lights) ||
-      !engine::tests::look_from(world, engine::math::Vec3(0.6F, 1.6F, 3.2F),
-                                engine::math::Vec3(0.0F, 0.4F, 0.0F))) {
+      !engine::tests::look_from(world, kEye, kLookedAt)) {
     return 10;
   }
 
@@ -304,7 +386,7 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   Region regions[] = {
       {"open floor", engine::math::Vec3(-1.4F, 0.0F, 1.2F)},
       {"open face", engine::math::Vec3(0.0F, 0.8F, 0.5F)},
-      {"crease", engine::math::Vec3(0.0F, 0.0F, 0.56F)},
+      {"crease", kCrease},
   };
   for (Region &region : regions) {
     int x = 0;
@@ -334,6 +416,9 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
     std::fprintf(stderr, "FAIL: SSAO darkened the crease by only %.2f levels\n",
                  regions[2].darkening);
     return 14;
+  }
+  if (!check_even_crease(pipeline, world, on)) {
+    return 15;
   }
   return check_open_floor(pipeline, world);
 }
