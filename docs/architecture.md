@@ -1642,3 +1642,8 @@ it. Three forms cover what suites have needed:
   counts in a build with the tests and compiles to nothing in any other.
 - **A fault to inject.** The product asks a function whether to fail now; in
   any other build the answer is a constant.
+
+`tools/check_product_reach.py` holds the rule: a function that a header
+outside `test_hooks/` declares and no product source calls is refused, unless
+the baseline of older ones still lists it, and so is a hook no test uses. CI
+links the player and the editor without the tests as well.

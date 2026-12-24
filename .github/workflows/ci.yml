@@ -298,6 +298,19 @@ jobs:
           name: compile_commands
           path: build/compile_commands.json
 
+      # ---- What a user builds. A build with the tests compiles the
+      # modules' test hooks in (ENGINE_TEST_HOOKS), and every lane that
+      # links a program builds the tests; a preset does not unless asked.
+      # So the player and the editor are linked that way too, where a
+      # product source that leans on a hook fails. Only the engine's own
+      # sources compile again. Last on its lane, because it configures
+      # anew the build folder that every earlier step used.
+      - name: Build the player and the editor without the tests
+        if: matrix.os == 'ubuntu-24.04' && matrix.config == 'Debug'
+        run: |
+          cmake -S . -B build -DENGINE_BUILD_TESTS=OFF
+          cmake --build build --target engine_player engine_editor_app --parallel 4
+
       # ---- The editor and the player built alone, as an IDE's run button
       # builds only its launch target, after the content they load at
       # startup is deleted (#1215): each must bring back the engine content
@@ -538,6 +551,9 @@ jobs:
 
       - name: Audit component cycles
         run: python3 tools/check_component_cycles.py
+
+      - name: Audit product reach
+        run: python3 tools/check_product_reach.py
 
       - name: Audit file size
         run: python3 tools/check_code_size.py files

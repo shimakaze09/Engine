@@ -1,0 +1,232 @@
+{
+  "unreached": {
+    "audio/include/engine/audio/audio.h": [
+      "play_sound_oneshot",
+      "reload_sound"
+    ],
+    "content/include/engine/content/asset_references.h": [
+      "get_document_references"
+    ],
+    "content/include/engine/content/asset_streaming.h": [
+      "cancel_load"
+    ],
+    "content/include/engine/content/lru_cache.h": [
+      "clear_lru_cache",
+      "lru_contains",
+      "lru_count",
+      "lru_evict_to_budget",
+      "lru_remove",
+      "lru_set_ref_count",
+      "lru_total_size",
+      "lru_touch"
+    ],
+    "content/include/engine/content/project_document.h": [
+      "find_render_layer"
+    ],
+    "core/include/engine/core/allocator.h": [
+      "allocate_bytes",
+      "reset_all"
+    ],
+    "core/include/engine/core/console.h": [
+      "console_get_output_line",
+      "console_output_line_count",
+      "console_register_command",
+      "console_register_world_command"
+    ],
+    "core/include/engine/core/json.h": [
+      "json_replace_top_level_field"
+    ],
+    "core/include/engine/core/linear_allocator.h": [
+      "allocation_count",
+      "bytes_used",
+      "make_allocator"
+    ],
+    "core/include/engine/core/logging.h": [
+      "log_format"
+    ],
+    "core/include/engine/core/mcp_server.h": [
+      "mcp_stdio_active"
+    ],
+    "core/include/engine/core/platform.h": [
+      "platform_cursor_mode",
+      "platform_mouse_captured"
+    ],
+    "core/include/engine/core/pool_allocator.h": [
+      "deallocate"
+    ],
+    "core/include/engine/core/status.h": [
+      "failure_kind_name"
+    ],
+    "core/include/engine/core/validation_report.h": [
+      "count_of"
+    ],
+    "editor/include/engine/editor/command_history.h": [
+      "evicted_count",
+      "set_budget_bytes",
+      "used_bytes"
+    ],
+    "editor/src/editor_commands.h": [
+      "execute_entity_delete",
+      "execute_entity_duplicate"
+    ],
+    "editor/src/editor_facet_properties.h": [
+      "toggle_switch"
+    ],
+    "editor/src/editor_material_edit.h": [
+      "material_editor_history",
+      "material_editor_is_dirty",
+      "material_editor_prompt_choose_cancel",
+      "material_editor_prompt_choose_discard",
+      "material_editor_prompt_choose_save",
+      "material_editor_prompt_open",
+      "reload_material_editor_from_disk",
+      "save_material_editor",
+      "save_material_editor_overwrite"
+    ],
+    "editor/src/editor_multi_edit.h": [
+      "apply_multi_field_edit"
+    ],
+    "editor/src/editor_panels_entities.h": [
+      "same_line_if_button_fits"
+    ],
+    "editor/src/editor_particle_edit.h": [
+      "close_particle_editor",
+      "particle_editor_is_dirty",
+      "particle_editor_prompt_choose_cancel",
+      "particle_editor_prompt_choose_discard",
+      "particle_editor_prompt_choose_save",
+      "reload_particle_editor_from_disk",
+      "save_particle_editor"
+    ],
+    "editor/src/editor_project_hub.h": [
+      "project_hub_open_error_pending"
+    ],
+    "editor/src/editor_project_settings.h": [
+      "save_project_physics",
+      "save_project_saves",
+      "save_project_settings"
+    ],
+    "editor/src/editor_symbols.h": [
+      "find_symbol",
+      "symbol_item",
+      "symbol_name",
+      "symbol_parse_failures"
+    ],
+    "editor/src/editor_window_frame.h": [
+      "caption_control_item",
+      "caption_layout"
+    ],
+    "math/include/engine/math/aabb.h": [
+      "aabb_contains",
+      "aabb_union"
+    ],
+    "math/include/engine/math/quat.h": [
+      "from_rotation_vector",
+      "swing_twist"
+    ],
+    "navigation/include/engine/navigation/nav_mesh.h": [
+      "column_of",
+      "nearest_point"
+    ],
+    "physics/include/engine/physics/physics.h": [
+      "get_collision_matrix"
+    ],
+    "physics/include/engine/physics/tri_mesh.h": [
+      "closest_point_on_tri_mesh_triangle",
+      "dropped_degenerate",
+      "node_count",
+      "vertex_count"
+    ],
+    "renderer/include/engine/renderer/asset_database.h": [
+      "release_mesh_asset",
+      "retain_mesh_asset"
+    ],
+    "renderer/include/engine/renderer/cluster_dag.h": [
+      "build_cluster_dag",
+      "read_cluster_dag",
+      "select_clusters",
+      "write_cluster_dag"
+    ],
+    "renderer/include/engine/renderer/command_buffer.h": [
+      "skin_palette_count"
+    ],
+    "renderer/include/engine/renderer/command_buffer_builder.h": [
+      "draw_key_shading_model_bits"
+    ],
+    "renderer/include/engine/renderer/light_culling.h": [
+      "compute_tile_buffer_size"
+    ],
+    "renderer/include/engine/renderer/reflection_probes.h": [
+      "get_reflection_probe_status"
+    ],
+    "renderer/include/engine/renderer/shader_system.h": [
+      "loaded_shader_program_count",
+      "shader_program_capacity"
+    ],
+    "renderer/src/frame_pass.h": [
+      "frame_resources_disjoint",
+      "run_frame_passes"
+    ],
+    "renderer/src/present_pass.h": [
+      "engine_present_program"
+    ],
+    "renderer/src/texel_downsample.h": [
+      "srgb_byte_to_linear"
+    ],
+    "renderer/src/view_textures.h": [
+      "view_texture_count"
+    ],
+    "runtime/include/engine/runtime/audio_sources.h": [
+      "voice_of"
+    ],
+    "runtime/include/engine/runtime/camera_post_profiles.h": [
+      "profile_of"
+    ],
+    "runtime/include/engine/runtime/engine_pipeline.h": [
+      "clear_frame_delta_override",
+      "mesh_readiness",
+      "scene_navigation",
+      "set_frame_delta_override"
+    ],
+    "runtime/include/engine/runtime/entity_pool.h": [
+      "initialised"
+    ],
+    "runtime/include/engine/runtime/particle_emitters.h": [
+      "placement_of",
+      "system_of"
+    ],
+    "runtime/include/engine/runtime/particle_simulation.h": [
+      "cycle_time",
+      "emitting"
+    ],
+    "runtime/include/engine/runtime/save_data.h": [
+      "game_save_held_in"
+    ],
+    "runtime/include/engine/runtime/scene_navigation.h": [
+      "mesh_for",
+      "surface_at"
+    ],
+    "runtime/include/engine/runtime/world.h": [
+      "get_fog_ptr",
+      "get_reflection_probe_component_ptr",
+      "get_scene_capture_component_ptr",
+      "world_transform_count"
+    ],
+    "runtime/src/frame_pacing.h": [
+      "normalize_vsync_interval"
+    ],
+    "scripting/include/engine/scripting/scripting.h": [
+      "watch_script_file"
+    ],
+    "tools/asset_packer/dependency_graph.h": [
+      "clear_dependency_graph",
+      "compute_invalidation_set",
+      "get_all_dependents_recursive",
+      "get_dependents",
+      "has_cycle",
+      "remove_asset",
+      "remove_dependency",
+      "topological_sort"
+    ]
+  }
+}
