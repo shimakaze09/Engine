@@ -93,4 +93,22 @@ function(engine_patch_bgfx bgfx_superproject_dir)
         "murmur.add(m_fbh.idx);"
         "if (isValid(m_fbh) ) { const FrameBufferD3D12& target = m_frameBuffers[m_fbh.idx]; const bool window = NULL != target.m_swapChain; murmur.add(window ? uint8_t(1) : target.m_num); for (uint8_t ii = 0; !window && ii < target.m_num; ++ii) { murmur.add(m_textures[target.m_texture[ii].idx].m_srvd.Format); } if (window) { murmur.add(target.m_swapChainFormat); } murmur.add(!window && isValid(target.m_depth) ? s_textureFormat[m_textures[target.m_depth.idx].m_textureFormat].m_fmtDsv : DXGI_FORMAT_UNKNOWN); }"
         "Direct3D 12 pipelines are told apart by their targets' formats")
+    # Vulkan: a frame that needs more descriptor sets than a pool holds
+    # (1,024, one for each draw) goes on with another pool, but a debug
+    # build then asserted the result of the attempt that had found the first
+    # one full: an error and a call stack in the log of every such frame,
+    # with nothing wrong. Upstream asserts the second attempt's since bgfx
+    # fd541f05 ("Fixed 3D texture conversion of all slices, and debug
+    # asserts."); these two lines are that fix, kept until the pin moves
+    # past it.
+    engine_patch_bgfx_file(
+        "${bgfx_superproject_dir}/bgfx/src/renderer_vk.cpp"
+        "const VkResult result = vkAllocateDescriptorSets(m_device, &dsai, &descriptorSet);"
+        "VkResult result = vkAllocateDescriptorSets(m_device, &dsai, &descriptorSet); // from this pool"
+        "Vulkan descriptor pool result may change")
+    engine_patch_bgfx_file(
+        "${bgfx_superproject_dir}/bgfx/src/renderer_vk.cpp"
+        "VK_CHECK(vkAllocateDescriptorSets(m_device, &dsai, &descriptorSet) );"
+        "result = vkAllocateDescriptorSets(m_device, &dsai, &descriptorSet); // from the next pool"
+        "Vulkan descriptor pool asserts its last attempt")
 endfunction()
