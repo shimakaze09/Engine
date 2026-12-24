@@ -20,7 +20,7 @@
 #include <system_error>
 
 #include "../environment.h"
-#include "audio_diagnostics.h"
+#include "audio_test_hooks.h"
 #include "editor_import_models.h"
 #include "editor_import_settings.h"
 #include "engine/audio/audio.h"

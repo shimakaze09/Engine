@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "audio_test_hooks.h"
 #include "engine/audio/audio.h"
 #include "engine/core/bootstrap.h"
 #include "engine/core/cvar.h"

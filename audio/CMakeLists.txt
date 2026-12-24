@@ -25,6 +25,8 @@ engine_add_module_library(engine_audio
     engine_content
 )
 
+engine_add_test_hooks(engine_audio)
+
 # miniaudio is a single-header library — we only need its include path.
 # The implementation is compiled in miniaudio_impl.cpp, which also compiles
 # the stb_vorbis decoder shipped in the same checkout (extras/).

@@ -35,7 +35,7 @@
 #include <system_error>
 
 #include "../test_harness.h"
-#include "audio_diagnostics.h"
+#include "audio_test_hooks.h"
 #include "engine/core/vfs.h"
 #include "engine/runtime/scene_serializer.h"
 #include "wav_fixture.h"

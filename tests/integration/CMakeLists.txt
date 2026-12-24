@@ -1751,8 +1751,6 @@ engine_add_test_executable(engine_integration_pipeline_stage_profile
 engine_add_test_executable(engine_integration_play_session_audio
     SOURCES
     play_session_audio_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/audio/src
     PRIVATE_DEPS
     engine_runtime
     engine_audio
@@ -3326,7 +3324,6 @@ if(TARGET asset_packer)
         SOURCES
         editor_import_restart_test.cpp
         PRIVATE_INCLUDE_DIRS
-        ${CMAKE_SOURCE_DIR}/audio/src
         ${CMAKE_SOURCE_DIR}/editor/src
         ${CMAKE_SOURCE_DIR}/runtime/src
         PRIVATE_DEPS

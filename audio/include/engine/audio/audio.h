@@ -80,11 +80,6 @@ struct AudioConfig final {
 /// device or, as `config` asks, against none. False, logged, when the engine
 /// or its device cannot be started; true, changing nothing, while audio runs.
 bool initialize_audio(const AudioConfig &config) noexcept;
-/// True while the audio engine mixes into no device.
-bool audio_uses_null_device() noexcept;
-/// True between a successful initialize_audio and the shutdown_audio that
-/// closes it, whichever device the engine mixes into.
-bool audio_is_initialized() noexcept;
 /// Shuts down the owning system for audio.
 void shutdown_audio() noexcept;
 
@@ -162,7 +157,7 @@ void stop_sound(SoundHandle handle) noexcept;
 void stop_all() noexcept;
 
 /// Sets the Master bus volume; identical to set_bus_volume(Master, v) —
-/// clamped at 0, stored for bus_volume, non-finite input ignored.
+/// clamped at 0, non-finite input ignored.
 void set_master_volume(float volume) noexcept;
 
 /// Mixer buses one-shot and music playback routes through; Master scales
@@ -176,8 +171,6 @@ enum class AudioBus : std::uint8_t {
 /// Sets one bus's volume (clamped at 0, non-finite ignored; Master
 /// forwards to the engine endpoint).
 void set_bus_volume(AudioBus bus, float volume) noexcept;
-/// Last volume set on the bus (1 when audio is unavailable).
-float bus_volume(AudioBus bus) noexcept;
 
 /// Places the 3D listener; the pipeline follows the active camera each
 /// frame (forward need not be normalized). Non-finite vectors are

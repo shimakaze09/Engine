@@ -6,8 +6,6 @@
 
 #pragma once
 
-#include <cstddef>
-
 #include "miniaudio_include.h"
 
 namespace engine::audio {
@@ -27,10 +25,5 @@ struct DecodedSound final {
 /// is missing, unreadable, over audio.max_sound_file_bytes, undecodable,
 /// or claims more PCM than audio.max_decoded_pcm_bytes. Main thread.
 bool decode_sound_file(const char *virtualPath, DecodedSound *out) noexcept;
-
-/// How many decoders decode_sound_file has opened since the process
-/// started: a sound decodes once per load or reload, so a test can see a
-/// shared load decode nothing.
-std::size_t decoder_open_count() noexcept;
 
 } // namespace engine::audio

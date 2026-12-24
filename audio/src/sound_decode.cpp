@@ -12,11 +12,18 @@
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "sound_decode_test_hooks.h"
+#endif
+
 namespace engine::audio {
 
 namespace {
 
+#if defined(ENGINE_TEST_HOOKS)
+/// Decoders opened since the process started.
 std::size_t g_decoderOpens = 0U;
+#endif
 
 /// The import settings that apply to the sound at `virtualPath`: its own
 /// ".meta" block, else an enclosing folder's; the defaults when neither
@@ -63,6 +70,16 @@ bool read_sound_file(const char *virtualPath, void **data,
   }
 }
 
+/// Opens a decoder over `size` encoded bytes at `data`.
+ma_result init_decoder(const void *data, std::size_t size,
+                       const ma_decoder_config &config,
+                       ma_decoder *decoder) noexcept {
+#if defined(ENGINE_TEST_HOOKS)
+  ++g_decoderOpens;
+#endif
+  return ma_decoder_init_memory(data, size, &config, decoder);
+}
+
 /// Opens a decoder over the file's bytes, resampled and folded to mono as
 /// the import settings ask; a source of more than two channels is opened
 /// again folded to stereo, since one-shot voices mix one or two.
@@ -75,13 +92,11 @@ bool open_decoder(const char *virtualPath, const void *data, std::size_t size,
   if (settings.forceMono) {
     config.channels = 1U;
   }
-  ++g_decoderOpens;
-  ma_result result = ma_decoder_init_memory(data, size, &config, decoder);
+  ma_result result = init_decoder(data, size, config, decoder);
   if ((result == MA_SUCCESS) && (decoder->outputChannels > 2U)) {
     ma_decoder_uninit(decoder);
     config.channels = 2U;
-    ++g_decoderOpens;
-    result = ma_decoder_init_memory(data, size, &config, decoder);
+    result = init_decoder(data, size, config, decoder);
   }
   return result == MA_SUCCESS;
 }
@@ -145,6 +160,8 @@ bool decode_sound_file(const char *virtualPath, DecodedSound *out) noexcept {
   return true;
 }
 
-std::size_t decoder_open_count() noexcept { return g_decoderOpens; }
+#if defined(ENGINE_TEST_HOOKS)
+std::size_t audio_decoder_opens() noexcept { return g_decoderOpens; }
+#endif
 
 } // namespace engine::audio

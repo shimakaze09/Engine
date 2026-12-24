@@ -2152,8 +2152,6 @@ set_tests_properties(engine_unit_audio PROPERTIES
 engine_add_test_executable(engine_unit_audio_sound_reload
     SOURCES
     audio_sound_reload_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/audio/src
     PRIVATE_DEPS
     engine_audio
 )
@@ -2163,8 +2161,6 @@ set_tests_properties(engine_unit_audio_sound_reload PROPERTIES
 engine_add_test_executable(engine_unit_audio_voice
     SOURCES
     audio_voice_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/audio/src
     PRIVATE_DEPS
     engine_audio
 )
@@ -2172,8 +2168,6 @@ engine_add_test_executable(engine_unit_audio_voice
 engine_add_test_executable(engine_unit_audio_formats
     SOURCES
     audio_formats_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/audio/src
     PRIVATE_DEPS
     engine_audio
     engine_content
@@ -2184,8 +2178,6 @@ target_compile_definitions(engine_unit_audio_formats PRIVATE
 engine_add_test_executable(engine_unit_audio_import_settings
     SOURCES
     audio_import_settings_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/audio/src
     PRIVATE_DEPS
     engine_audio
     engine_content
@@ -2255,8 +2247,6 @@ engine_add_test_executable(engine_unit_audio_source_component
 engine_add_test_executable(engine_unit_audio_source_runtime
     SOURCES
     audio_source_runtime_test.cpp
-    PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/audio/src
     PRIVATE_DEPS
     engine_runtime
     engine_audio
@@ -3904,7 +3894,6 @@ engine_add_test_executable(engine_unit_editor_audio_preview
     editor_audio_preview_test.cpp
     PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/editor/src
-    ${CMAKE_SOURCE_DIR}/audio/src
     PRIVATE_DEPS
     engine_editor
     engine_audio

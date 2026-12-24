@@ -1,6 +1,7 @@
 // Verifies audio test behavior for the Engine test suite.
 
 #include "engine/audio/audio.h"
+#include "sound_decode_test_hooks.h"
 
 #include <cmath>
 #include <cstdint>
@@ -12,11 +13,11 @@
 #include <vector>
 
 #include "../test_harness.h"
-#include "wav_fixture.h"
-#include "audio_diagnostics.h"
+#include "audio_test_hooks.h"
 #include "engine/core/cvar.h"
 #include "engine/core/vfs.h"
 #include "sound_handle.h"
+#include "wav_fixture.h"
 
 static engine::tests::TestContext g_tests;
 
@@ -187,9 +188,9 @@ static void test_bus_volume_roundtrip() {
 }
 
 /// EXPECTATION (audit H-22): a forged out-of-range AudioBus value is
-/// rejected at the public API boundary — set_bus_volume must not write
-/// past the three-bus volume array and bus_volume must return the 1.0
-/// fallback — both before and after initialization.
+/// rejected at the public API boundary — set_bus_volume changes no bus and
+/// bus_volume returns the 1.0 fallback — both before and after
+/// initialization.
 static void test_out_of_range_bus_rejected() {
   using namespace engine::audio;
   const auto forgedBus = static_cast<AudioBus>(7);
@@ -208,8 +209,8 @@ static void test_out_of_range_bus_rejected() {
 }
 
 /// EXPECTATION (audit M-29): set_master_volume behaves exactly like
-/// set_bus_volume(Master) — the stored value bus_volume returns reflects
-/// it, negatives clamp to 0, and non-finite input is ignored. Init may
+/// set_bus_volume(Master) — the volume the mixer applies reflects it,
+/// negatives clamp to 0, and non-finite input is ignored. Init may
 /// fail in CI (no audio device) — checks run only when it succeeds.
 static void test_master_volume_stored() {
   using namespace engine::audio;

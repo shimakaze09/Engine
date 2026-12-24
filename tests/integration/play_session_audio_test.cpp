@@ -8,7 +8,7 @@
 // sample filled the registry) and the music played on in edit mode.
 
 #include "../asset_root.h"
-#include "audio_diagnostics.h"
+#include "audio_test_hooks.h"
 #include "engine/core/logging.h"
 #include "engine/engine.h"
 #include "engine/runtime/editor_bridge.h"
