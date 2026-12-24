@@ -48,6 +48,7 @@
 #include "engine/core/platform.h"
 #include "engine/editor/editor.h"
 #include "engine/runtime/world.h"
+#include "platform_file_dialogs_test_hooks.h"
 
 namespace {
 

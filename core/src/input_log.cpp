@@ -29,6 +29,10 @@
 #include <limits>
 #include <utility>
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "input_log_test_hooks.h"
+#endif
+
 namespace engine::core {
 
 namespace {
@@ -498,9 +502,13 @@ bool end_input_recording(InputLogSeal *outSeal) noexcept {
   return ok;
 }
 
+#if defined(ENGINE_TEST_HOOKS)
 bool input_recording_active() noexcept {
   return g_recorder.open && !g_recorder.failed;
 }
+
+bool input_replay_active() noexcept { return g_replay.active; }
+#endif
 
 void input_log_record_step(const InputStepRecord &step) noexcept {
   if (!g_recorder.open || g_recorder.failed) {
@@ -565,8 +573,6 @@ void end_input_replay() noexcept {
   g_replay.step = InputStepRecord{};
   g_replay.active = false;
 }
-
-bool input_replay_active() noexcept { return g_replay.active; }
 
 const InputStepRecord *input_log_take_replay_step(std::uint64_t tick) noexcept {
   if (!g_replay.active) {

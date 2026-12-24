@@ -5,6 +5,7 @@
 // the camera onto the mesh must draw it that same frame.
 
 #include "../builtin_mesh_fixture.h"
+#include "../cvar_int.h"
 
 #include "../asset_root.h"
 #include "engine/core/cvar.h"
@@ -81,7 +82,7 @@ int main() {
     return 4;
   }
 
-  static_cast<void>(engine::core::cvar_set_int("r_max_fps", 30));
+  static_cast<void>(engine::tests::set_cvar_int("r_max_fps", 30));
 
   const std::uint64_t meshAssetId = engine::tests::builtin_cube_mesh_id();
   if (meshAssetId == 0ULL) {

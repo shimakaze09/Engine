@@ -85,8 +85,6 @@ const char *cvar_get_string(const char *name,
 
 // Setters — return false when the name is not found or type mismatches.
 bool cvar_set_bool(const char *name, bool value) noexcept;
-/// Sets an int cvar; false when unknown or type-mismatched.
-bool cvar_set_int(const char *name, int value) noexcept;
 /// Sets a float cvar; false when unknown or type-mismatched.
 bool cvar_set_float(const char *name, float value) noexcept;
 /// Sets a string cvar; false when unknown or type-mismatched.
@@ -131,17 +129,6 @@ const char *cvar_get_string(CVarHandle handle,
 /// Lock-free, so a per-frame consumer can compare it against the stamp it
 /// last acted on and skip the locked string read while nothing changed.
 std::uint64_t cvar_change_stamp(CVarHandle handle) noexcept;
-
-/// Number of by-name table scans performed since the registry was last
-/// reset (registration, name lookups, name getters/setters). A diagnostic
-/// for tests and profiles: a hot path that holds handles adds nothing to
-/// it after its first frame.
-std::size_t cvar_name_lookup_count() noexcept;
-/// Number of string reads (by name or by handle) since the registry was
-/// last reset; every one takes the registry mutex. The same kind of
-/// diagnostic: a stamp-gated string consumer adds nothing to it while the
-/// cvar is unchanged.
-std::size_t cvar_string_read_count() noexcept;
 
 /// A cvar read site that holds its own handle: resolves the name on first
 /// use and again whenever the registry has been reset since, so every

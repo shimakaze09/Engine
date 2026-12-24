@@ -21,6 +21,10 @@
 #include "engine/core/thread_affinity.h"
 #include "engine/core/vfs.h"
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "bootstrap_test_hooks.h"
+#endif
+
 namespace engine::core {
 
 namespace {
@@ -241,7 +245,8 @@ void shutdown_core() noexcept {
   g_coreInitialized = false;
 }
 
-/// Returns whether is core initialized.
+#if defined(ENGINE_TEST_HOOKS)
 bool is_core_initialized() noexcept { return g_coreInitialized; }
+#endif
 
 } // namespace engine::core

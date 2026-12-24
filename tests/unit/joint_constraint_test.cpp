@@ -10,6 +10,7 @@
 #include <memory>
 #include <new>
 
+#include "../cvar_int.h"
 #include "../physics_step.h"
 
 #include "engine/core/cvar.h"
@@ -79,7 +80,7 @@ std::unique_ptr<World> make_world() noexcept {
   std::unique_ptr<World> world(new (std::nothrow) World());
   if (world != nullptr) {
     world->end_frame_phase();
-    engine::core::cvar_set_int("physics.solver_iterations", 16);
+    engine::tests::set_cvar_int("physics.solver_iterations", 16);
     engine::runtime::set_gravity(*world, 0.0F, 0.0F, 0.0F);
   }
   return world;

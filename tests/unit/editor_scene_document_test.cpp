@@ -6,6 +6,7 @@
 // line and status every failed save leaves, and the recent-scenes list
 // (MRU order, dedupe, and pruning invalid entries).
 
+#include "../temp_dir.h"
 #include "editor_commands.h"
 #include "editor_history.h"
 #include "editor_scene_document.h"
@@ -533,7 +534,7 @@ int check_jail_validates_destination_root() {
   }
   char root[900] = {};
   char tempDir[480] = {};
-  if (!engine::core::platform_get_temp_dir(tempDir, sizeof(tempDir))) {
+  if (!engine::tests::temp_dir(tempDir, sizeof(tempDir))) {
     return 2;
   }
   std::snprintf(root, sizeof(root), "%s/engine_scene_document_test/jail_root",
@@ -597,7 +598,7 @@ int check_save_as_rejects_destination_outside_jail() {
   // editor_asset_root() defaults to "assets" (relative to cwd); an
   // absolute OS temp path is never inside it.
   char tempDir[480] = {};
-  if (!engine::core::platform_get_temp_dir(tempDir, sizeof(tempDir))) {
+  if (!engine::tests::temp_dir(tempDir, sizeof(tempDir))) {
     editor_set_world(nullptr);
     return 5;
   }
@@ -662,7 +663,7 @@ int check_save_failures_log_an_error() {
   };
 
   char tempDir[480] = {};
-  if (!engine::core::platform_get_temp_dir(tempDir, sizeof(tempDir))) {
+  if (!engine::tests::temp_dir(tempDir, sizeof(tempDir))) {
     return finish(5);
   }
   char outsidePath[1000] = {};

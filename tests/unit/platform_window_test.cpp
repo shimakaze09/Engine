@@ -16,6 +16,8 @@
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
 #include "engine/core/platform_event.h"
+#include "platform_file_dialogs_test_hooks.h"
+#include "platform_test_hooks.h"
 
 #include <SDL3/SDL.h>
 

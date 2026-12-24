@@ -14,6 +14,7 @@
 #include "engine/renderer/asset_database.h"
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/texture_loader.h"
+#include "vfs_test_hooks.h"
 
 namespace {
 

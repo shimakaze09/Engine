@@ -22,6 +22,7 @@
 #include "engine/project.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
+#include "platform_file_dialogs_test_hooks.h"
 
 #include <cstdio>
 #include <cstring>

@@ -22,6 +22,7 @@
 #include <string>
 #include <system_error>
 
+#include "../temp_dir.h"
 #include "../test_harness.h"
 #include "engine/core/platform.h"
 #include "engine/runtime/save_data.h"
@@ -37,7 +38,7 @@ engine::tests::TestContext g_tests;
 /// folder's parents are created too.
 std::string fresh_directory(const char *name) {
   char tempDir[512] = {};
-  if (!engine::core::platform_get_temp_dir(tempDir, sizeof(tempDir))) {
+  if (!engine::tests::temp_dir(tempDir, sizeof(tempDir))) {
     return {};
   }
   const fs::path root = fs::path(tempDir) / "engine_save_test" / name;

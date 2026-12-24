@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <memory>
 
+#include "engine/core/test_counter.h"
+
 namespace engine::core {
 
 /// Parsed JSON node handle; navigate it through JsonParser accessors.
@@ -294,16 +296,6 @@ public:
   /// that appear twice, which get_object_field cannot see.
   bool get_object_member(const JsonValue &object, std::size_t index,
                          JsonValue *outKey, JsonValue *outValue) const noexcept;
-  /// Elements parsed by get_array_element to reach requested indices since
-  /// parse(); an ascending walk over N elements, nested walks included,
-  /// costs O(N) of these. The unit tests pin the scaling with it.
-  std::size_t array_element_scans() const noexcept {
-    return m_arrayElementScans;
-  }
-  /// True once a pointer-returning navigation call since parse() found
-  /// the scratch ring full and returned nullptr; the first such call also
-  /// logs a warning, once per parse.
-  bool scratch_exhausted() const noexcept { return m_scratchExhausted; }
 
   /// Numeric value as float; false for non-numbers.
   bool as_float(const JsonValue &value, float *outValue) const noexcept;
@@ -338,6 +330,9 @@ public:
                           std::size_t outCapacity) const noexcept;
 
 private:
+  // Defined only by the test hooks of a build with the tests.
+  friend struct JsonParserTestAccess;
+
   /// Pushes an item onto the owning stack or queue for scratch.
   const JsonValue *push_scratch(const JsonValue &value) const noexcept;
 
@@ -369,7 +364,8 @@ private:
   };
   static constexpr std::size_t kArrayMemoEntries = 8U;
   mutable std::array<ArrayMemo, kArrayMemoEntries> m_arrayMemos{};
-  mutable std::size_t m_arrayElementScans = 0U;
+  // Elements parsed to reach requested indices since parse().
+  mutable TestCounter m_arrayElementScans{};
 };
 
 } // namespace engine::core

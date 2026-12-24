@@ -31,6 +31,10 @@
 #include "engine/core/thread_affinity.h"
 #include "platform_internal.h"
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "platform_test_hooks.h"
+#endif
+
 namespace engine::core {
 
 namespace platform_detail {
@@ -513,7 +517,9 @@ SDL_Event g_polledEvent{};
 
 } // namespace
 
+#if defined(ENGINE_TEST_HOOKS)
 bool platform_gamepads_available() noexcept { return g_gamepadSubsystem; }
+#endif
 
 void platform_open_gamepad(std::uint32_t instanceId) noexcept {
   if (!g_gamepadSubsystem) {
@@ -654,6 +660,7 @@ bool platform_poll_event(PlatformEvent *outEvent) noexcept {
   return true;
 }
 
+#if defined(ENGINE_TEST_HOOKS)
 bool platform_translate_native_event(const void *nativeEvent,
                                      PlatformEvent *outEvent) noexcept {
   if ((nativeEvent == nullptr) || (outEvent == nullptr)) {
@@ -662,6 +669,7 @@ bool platform_translate_native_event(const void *nativeEvent,
   *outEvent = translate_event(*static_cast<const SDL_Event *>(nativeEvent));
   return true;
 }
+#endif
 
 // SDL reports 0 for a factor it could not read; a caller multiplying by it
 // would collapse the UI to nothing.

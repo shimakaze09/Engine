@@ -21,14 +21,6 @@ std::array<TagCounters, kMemTagCount> g_tagCounters =
 
 } // namespace
 
-void mem_tracker_init() noexcept {
-  for (auto &c : g_tagCounters) {
-    c.currentBytes.store(0, std::memory_order_relaxed);
-    c.totalAllocated.store(0, std::memory_order_relaxed);
-    c.totalFreed.store(0, std::memory_order_relaxed);
-  }
-}
-
 void mem_tracker_alloc(MemTag tag, std::size_t bytes) noexcept {
   const auto idx = static_cast<std::size_t>(tag);
   if (idx >= kMemTagCount) {
@@ -69,14 +61,6 @@ std::size_t mem_tracker_snapshot(MemTagSnapshot *out,
     out[i].reported = out[i].totalAllocated != 0U;
   }
   return count;
-}
-
-std::int64_t mem_tracker_current_bytes(MemTag tag) noexcept {
-  const auto idx = static_cast<std::size_t>(tag);
-  if (idx >= kMemTagCount) {
-    return 0;
-  }
-  return g_tagCounters[idx].currentBytes.load(std::memory_order_relaxed);
 }
 
 const char *mem_tag_name(MemTag tag) noexcept {

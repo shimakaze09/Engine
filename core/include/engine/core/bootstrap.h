@@ -32,7 +32,5 @@ struct CoreConfig final {
 bool initialize_core(const CoreConfig &config) noexcept;
 /// Shuts down the owning system for core.
 void shutdown_core() noexcept;
-/// Returns whether is core initialized.
-bool is_core_initialized() noexcept;
 
 }  // namespace engine::core

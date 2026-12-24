@@ -20,6 +20,7 @@
 // misses each mean by tens of levels. The profiles, LUTs, material and
 // their sidecars are written into the asset directory before bootstrap.
 
+#include "../cvar_int.h"
 #include "../gpu_scene_fixture.h"
 
 #include "engine/content/asset_identity.h"
@@ -257,10 +258,10 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   if (!author_scene(world) || (camera == kInvalidEntity)) {
     return 10;
   }
-  checked(engine::core::cvar_set_int("r_tonemap_operator", 3),
+  checked(engine::tests::set_cvar_int("r_tonemap_operator", 3),
           "r_tonemap_operator");
   const double neutral = level_at(pipeline, world, camera, 0.0F, nullptr);
-  checked(engine::core::cvar_set_int("r_tonemap_operator", 1),
+  checked(engine::tests::set_cvar_int("r_tonemap_operator", 1),
           "r_tonemap_operator");
   const double aces = level_at(pipeline, world, camera, 0.0F, nullptr);
   if ((neutral < 0.0) || (aces < 0.0)) {

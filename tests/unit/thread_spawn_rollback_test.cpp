@@ -31,6 +31,7 @@
 #include "engine/content/asset_streaming.h"
 #include "engine/core/job_system.h"
 #include "engine/core/native_thread.h"
+#include "job_system_test_hooks.h"
 
 #include <cstdio>
 

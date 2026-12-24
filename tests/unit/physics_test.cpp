@@ -9,6 +9,7 @@
 #include <memory>
 #include <new>
 
+#include "../cvar_int.h"
 #include "../physics_step.h"
 
 #include "engine/core/cvar.h"
@@ -61,7 +62,7 @@ int check_physics_cvars_register_after_core_cvars() {
     return 1004;
   }
 
-  if (!engine::core::cvar_set_int("physics.solver_iterations", 12)) {
+  if (!engine::tests::set_cvar_int("physics.solver_iterations", 12)) {
     engine::core::shutdown_cvars();
     return 1005;
   }

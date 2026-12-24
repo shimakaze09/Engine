@@ -19,6 +19,7 @@
 #include "engine/runtime/world.h"
 #include "engine/scripting/bindable_api.h"
 #include "engine_pipeline_test_hooks.h"
+#include "input_map_test_hooks.h"
 
 #include <cstdio>
 #include <cstring>

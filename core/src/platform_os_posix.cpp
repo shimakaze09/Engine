@@ -1,8 +1,8 @@
 // POSIX implementation of the platform layer's OS services that do not use
-// SDL: environment lookup, OS random bytes, process memory, the temp and
-// save-base directories, and the web persistence flush. CMake selects this
-// file for every non-Windows target (Linux, macOS, Android, iOS and
-// Emscripten) and platform_os_windows.cpp for Windows.
+// SDL: environment lookup, OS random bytes, process memory, the save-base
+// directory, and the web persistence flush. CMake selects this file for
+// every non-Windows target (Linux, macOS, Android, iOS and Emscripten) and
+// platform_os_windows.cpp for Windows.
 
 #include "engine/core/platform.h"
 
@@ -30,11 +30,6 @@
 #include "platform_internal.h"
 
 namespace engine::core {
-
-using platform_detail::append_path_segment;
-using platform_detail::copy_normalized_path;
-using platform_detail::kPlatformPathMax;
-using platform_detail::validate_path_output;
 
 namespace {
 
@@ -202,22 +197,6 @@ bool platform_persist_after_write(const char *path) noexcept {
   static_cast<void>(path);
   return false;
 #endif
-}
-
-bool platform_get_temp_dir(char *outBuffer,
-                           std::size_t bufferCapacity) noexcept {
-  if (!validate_path_output(outBuffer, bufferCapacity)) {
-    return false;
-  }
-
-  char tempPath[kPlatformPathMax] = {};
-  const char *candidates[] = {"TMPDIR", "TMP", "TEMP", "TEMPDIR"};
-  for (const char *candidate : candidates) {
-    if (non_empty_env(candidate, tempPath, sizeof(tempPath))) {
-      return copy_normalized_path(tempPath, outBuffer, bufferCapacity);
-    }
-  }
-  return copy_normalized_path("/tmp", outBuffer, bufferCapacity);
 }
 
 std::FILE *platform_claim_stdout() noexcept {

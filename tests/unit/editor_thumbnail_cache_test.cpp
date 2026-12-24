@@ -8,6 +8,7 @@
 
 #include "editor_session.h"
 
+#include "../cvar_int.h"
 #include "../test_harness.h"
 
 #include "engine/core/cvar.h"
@@ -58,7 +59,7 @@ std::string write_thumbnail(const std::filesystem::path &dir, std::size_t i) {
 void check_changed_thumbnail(TestContext &t, const std::filesystem::path &dir) {
   constexpr engine::renderer::DeviceTextureHandle kNone =
       engine::renderer::kInvalidDeviceTexture;
-  t.check(engine::core::cvar_set_int("editor.thumbnail_cache_kb", 1024),
+  t.check(engine::tests::set_cvar_int("editor.thumbnail_cache_kb", 1024),
           "give the budget back");
   engine::editor::clear_thumbnail_cache();
   engine::editor::advance_thumbnail_frame();
@@ -162,7 +163,7 @@ int main() {
   // (4-byte) thumbnails, far fewer than the slots, and scrolling 300 still
   // shows each by releasing the least recently drawn.
   engine::editor::clear_thumbnail_cache();
-  t.check(engine::core::cvar_set_int("editor.thumbnail_cache_kb", 1),
+  t.check(engine::tests::set_cvar_int("editor.thumbnail_cache_kb", 1),
           "shrink the budget to 1 KB");
   shown = 0U;
   for (std::size_t i = 0U; i < 300U; ++i) {

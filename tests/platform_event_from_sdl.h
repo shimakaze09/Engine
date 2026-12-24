@@ -7,6 +7,7 @@
 #pragma once
 
 #include "engine/core/platform_event.h"
+#include "platform_test_hooks.h"
 
 #include <SDL3/SDL.h>
 

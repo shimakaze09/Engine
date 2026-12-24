@@ -22,6 +22,7 @@
 // material and their sidecars are written into the asset directory before
 // bootstrap, where the catalogue finds them.
 
+#include "../cvar_int.h"
 #include "../gpu_scene_fixture.h"
 
 #include "engine/content/asset_identity.h"
@@ -226,7 +227,7 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   checked(engine::core::cvar_set_bool("r_auto_exposure", false),
           "r_auto_exposure");
   checked(engine::core::cvar_set_float("r_exposure", 1.0F), "r_exposure");
-  checked(engine::core::cvar_set_int("r_tonemap_operator", 1),
+  checked(engine::tests::set_cvar_int("r_tonemap_operator", 1),
           "r_tonemap_operator");
 
   const Entity camera = add_camera(world, 10.0F);
@@ -242,7 +243,7 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
     std::printf("SKIPPED: the device returned no back-buffer readback\n");
     return 0;
   }
-  checked(engine::core::cvar_set_int("r_tonemap_operator", 3),
+  checked(engine::tests::set_cvar_int("r_tonemap_operator", 3),
           "r_tonemap_operator");
   failures += (measure(pipeline, Phase{"neutral cvar", neutralLevel},
                        &level) != 0)
@@ -252,7 +253,7 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
     std::fprintf(stderr, "FAIL: ACES and neutral render alike\n");
     ++failures;
   }
-  checked(engine::core::cvar_set_int("r_tonemap_operator", 1),
+  checked(engine::tests::set_cvar_int("r_tonemap_operator", 1),
           "r_tonemap_operator");
   world.get_camera_component_ptr(camera)->postProfileRef = ref_of(kHalfGuid);
   failures +=

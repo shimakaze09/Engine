@@ -8,6 +8,7 @@
 
 #include "engine/content/asset_catalog.h"
 #include "engine/renderer/asset_database.h"
+#include "fixed_hash_table_test_hooks.h"
 
 namespace {
 
@@ -156,7 +157,9 @@ int verify_full_table_probe_length() {
                                         auto &&idOf) noexcept {
     std::size_t longest = 0U;
     for (std::size_t i = first; i < first + count; ++i) {
-      const std::size_t probe = database->meshIndex.probe_length(idOf(i));
+      const std::size_t probe =
+          engine::core::FixedHashTableTestAccess::probe_length(
+              database->meshIndex, idOf(i));
       longest = (probe > longest) ? probe : longest;
     }
     return longest;
@@ -445,7 +448,9 @@ int verify_texture_material_probe_length() {
          AssetState::Ready)) {
       return 1003; // every registered id resolves to its own record
     }
-    const std::size_t probe = database->textureIndex.probe_length(textureId(i));
+    const std::size_t probe =
+        engine::core::FixedHashTableTestAccess::probe_length(
+            database->textureIndex, textureId(i));
     longest = (probe > longest) ? probe : longest;
   }
   std::printf("full texture table: longest probe %zu\n", longest);
@@ -484,7 +489,8 @@ int verify_texture_material_probe_length() {
       }
     }
     const std::size_t probe =
-        database->materialIndex.probe_length(materialId(i));
+        engine::core::FixedHashTableTestAccess::probe_length(
+            database->materialIndex, materialId(i));
     longest = (probe > longest) ? probe : longest;
   }
   std::printf("full material table: longest probe %zu\n", longest);

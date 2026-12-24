@@ -11,6 +11,7 @@
 #include "gpu_frame_capture.h"
 
 #include "asset_root.h"
+#include "cvar_int.h"
 #include "engine/content/asset_metadata.h"
 #include "engine/core/cvar.h"
 #include "engine/engine.h"
@@ -235,8 +236,8 @@ inline int run_gpu_scene_test(const char *name, GpuSceneBody body,
         // which the device resets its swapchain.
         const bool configured =
             firstSceneBuilt &&
-            (!resetOnFirstFrame || core::cvar_set_int("r_vsync", 0)) &&
-            core::cvar_set_int("r_max_fps", 0) &&
+            (!resetOnFirstFrame || set_cvar_int("r_vsync", 0)) &&
+            set_cvar_int("r_max_fps", 0) &&
             core::cvar_set_bool("r_present_scene", true) &&
             pipeline.execute_frame() &&
             core::cvar_set_bool("r_auto_exposure", false) &&

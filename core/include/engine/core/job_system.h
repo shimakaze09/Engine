@@ -49,8 +49,6 @@ bool initialize_job_system(std::uint32_t workerCount,
 /// as Xlib does when the display connection is lost -- still ends, its
 /// workers ended with it.
 void shutdown_job_system() noexcept;
-/// Returns whether is job system initialized.
-bool is_job_system_initialized() noexcept;
 
 /// Begins the requested operation or profiling range for frame graph.
 bool begin_frame_graph() noexcept;

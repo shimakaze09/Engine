@@ -1,6 +1,8 @@
 // P1-M4-C3c: Test — queue more than budget allows, verify spreading across
 // frames.
 
+#include "../cvar_int.h"
+
 #include "engine/core/cvar.h"
 #include "engine/content/asset_streaming.h"
 
@@ -53,8 +55,8 @@ static void test_budget_spreading() noexcept {
   initialize_asset_streaming(queue.get());
 
   // Budget = 256 MB, max uploads = 1024 (no upload bottleneck).
-  engine::core::cvar_set_int("asset.streaming_budget_mb", 256);
-  engine::core::cvar_set_int("asset.max_uploads_per_frame", 1024);
+  engine::tests::set_cvar_int("asset.streaming_budget_mb", 256);
+  engine::tests::set_cvar_int("asset.max_uploads_per_frame", 1024);
 
   constexpr std::size_t kLoadCount = 20U;
   LoadHandle handles[kLoadCount]{};
@@ -125,8 +127,8 @@ static void test_upload_limit() noexcept {
   initialize_asset_streaming(queue.get());
 
   // Huge budget but only 2 uploads per frame.
-  engine::core::cvar_set_int("asset.streaming_budget_mb", 4096);
-  engine::core::cvar_set_int("asset.max_uploads_per_frame", 2);
+  engine::tests::set_cvar_int("asset.streaming_budget_mb", 4096);
+  engine::tests::set_cvar_int("asset.max_uploads_per_frame", 2);
 
   constexpr std::size_t kLoadCount = 10U;
   LoadHandle handles[kLoadCount]{};

@@ -45,8 +45,6 @@ struct ValidationReport final {
   /// Findings of the given severity, including dropped ones only by
   /// omission: dropped findings are not counted here.
   std::size_t count_of(ValidationSeverity severity) const noexcept;
-  /// True when nothing was found and nothing was dropped.
-  bool clean() const noexcept { return (count == 0U) && (dropped == 0U); }
 };
 
 } // namespace engine::core

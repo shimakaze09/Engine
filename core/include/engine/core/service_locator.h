@@ -54,10 +54,10 @@ public:
     return remove_raw(type_id<T>());
   }
 
-  // Number of currently registered services.
-  std::size_t count() const noexcept { return m_count; }
-
 private:
+  // Defined only by the test hooks of a build with the tests.
+  friend struct ServiceLocatorTestAccess;
+
   /// Stores a service pointer under a type id; false when full/duplicate.
   bool register_raw(TypeId id, void *service) noexcept;
   /// Looks up a service pointer; nullptr when absent.

@@ -9,6 +9,7 @@
 // recorded edges.
 
 #include "../asset_dependents.h"
+#include "../memory_in_use.h"
 
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_metadata.h"
@@ -206,8 +207,7 @@ int main() {
   // --- The catalog reports what it grows to, and gives it all back. ---
   {
     using engine::core::MemTag;
-    const std::int64_t before =
-        engine::core::mem_tracker_current_bytes(MemTag::Assets);
+    const std::int64_t before = engine::tests::memory_in_use(MemTag::Assets);
     std::unique_ptr<AssetCatalog> grown(new (std::nothrow) AssetCatalog());
     bool registered = grown != nullptr;
     for (std::size_t i = 0U; registered && (i < kLargeProject); ++i) {
@@ -222,11 +222,10 @@ int main() {
     // many slots as records, so this is the least it can have reported.
     const std::int64_t floor = static_cast<std::int64_t>(
         kLargeProject * (sizeof(AssetMetadata) + (2U * sizeof(std::uint32_t))));
-    CHECK(engine::core::mem_tracker_current_bytes(MemTag::Assets) - before >=
-              floor,
+    CHECK(engine::tests::memory_in_use(MemTag::Assets) - before >= floor,
           "a growing catalog reports its records and its index");
     grown.reset();
-    CHECK(engine::core::mem_tracker_current_bytes(MemTag::Assets) == before,
+    CHECK(engine::tests::memory_in_use(MemTag::Assets) == before,
           "a destroyed catalog gives back exactly what it reported");
   }
 

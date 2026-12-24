@@ -345,8 +345,8 @@ void check_one_heading_each() {
   const auto &registry = engine::core::global_type_registry();
   std::size_t headed = 0U;
   bool once = true;
-  for (std::size_t t = 0U; t < registry.type_count(); ++t) {
-    const engine::core::TypeDescriptor &type = *registry.type_at(t);
+  for (std::size_t t = 0U; t < registry.typeCount; ++t) {
+    const engine::core::TypeDescriptor &type = registry.types[t];
     std::vector<std::byte> instance(type.size);
     const FieldRows rows = field_rows(type, instance.data(), true);
     std::set<std::string> seen;

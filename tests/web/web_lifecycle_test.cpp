@@ -14,6 +14,7 @@
 #include <cstring>
 
 #include "audio_test_hooks.h"
+#include "bootstrap_test_hooks.h"
 #include "engine/audio/audio.h"
 #include "engine/core/bootstrap.h"
 #include "engine/core/cvar.h"
@@ -27,6 +28,7 @@
 #include "engine/runtime/save_data.h"
 #include "engine/scripting/scripting.h"
 #include "engine_test_hooks.h"
+#include "job_system_test_hooks.h"
 
 namespace {
 

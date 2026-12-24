@@ -1,6 +1,8 @@
 // P1-M4-C1d: Test — queue 50 mesh loads, poll until all ready, verify all
 // loaded correctly.
 
+#include "../cvar_int.h"
+
 #include "engine/core/cvar.h"
 #include "engine/content/asset_streaming.h"
 
@@ -145,8 +147,8 @@ static void test_priority_ordering() noexcept {
   auto queue = std::make_unique<AssetStreamingQueue>();
   initialize_asset_streaming(queue.get());
 
-  engine::core::cvar_set_int("asset.streaming_budget_mb", 1);
-  engine::core::cvar_set_int("asset.max_uploads_per_frame", 1024);
+  engine::tests::set_cvar_int("asset.streaming_budget_mb", 1);
+  engine::tests::set_cvar_int("asset.max_uploads_per_frame", 1024);
 
   // Queue in order: Low, Normal, High, Immediate.
   LoadHandle hLow =

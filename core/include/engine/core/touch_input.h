@@ -99,11 +99,6 @@ void touch_begin_frame() noexcept;
 /// Converts touch end frame into the target representation.
 void touch_end_frame() noexcept;
 
-// Query active touches.
-std::uint32_t active_touch_count() noexcept;
-/// Copies the active touch at index; false out of range.
-bool get_active_touch(std::uint32_t index, TouchEvent *outTouch) noexcept;
-
 // Callback registration.
 bool register_touch_callback(TouchCallback cb,
                              void *userData = nullptr) noexcept;
@@ -131,7 +126,5 @@ using TouchMouseSink = void (*)(const PlatformEvent &event) noexcept;
 /// Unaffected by initialize_touch_input and shutdown_touch_input. Main
 /// thread only.
 void set_touch_mouse_sink(TouchMouseSink sink) noexcept;
-/// Returns whether is touch mouse emulation enabled.
-bool is_touch_mouse_emulation_enabled() noexcept;
 
 } // namespace engine::core

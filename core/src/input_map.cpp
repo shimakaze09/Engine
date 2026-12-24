@@ -12,6 +12,10 @@
 #include <array>
 #include <cstring>
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "input_map_test_hooks.h"
+#endif
+
 namespace engine::core {
 
 namespace {
@@ -239,7 +243,8 @@ void clear_unpersisted_input_mappings() noexcept {
   }
 }
 
-std::size_t unpersisted_input_action_count() noexcept {
+#if defined(ENGINE_TEST_HOOKS)
+std::size_t gameplay_action_count() noexcept {
   std::size_t count = 0U;
   for (const auto &action : g_mappedActions) {
     count += (action.occupied && !action.persisted) ? 1U : 0U;
@@ -247,13 +252,14 @@ std::size_t unpersisted_input_action_count() noexcept {
   return count;
 }
 
-std::size_t unpersisted_input_axis_count() noexcept {
+std::size_t gameplay_axis_count() noexcept {
   std::size_t count = 0U;
   for (const auto &axis : g_mappedAxes) {
     count += (axis.occupied && !axis.persisted) ? 1U : 0U;
   }
   return count;
 }
+#endif
 
 // ---------------------------------------------------------------------------
 // Polling

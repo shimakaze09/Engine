@@ -4,10 +4,12 @@
 // and the r_quality presets apply their cvar bundles exactly once per
 // change.
 
+#include "cvar_test_hooks.h"
 #include "engine/core/cvar.h"
 #include "engine/renderer/dynamic_resolution.h"
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 
 namespace {
@@ -111,7 +113,7 @@ void test_quality_presets_apply() {
   // Hot-path contract: with r_quality unchanged, the per-frame check
   // scans the cvar table by name zero times (it compares the change
   // stamp lock-free and reads the string only when it moved).
-  const std::size_t lookupsBefore = core::cvar_name_lookup_count();
+  const std::uint64_t lookupsBefore = core::cvar_name_lookup_count();
   for (int i = 0; i < 100; ++i) {
     renderer::apply_quality_preset_if_changed();
   }

@@ -6,6 +6,7 @@
 #include "engine/core/input.h"
 #include "engine/core/platform.h"
 #include "engine/core/touch_input.h"
+#include "touch_input_test_hooks.h"
 
 #include "../platform_event_from_sdl.h"
 

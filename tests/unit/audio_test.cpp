@@ -12,6 +12,7 @@
 #include <system_error>
 #include <vector>
 
+#include "../cvar_int.h"
 #include "../test_harness.h"
 #include "audio_test_hooks.h"
 #include "engine/core/cvar.h"
@@ -319,31 +320,32 @@ static void test_decode_budgets() {
   unload_sound(handle);
 
   // File cap: one byte under the file's size refuses it before any read.
-  g_tests.check(engine::core::cvar_set_int("audio.max_sound_file_bytes",
-                                           static_cast<int>(kFileBytes) - 1),
+  g_tests.check(engine::tests::set_cvar_int("audio.max_sound_file_bytes",
+                                            static_cast<int>(kFileBytes) - 1),
                 "sound file cap is settable");
   handle = load_sound("audiotest/normal.wav");
   g_tests.check(handle == kInvalidSound, "file over the sound cap refused");
-  g_tests.check(engine::core::cvar_set_int("audio.max_sound_file_bytes",
-                                           static_cast<int>(kFileBytes)),
+  g_tests.check(engine::tests::set_cvar_int("audio.max_sound_file_bytes",
+                                            static_cast<int>(kFileBytes)),
                 "sound file cap restored to the exact size");
   handle = load_sound("audiotest/normal.wav");
   g_tests.check(handle != kInvalidSound, "file exactly at the sound cap loads");
   unload_sound(handle);
-  engine::core::cvar_set_int("audio.max_sound_file_bytes", soundCap);
+  engine::tests::set_cvar_int("audio.max_sound_file_bytes", soundCap);
 
   // PCM cap: exact at the boundary of the header's claimed decoded bytes.
-  g_tests.check(engine::core::cvar_set_int("audio.max_decoded_pcm_bytes",
-                                           static_cast<int>(kDecodedBytes) - 1),
-                "decoded PCM cap is settable");
+  g_tests.check(
+      engine::tests::set_cvar_int("audio.max_decoded_pcm_bytes",
+                                  static_cast<int>(kDecodedBytes) - 1),
+      "decoded PCM cap is settable");
   handle = load_sound("audiotest/normal.wav");
   g_tests.check(handle == kInvalidSound, "header over the PCM cap refused");
-  engine::core::cvar_set_int("audio.max_decoded_pcm_bytes",
-                             static_cast<int>(kDecodedBytes));
+  engine::tests::set_cvar_int("audio.max_decoded_pcm_bytes",
+                              static_cast<int>(kDecodedBytes));
   handle = load_sound("audiotest/normal.wav");
   g_tests.check(handle != kInvalidSound, "header exactly at the PCM cap loads");
   unload_sound(handle);
-  engine::core::cvar_set_int("audio.max_decoded_pcm_bytes", pcmCap);
+  engine::tests::set_cvar_int("audio.max_decoded_pcm_bytes", pcmCap);
 
   // A small file whose header claims gigabytes of samples is refused by
   // the default PCM budget, before decoding.
@@ -352,12 +354,12 @@ static void test_decode_budgets() {
                 "small file with a gigabyte-claiming header refused");
 
   // Music: the file cap applies before the stream opens.
-  g_tests.check(engine::core::cvar_set_int("audio.max_music_file_bytes",
-                                           static_cast<int>(kFileBytes) - 1),
+  g_tests.check(engine::tests::set_cvar_int("audio.max_music_file_bytes",
+                                            static_cast<int>(kFileBytes) - 1),
                 "music file cap is settable");
   g_tests.check(!play_music("audiotest/normal.wav", 1.0F, false),
                 "music over the file cap refused");
-  engine::core::cvar_set_int("audio.max_music_file_bytes", musicCap);
+  engine::tests::set_cvar_int("audio.max_music_file_bytes", musicCap);
   g_tests.check(play_music("audiotest/normal.wav", 1.0F, false),
                 "music within the default cap streams");
   stop_music();

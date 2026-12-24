@@ -14,6 +14,7 @@
 #include "engine/math/vec3.h"
 #include "engine/physics/tri_mesh.h"
 
+#include "../memory_in_use.h"
 #include "../test_harness.h"
 
 namespace {
@@ -288,12 +289,12 @@ void check_identical_builds() {
 
 void check_reference_lifetime() {
   const std::int64_t before =
-      engine::core::mem_tracker_current_bytes(engine::core::MemTag::Physics);
+      engine::tests::memory_in_use(engine::core::MemTag::Physics);
   {
     const Grid grid = make_grid(8U);
     physics::TriMeshRef owner = build(grid);
     const std::int64_t built =
-        engine::core::mem_tracker_current_bytes(engine::core::MemTag::Physics);
+        engine::tests::memory_in_use(engine::core::MemTag::Physics);
     g_tests.check(built > before, "a built mesh is tracked as physics memory");
     physics::TriMeshRef copy = owner;
     physics::TriMeshRef moved = std::move(copy);
@@ -309,8 +310,8 @@ void check_reference_lifetime() {
     g_tests.check(assigned && (assigned.get()->triangle_count() == 128U),
                   "assigning a reference to itself keeps the mesh");
   }
-  g_tests.check(engine::core::mem_tracker_current_bytes(
-                    engine::core::MemTag::Physics) == before,
+  g_tests.check(engine::tests::memory_in_use(engine::core::MemTag::Physics) ==
+                    before,
                 "the last reference frees every byte the mesh held");
 }
 
@@ -318,7 +319,6 @@ void check_reference_lifetime() {
 
 /// Runs the triangle mesh suite.
 int main() {
-  engine::core::mem_tracker_init();
   check_refusals();
   check_box_query_matches_scan();
   check_raycast_matches_scan();

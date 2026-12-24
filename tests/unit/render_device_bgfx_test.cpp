@@ -17,6 +17,7 @@
 #include "render_device_bgfx_buffers_test_hooks.h"
 #include "render_device_bgfx_internal.h"
 #include "shader_defines.h"
+#include "vfs_test_hooks.h"
 #include "view_textures.h"
 
 #include "../test_harness.h"

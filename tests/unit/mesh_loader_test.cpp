@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <new>
@@ -699,9 +700,10 @@ bool make_skinned_mesh_data(engine::renderer::CpuMeshData *outData) {
   if (outData == nullptr) {
     return false;
   }
-  if (!outData->vertices.assign({1.0F, 2.0F, 3.0F, 0.0F, 0.0F, 1.0F, 0.25F,
-                                 0.75F, 2.0F, 1.0F, 0.0F, 2.0F, 0.5F, 0.25F,
-                                 0.25F, 0.0F})) {
+  constexpr float kVertex[] = {1.0F,  2.0F,  3.0F,  0.0F, 0.0F, 1.0F,
+                               0.25F, 0.75F, 2.0F,  1.0F, 0.0F, 2.0F,
+                               0.5F,  0.25F, 0.25F, 0.0F};
+  if (!outData->vertices.assign(kVertex, std::size(kVertex))) {
     return false;
   }
   outData->indices.clear();

@@ -65,7 +65,7 @@ add_custom_target(engine_build_info ALL
 )
 
 # The OS services that do not use SDL (environment, random bytes, process
-# memory, console attach, temp and save-base directories, the loopback
+# memory, console attach, the save-base directory, the loopback
 # socket, what a native window frame adds to SDL's borderless window) are
 # one file per OS, chosen here so no source branches on _WIN32 for them. Every
 # non-Windows target, Emscripten and Apple included, takes the POSIX file.
@@ -170,6 +170,8 @@ add_dependencies(engine_core engine_build_info)
 if(ENGINE_BUILD_TESTS)
     target_compile_definitions(engine_core PUBLIC ENGINE_TEST_HOOKS=1)
 endif()
+
+engine_add_test_hooks(engine_core)
 
 # PRIVATE: Winsock is the loopback socket's implementation on Windows, and
 # DWM and the common controls' window subclassing are the app-drawn

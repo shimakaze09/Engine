@@ -13,6 +13,7 @@
 
 #include "../asset_root.h"
 #include "audio_test_hooks.h"
+#include "bootstrap_test_hooks.h"
 #include "engine/audio/audio.h"
 #include "engine/core/bootstrap.h"
 #include "engine/core/job_system.h"

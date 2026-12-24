@@ -7,6 +7,7 @@
 
 #include "engine/core/json.h"
 #include "engine/core/logging.h"
+#include "json_test_hooks.h"
 
 #include <cstdio>
 #include <cstring>
@@ -60,7 +61,8 @@ int main() {
         "sink registered");
 
   CHECK(parser.parse(json.c_str(), json.size()), "array parses");
-  CHECK(!parser.scratch_exhausted(), "a fresh parse is not exhausted");
+  CHECK(!engine::core::JsonParserTestAccess::scratch_exhausted(parser),
+        "a fresh parse is not exhausted");
 
   // Pointer walk: exactly kScratchSlots succeed, the rest read as missing.
   std::size_t returned = 0U;
@@ -70,7 +72,8 @@ int main() {
     }
   }
   CHECK(returned == kSlots, "the pointer walk stops at the ring size");
-  CHECK(parser.scratch_exhausted(), "exhaustion is reported");
+  CHECK(engine::core::JsonParserTestAccess::scratch_exhausted(parser),
+        "exhaustion is reported");
   CHECK(g_scratchWarnings == 1, "exhaustion is logged exactly once per parse");
 
   // By-value walk after exhaustion: every element still reads exactly.
@@ -88,7 +91,8 @@ int main() {
 
   // parse() resets the ring and the flag; a second exhaustion logs again.
   CHECK(parser.parse(json.c_str(), json.size()), "array re-parses");
-  CHECK(!parser.scratch_exhausted(), "parse clears the exhaustion");
+  CHECK(!engine::core::JsonParserTestAccess::scratch_exhausted(parser),
+        "parse clears the exhaustion");
   CHECK(parser.get_array_element(*parser.root(), 0U) != nullptr,
         "the ring is usable again after parse");
   for (std::size_t i = 1U; i < kCount; ++i) {

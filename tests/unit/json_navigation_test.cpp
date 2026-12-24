@@ -8,6 +8,7 @@
 // against what was written so the memo cannot return the wrong element.
 
 #include "engine/core/json.h"
+#include "json_test_hooks.h"
 
 #include <cstdio>
 #include <cstring>
@@ -70,7 +71,7 @@ std::size_t walk_scene(const std::string &json, std::size_t entityCount) {
       return 0U;
     }
   }
-  return parser.array_element_scans();
+  return engine::core::JsonParserTestAccess::array_element_scans(parser);
 }
 
 } // namespace

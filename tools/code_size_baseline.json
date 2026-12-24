@@ -151,11 +151,6 @@
     "lines": [104]
    }
   },
-  "core/src/platform_file_dialogs.cpp": {
-   "platform_request_file_dialog": {
-    "lines": [63]
-   }
-  },
   "core/src/reflect.cpp": {
    "add_field": {
     "parameters": [7]

@@ -19,6 +19,7 @@
 #include <string>
 #include <system_error>
 
+#include "../clean_report.h"
 #include "../environment.h"
 #include "audio_test_hooks.h"
 #include "editor_import_models.h"
@@ -268,7 +269,7 @@ void check_scene(engine::EnginePipeline &pipeline) {
   engine::runtime::World &world = *editor_session().world;
   engine::core::ValidationReport report{};
   g_tests.check(engine::runtime::load_scene(world, kScene, nullptr, &report) &&
-                    report.clean(),
+                    engine::tests::is_clean(report),
                 "the scene loads, and names nothing that is gone");
   engine::core::AssetRef shown{};
   world.for_each<engine::runtime::MeshComponent>(

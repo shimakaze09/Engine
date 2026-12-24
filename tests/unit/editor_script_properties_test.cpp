@@ -13,6 +13,7 @@
 #include "editor_session.h"
 #include "engine/core/vfs.h"
 #include "engine/runtime/world.h"
+#include "vfs_test_hooks.h"
 
 #include <chrono>
 #include <cstdio>

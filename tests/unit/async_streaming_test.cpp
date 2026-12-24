@@ -12,6 +12,7 @@
 #include <mutex>
 #include <thread>
 
+#include "../cvar_int.h"
 #include "../streaming_wait.h"
 #include "../test_harness.h"
 
@@ -274,15 +275,15 @@ static void test_upload_cap_clamps_non_positive_values() noexcept {
   auto queue = std::make_unique<AssetStreamingQueue>();
   initialize_asset_streaming(queue.get());
 
-  engine::core::cvar_set_int("asset.max_uploads_per_frame", -1);
+  engine::tests::set_cvar_int("asset.max_uploads_per_frame", -1);
   begin_streaming_frame(queue.get());
   CHECK(queue->maxUploadsPerFrame == 8U, "negative upload cap uses default");
 
-  engine::core::cvar_set_int("asset.max_uploads_per_frame", 0);
+  engine::tests::set_cvar_int("asset.max_uploads_per_frame", 0);
   begin_streaming_frame(queue.get());
   CHECK(queue->maxUploadsPerFrame == 8U, "zero upload cap uses default");
 
-  engine::core::cvar_set_int("asset.max_uploads_per_frame", 3);
+  engine::tests::set_cvar_int("asset.max_uploads_per_frame", 3);
   begin_streaming_frame(queue.get());
   CHECK(queue->maxUploadsPerFrame == 3U, "positive upload cap applied");
 
@@ -589,7 +590,7 @@ static void test_equal_priority_is_first_come_first_served() noexcept {
   // One load slot a frame: the budget is below one unknown-size load.
   static_cast<void>(engine::core::cvar_register_int("asset.streaming_budget_mb",
                                                     256, "streaming budget"));
-  CHECK(engine::core::cvar_set_int("asset.streaming_budget_mb", 1),
+  CHECK(engine::tests::set_cvar_int("asset.streaming_budget_mb", 1),
         "the streaming budget allows one load at a time");
 
   const LoadHandle early = load_asset_async(queue.get(), make_id(900),

@@ -99,12 +99,4 @@ struct PlatformEvent final {
 /// Main thread only, like the native event queue under it.
 bool platform_poll_event(PlatformEvent *outEvent) noexcept;
 
-/// Translates one native event exactly as platform_poll_event does, for a
-/// caller that already holds one -- a test that builds native events and
-/// wants them to go through the production translation rather than a copy
-/// of it. `native` in the result points at `nativeEvent`. False, with
-/// `outEvent` untouched, for a null argument.
-bool platform_translate_native_event(const void *nativeEvent,
-                                     PlatformEvent *outEvent) noexcept;
-
 } // namespace engine::core

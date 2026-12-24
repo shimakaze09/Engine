@@ -1,8 +1,7 @@
-// The native and scripted file-dialog slot table: a fixed set of slots that
-// carry a dialog from request through the answering thread's result to the
-// requester taking it, and the platform_*file_dialog* entry points that drive
-// them. Native dialogs go through SDL; a scripted mode answers from a test
-// instead of showing anything.
+// The file-dialog slot table: a fixed set of slots that carry a dialog from
+// request through the answering thread's result to the requester taking it,
+// and the platform_*file_dialog* entry points that drive them. The dialogs
+// are SDL's; with the test hooks a suite can answer in the user's place.
 
 #include "engine/core/platform.h"
 
@@ -21,6 +20,10 @@
 #include "engine/core/logging.h"
 #include "engine/core/thread_affinity.h"
 #include "platform_internal.h"
+
+#if defined(ENGINE_TEST_HOOKS)
+#include "platform_file_dialogs_test_hooks.h"
+#endif
 
 namespace engine::core {
 
@@ -54,9 +57,11 @@ struct DialogSlot final {
   std::atomic<DialogSlotState> state{DialogSlotState::Free};
   /// Set by the main thread after the claim, before the dialog is shown,
   /// and kept until the next claim; state says whether it is still live.
-  /// Atomic because a scripted answer may look it up from another thread.
+  /// Atomic because a suite's answer may look it up from another thread.
   std::atomic<FileDialogTicket> ticket{kNoFileDialog};
+#if defined(ENGINE_TEST_HOOKS)
   bool scripted = false;
+#endif
   FileDialogOutcome outcome = FileDialogOutcome::Cancelled;
   std::array<char, kMaxFileDialogPathLength> path{};
   std::array<SDL_DialogFileFilter,
@@ -69,7 +74,15 @@ std::array<DialogSlot, kDialogSlotCount> g_dialogSlots{};
 // Main thread only. Counts claims; a ticket encodes it with the slot index,
 // so a slot's successive tickets never repeat.
 std::uint32_t g_dialogClaims = 0U;
+
+#if defined(ENGINE_TEST_HOOKS)
 bool g_scriptedDialogs = false;
+
+/// True while a request shows nothing and waits for a suite's answer.
+bool dialogs_are_scripted() noexcept { return g_scriptedDialogs; }
+#else
+constexpr bool dialogs_are_scripted() noexcept { return false; }
+#endif
 
 /// The slot a ticket was issued for, or null for kNoFileDialog.
 DialogSlot *dialog_slot_for(FileDialogTicket ticket) noexcept {
@@ -78,6 +91,34 @@ DialogSlot *dialog_slot_for(FileDialogTicket ticket) noexcept {
   }
   return &g_dialogSlots[static_cast<std::size_t>(ticket - 1U) %
                         kDialogSlotCount];
+}
+
+/// Claims a free slot for a request and gives it its ticket, or returns
+/// null while every slot is held by a dialog that has not closed.
+DialogSlot *claim_dialog_slot() noexcept {
+  for (std::size_t i = 0U; i < kDialogSlotCount; ++i) {
+    DialogSlot &slot = g_dialogSlots[i];
+    DialogSlotState expected = DialogSlotState::Free;
+    if (!slot.state.compare_exchange_strong(expected, DialogSlotState::Pending,
+                                            std::memory_order_acquire)) {
+      continue;
+    }
+    // Unsigned wraparound keeps (ticket - 1) % kDialogSlotCount == i, since
+    // the slot count divides 2^32; only zero is skipped.
+    FileDialogTicket ticket = kNoFileDialog;
+    while (ticket == kNoFileDialog) {
+      ++g_dialogClaims;
+      ticket =
+          g_dialogClaims * static_cast<FileDialogTicket>(kDialogSlotCount) +
+          static_cast<FileDialogTicket>(i) + 1U;
+    }
+#if defined(ENGINE_TEST_HOOKS)
+    slot.scripted = dialogs_are_scripted();
+#endif
+    slot.ticket.store(ticket, std::memory_order_release);
+    return &slot;
+  }
+  return nullptr;
 }
 
 /// Records an answer and hands it to whoever holds the ticket, or frees
@@ -133,7 +174,7 @@ platform_request_file_dialog(FileDialogKind kind,
                              const FileDialogFilter *filters, int filterCount,
                              const char *defaultLocation) noexcept {
   ENGINE_ASSERT_MAIN_THREAD();
-  if (!g_scriptedDialogs && (g_window == nullptr)) {
+  if (!dialogs_are_scripted() && (g_window == nullptr)) {
     log_message(LogLevel::Warning, "platform",
                 "native file dialog refused: no window to parent it");
     return kNoFileDialog;
@@ -146,51 +187,33 @@ platform_request_file_dialog(FileDialogKind kind,
     return kNoFileDialog;
   }
 
-  std::size_t index = kDialogSlotCount;
-  for (std::size_t i = 0U; i < kDialogSlotCount; ++i) {
-    DialogSlotState expected = DialogSlotState::Free;
-    if (g_dialogSlots[i].state.compare_exchange_strong(
-            expected, DialogSlotState::Pending, std::memory_order_acquire)) {
-      index = i;
-      break;
-    }
-  }
-  if (index == kDialogSlotCount) {
+  DialogSlot *slot = claim_dialog_slot();
+  if (slot == nullptr) {
     log_message(LogLevel::Warning, "platform",
                 "native file dialog refused: every dialog slot is held by "
                 "a dialog that has not closed");
     return kNoFileDialog;
   }
 
-  DialogSlot &slot = g_dialogSlots[index];
-  // Unsigned wraparound keeps (ticket - 1) % kDialogSlotCount == index,
-  // since the slot count divides 2^32; only zero is skipped.
-  FileDialogTicket ticket = kNoFileDialog;
-  while (ticket == kNoFileDialog) {
-    ++g_dialogClaims;
-    ticket = g_dialogClaims * static_cast<FileDialogTicket>(kDialogSlotCount) +
-             static_cast<FileDialogTicket>(index) + 1U;
-  }
-  slot.scripted = g_scriptedDialogs;
-  slot.ticket.store(ticket, std::memory_order_release);
-  if (slot.scripted) {
+  const FileDialogTicket ticket = slot->ticket.load(std::memory_order_relaxed);
+  if (dialogs_are_scripted()) {
     return ticket;
   }
 
   for (int i = 0; i < filterCount; ++i) {
-    slot.filters[static_cast<std::size_t>(i)] =
+    slot->filters[static_cast<std::size_t>(i)] =
         SDL_DialogFileFilter{filters[i].name, filters[i].pattern};
   }
   const SDL_DialogFileFilter *sdlFilters =
-      (filterCount > 0) ? slot.filters.data() : nullptr;
+      (filterCount > 0) ? slot->filters.data() : nullptr;
   if (kind == FileDialogKind::Save) {
-    SDL_ShowSaveFileDialog(&dialog_trampoline, &slot, g_window, sdlFilters,
+    SDL_ShowSaveFileDialog(&dialog_trampoline, slot, g_window, sdlFilters,
                            filterCount, defaultLocation);
   } else if (kind == FileDialogKind::Folder) {
-    SDL_ShowOpenFolderDialog(&dialog_trampoline, &slot, g_window,
+    SDL_ShowOpenFolderDialog(&dialog_trampoline, slot, g_window,
                              defaultLocation, false);
   } else {
-    SDL_ShowOpenFileDialog(&dialog_trampoline, &slot, g_window, sdlFilters,
+    SDL_ShowOpenFileDialog(&dialog_trampoline, slot, g_window, sdlFilters,
                            filterCount, defaultLocation, false);
   }
   return ticket;
@@ -242,6 +265,7 @@ void platform_abandon_file_dialog(FileDialogTicket ticket) noexcept {
   }
 }
 
+#if defined(ENGINE_TEST_HOOKS)
 void platform_set_scripted_file_dialogs(bool enabled) noexcept {
   ENGINE_ASSERT_MAIN_THREAD();
   g_scriptedDialogs = enabled;
@@ -270,5 +294,6 @@ bool platform_answer_scripted_file_dialog(FileDialogTicket ticket,
                         path);
   return true;
 }
+#endif
 
 } // namespace engine::core

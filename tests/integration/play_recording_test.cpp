@@ -28,6 +28,7 @@
 #include "engine/runtime/play_recording.h"
 #include "engine/runtime/world.h"
 #include "engine_pipeline_test_hooks.h"
+#include "input_log_test_hooks.h"
 
 #include <SDL3/SDL.h>
 

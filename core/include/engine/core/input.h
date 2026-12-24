@@ -79,8 +79,6 @@ bool begin_input_recording(const char *path) noexcept;
 /// no recording is open or a write failed, which leaves the destination as
 /// it was and `outSeal` untouched.
 bool end_input_recording(InputLogSeal *outSeal = nullptr) noexcept;
-/// True while a recording is open and has not failed.
-bool input_recording_active() noexcept;
 
 /// Loads the log at `path` and makes the steps read it from then on in
 /// place of the recorded events, starting with the step whose tick is the
@@ -97,8 +95,6 @@ bool begin_input_replay(const char *path,
                         InputLogSeal *outSeal = nullptr) noexcept;
 /// Stops a replay; the next step reads the live devices.
 void end_input_replay() noexcept;
-/// True while a replay has steps left to give.
-bool input_replay_active() noexcept;
 
 // ----- Action Mappings -----------------------------------------------------
 // The script-facing shorthand for the input mapper (input_map.h): one
@@ -132,11 +128,5 @@ float axis_value(const char *name) noexcept;
 // while keeping device state and the persisted bindings.
 // EnginePipeline::teardown calls it so no binding outlives its run.
 void clear_gameplay_bindings() noexcept;
-
-// Introspection: live action/axis registrations. Exercised by the
-// pipeline-teardown regression; a correct teardown drains both to zero.
-std::size_t gameplay_action_count() noexcept;
-/// Live axis registrations (see gameplay_action_count).
-std::size_t gameplay_axis_count() noexcept;
 
 } // namespace engine::core

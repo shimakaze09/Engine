@@ -10,6 +10,7 @@
 #include <new>
 
 #include "../contact_manifolds.h"
+#include "../cvar_int.h"
 #include "../physics_step.h"
 
 #include "engine/core/cvar.h"
@@ -149,8 +150,8 @@ static void test_zero_iterations_disables_relaxation() noexcept {
   const int savedValue =
       engine::core::cvar_get_int("physics.contact_relaxation_iterations", 4);
 
-  if (!engine::core::cvar_set_int("physics.contact_relaxation_iterations",
-                                  0)) {
+  if (!engine::tests::set_cvar_int("physics.contact_relaxation_iterations",
+                                   0)) {
     check(false, "Setting contact_relaxation_iterations to 0 failed");
     return;
   }
@@ -159,8 +160,8 @@ static void test_zero_iterations_disables_relaxation() noexcept {
       new (std::nothrow) engine::runtime::World());
   if (world == nullptr) {
     check(false, "World allocation failed");
-    engine::core::cvar_set_int("physics.contact_relaxation_iterations",
-                               savedValue);
+    engine::tests::set_cvar_int("physics.contact_relaxation_iterations",
+                                savedValue);
     return;
   }
   world->end_frame_phase();
@@ -175,8 +176,8 @@ static void test_zero_iterations_disables_relaxation() noexcept {
     run_step(*world);
   }
 
-  engine::core::cvar_set_int("physics.contact_relaxation_iterations",
-                             savedValue);
+  engine::tests::set_cvar_int("physics.contact_relaxation_iterations",
+                              savedValue);
 
   bool anyAwake = false;
   for (const auto &box : boxes) {

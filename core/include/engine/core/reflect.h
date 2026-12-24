@@ -138,10 +138,6 @@ struct TypeRegistry final {
                  bool omitWhenZero = false) noexcept;
   // O(typeCount) string lookup; migrate to type IDs if this becomes hot.
   const TypeDescriptor *find_type(const char *name) const noexcept;
-  /// Number of registered types.
-  std::size_t type_count() const noexcept;
-  /// Descriptor at index (registration order); nullptr out of range.
-  const TypeDescriptor *type_at(std::size_t index) const noexcept;
   /// Number of refused type registrations.
   std::size_t dropped_type_count() const noexcept;
   /// Number of refused field registrations.
