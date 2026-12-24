@@ -1900,8 +1900,11 @@ def test_duplicate_primitive_gate():
               "duplicate primitives: shadow_lookup_params.cpp resolves them")
         shaders = "engine_assets/shaders/bgfx/"
         tap = "float d = texture2DLod(uShadowAtlas, uv, 0.0).r;\n"
+        convention = ("#if BGFX_SHADER_LANGUAGE_GLSL\n"
+                      "#define TO_NDC(d) ((d) * 2.0 - 1.0)\n#endif\n")
         for name, owner, body in (
-                ("shadow_tap", "shadow_lookup.sh", tap),):
+                ("shadow_tap", "shadow_lookup.sh", tap),
+                ("convention", "depth_convention.sh", convention)):
             check(run([script, "--root", case(
                 name, shaders + "a.fs.sc", body)]) != 0,
                   f"duplicate primitives: a stage's own copy ({name}) is a "
@@ -1916,10 +1919,11 @@ def test_duplicate_primitive_gate():
         check(run([script, "--root", case(
             "shader_user", shaders + "a.fs.sc",
             "#include \"shadow_lookup.sh\"\n"
-            "float lit = compute_point_shadow(p, i);\n")]) == 0,
+            "float lit = compute_point_shadow(p, i);\n"
+            "vec2 uv = ENGINE_NDC_XY_TO_UV(ndc.xy);\n")]) == 0,
               "duplicate primitives: a stage that includes the header passes")
         check(run([script, "--root", case(
-            "shell_script", "tools/ci/a.sh", tap)]) == 0,
+            "shell_script", "tools/ci/a.sh", convention + tap)]) == 0,
               "duplicate primitives: a shell script is no shader header")
         framing = "// Purpose.\nchar bytes[kMaxMcpMessageBytes * 2U] = {};\n"
         check(run([script, "--root", case(

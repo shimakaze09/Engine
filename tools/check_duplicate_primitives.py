@@ -618,6 +618,21 @@ SHADER_RULES: tuple[Rule, ...] = (
         remedy="include shadow_lookup.sh and call compute_directional_shadow, "
         "compute_spot_shadow or compute_point_shadow",
     ),
+    Rule(
+        name="the clip-depth and uv conventions",
+        owner="engine_assets/shaders/bgfx/depth_convention.sh",
+        # Asking which language it is compiled to is how a stage spells the
+        # conventions itself: eight stages did beside the header.
+        pattern=r"\bBGFX_SHADER_LANGUAGE_GLSL\b",
+        remedy="include depth_convention.sh and use ENGINE_DEPTH_TO_NDC, "
+        "ENGINE_CLIP_Z_TO_DEPTH, ENGINE_NDC_XY_TO_UV or ENGINE_UV_TO_NDC_XY",
+        # Three other row orders that follow the language: the fullscreen
+        # stage's own uv, the rows of maps in an atlas, and those of the
+        # light table's tiles.
+        allowed=("engine_assets/shaders/bgfx/fullscreen.vs.sc",
+                 "engine_assets/shaders/bgfx/shadow_lookup.sh",
+                 "engine_assets/shaders/bgfx/deferred_lighting.fs.sc"),
+    ),
 )
 
 

@@ -9,30 +9,8 @@ $input v_texcoord0
 // rolled instead of force-unrolling around a gradient instruction.
 
 #include <bgfx_shader.sh>
+#include "depth_convention.sh"
 #include "gbuffer_normal.sh"
-
-// Clip-depth convention: the GLSL-family profiles (glsl/essl) run on GL
-// APIs with NDC z in [-1, 1]; every other profile (spirv/metal) runs a
-// zero-to-one API. The CPU builds matching projection matrices
-// (DeviceCaps::depthZeroToOne), so depth<->NDC mapping keys off the
-// shader language.
-#if BGFX_SHADER_LANGUAGE_GLSL
-#define ENGINE_DEPTH_TO_NDC(d) ((d) * 2.0 - 1.0)
-#define ENGINE_CLIP_Z_TO_DEPTH(z) ((z) * 0.5 + 0.5)
-#define ENGINE_NDC_XY_TO_UV(xy) ((xy) * 0.5 + 0.5)
-#define ENGINE_UV_TO_NDC_XY(uv) ((uv) * 2.0 - 1.0)
-#else
-#define ENGINE_DEPTH_TO_NDC(d) (d)
-#define ENGINE_CLIP_Z_TO_DEPTH(z) (z)
-// y-down APIs store a direct render's ndc.y = +1 at texture row v = 0,
-// so ndc<->uv conversions flip v (fullscreen.vs.sc explains the parity
-// rule): reconstruction undoes the fullscreen stage's flipped
-// v_texcoord0, and the kernel's projected sample flips back into
-// G-buffer texel space — otherwise both positions mirror vertically.
-#define ENGINE_NDC_XY_TO_UV(xy) (vec2(0.5, -0.5) * (xy) + 0.5)
-#define ENGINE_UV_TO_NDC_XY(uv) (vec2(2.0, -2.0) * (uv) + vec2(-1.0, 1.0))
-#endif
-
 
 SAMPLER2D(u_gBufferDepth, 0);
 SAMPLER2D(u_gBufferNormal, 1);
