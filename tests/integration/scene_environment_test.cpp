@@ -24,6 +24,7 @@
 #include "engine_pipeline_test_hooks.h"
 
 #include "../asset_root.h"
+#include "../environment_picture.h"
 #include "../test_harness.h"
 
 using engine::runtime::SkyLightComponent;
@@ -39,17 +40,10 @@ constexpr const char *kTextureGuid = "5e8a3b4c-ad6f-4091-9c3e-7f4a0b6d8c23";
 constexpr const char *kSkyPath = "assets/environments/sky.hdr";
 constexpr const char *kDuskPath = "assets/environments/dusk.hdr";
 
-/// A 8x4 Radiance file whose every pixel is `level` (RGBE, exponent 129,
-/// so 128 is 1.0).
-std::string radiance(unsigned char level) {
-  std::string bytes = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 4 +X 8\n";
-  for (int i = 0; i < 32; ++i) {
-    bytes.push_back(static_cast<char>(level));
-    bytes.push_back(static_cast<char>(level));
-    bytes.push_back(static_cast<char>(level));
-    bytes.push_back(static_cast<char>(129));
-  }
-  return bytes;
+/// An 8x4 environment map of the radiance `level` in every direction.
+std::string environment(float level) {
+  return engine::tests::radiance_picture(8, 4,
+                                         engine::tests::even_radiance(level));
 }
 
 /// A 1x1 RGB PNG.
@@ -85,11 +79,10 @@ bool write_project() {
   if (ec) {
     return false;
   }
-  return write_file(root / "environments" / "sky.hdr", radiance(128)) &&
+  return write_file(root / "environments" / "sky.hdr", environment(1.0F)) &&
          write_file(root / "environments" / "sky.hdr.meta", meta(kSkyGuid)) &&
-         write_file(root / "environments" / "dusk.hdr", radiance(64)) &&
-         write_file(root / "environments" / "dusk.hdr.meta",
-                    meta(kDuskGuid)) &&
+         write_file(root / "environments" / "dusk.hdr", environment(0.5F)) &&
+         write_file(root / "environments" / "dusk.hdr.meta", meta(kDuskGuid)) &&
          write_file(root / "textures" / "flat.png", png()) &&
          write_file(root / "textures" / "flat.png.meta", meta(kTextureGuid));
 }

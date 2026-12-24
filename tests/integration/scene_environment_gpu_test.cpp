@@ -18,6 +18,7 @@
 // around it, neither gaining energy nor losing more than the split-sum
 // approximation does.
 
+#include "../environment_picture.h"
 #include "../gpu_scene_fixture.h"
 
 #include "engine/content/asset_identity.h"
@@ -25,8 +26,6 @@
 
 #include <cmath>
 #include <cstdio>
-#include <filesystem>
-#include <system_error>
 
 namespace {
 
@@ -37,58 +36,7 @@ using engine::tests::CapturedFrame;
 
 constexpr const char *kEnvironmentPath =
     "assets/scene_environment_gpu_test_white.hdr";
-constexpr const char *kMetaPath =
-    "assets/scene_environment_gpu_test_white.hdr.meta";
 constexpr const char *kEnvironmentGuid = "6f9b4c5d-be70-41a2-8d4f-8a5b1c7e9d34";
-
-/// Writes `text` to `path`; false when any step fails.
-bool write_text(const char *path, const void *bytes, std::size_t size) {
-  std::FILE *file = nullptr;
-#ifdef _WIN32
-  if (fopen_s(&file, path, "wb") != 0) {
-    file = nullptr;
-  }
-#else
-  file = std::fopen(path, "wb");
-#endif
-  if (file == nullptr) {
-    return false;
-  }
-  const bool wrote = std::fwrite(bytes, 1U, size, file) == size;
-  return (std::fclose(file) == 0) && wrote;
-}
-
-/// An 8x4 flat Radiance picture of constant white (RGBE 128,128,128,129
-/// is 1.0 per channel) and the sidecar that gives it its identity.
-bool write_environment() noexcept {
-  unsigned char picture[64 + (32 * 4)] = {};
-  const char header[] = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 4 +X 8\n";
-  const std::size_t headerSize = sizeof(header) - 1U;
-  for (std::size_t i = 0U; i < headerSize; ++i) {
-    picture[i] = static_cast<unsigned char>(header[i]);
-  }
-  for (std::size_t pixel = 0U; pixel < 32U; ++pixel) {
-    unsigned char *rgbe = picture + headerSize + (pixel * 4U);
-    rgbe[0] = 128U;
-    rgbe[1] = 128U;
-    rgbe[2] = 128U;
-    rgbe[3] = 129U;
-  }
-  char meta[128] = {};
-  const int metaSize =
-      std::snprintf(meta, sizeof(meta),
-                    "{\"schemaVersion\": 1, \"guid\": \"%s\"}\n",
-                    kEnvironmentGuid);
-  return write_text(kEnvironmentPath, picture, headerSize + (32U * 4U)) &&
-         (metaSize > 0) &&
-         write_text(kMetaPath, meta, static_cast<std::size_t>(metaSize));
-}
-
-void remove_environment() noexcept {
-  std::error_code ec{};
-  std::filesystem::remove(kEnvironmentPath, ec);
-  std::filesystem::remove(kMetaPath, ec);
-}
 
 /// Mean brightness of the 9x9 block centred on (cx, cy).
 double block_level(const CapturedFrame &frame, int cx, int cy) noexcept {
@@ -269,13 +217,12 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
 int main() {
   // The mount walk at bootstrap is what catalogues a project's assets, so
   // the environment map is in the asset directory before the engine starts.
-  if (!engine::tests::enter_asset_root() || !write_environment()) {
+  const engine::tests::EnvironmentPicture picture(kEnvironmentPath,
+                                                  kEnvironmentGuid);
+  if (!engine::tests::enter_asset_root() ||
+      !picture.write(8, 4, engine::tests::even_radiance(1.0F))) {
     std::fprintf(stderr, "FAIL: could not write the environment map\n");
-    remove_environment();
     return 1;
   }
-  const int result = engine::tests::run_gpu_scene_test(
-      "scene_environment_gpu_test", &run);
-  remove_environment();
-  return result;
+  return engine::tests::run_gpu_scene_test("scene_environment_gpu_test", &run);
 }

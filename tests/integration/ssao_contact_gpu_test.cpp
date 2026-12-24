@@ -28,21 +28,19 @@
 // all of it darkens them as much as it darkens ambient light, half of it
 // half as much, and a value past either end is that end.
 
+#include "../environment_picture.h"
+#include "../gpu_frame_points.h"
 #include "../gpu_scene_fixture.h"
 
 #include "engine/content/asset_identity.h"
 #include "engine/math/color_space.h"
 #include "engine/math/quat.h"
-#include "engine/math/transform.h"
-#include "engine/renderer/camera.h"
-#include "engine/renderer/command_buffer.h"
+#include "engine/math/vec3.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
-#include <system_error>
 
 namespace {
 
@@ -52,54 +50,7 @@ using engine::runtime::World;
 using engine::tests::CapturedFrame;
 
 constexpr const char *kEnvironmentPath = "assets/ssao_contact_gpu_white.hdr";
-constexpr const char *kMetaPath = "assets/ssao_contact_gpu_white.hdr.meta";
 constexpr const char *kEnvironmentGuid = "4b6e9a12-3c5d-47f8-9e21-0a7c5d3f8b16";
-
-bool write_file(const char *path, const void *bytes, std::size_t size) {
-  std::FILE *file = nullptr;
-#ifdef _WIN32
-  if (fopen_s(&file, path, "wb") != 0) {
-    file = nullptr;
-  }
-#else
-  file = std::fopen(path, "wb");
-#endif
-  if (file == nullptr) {
-    return false;
-  }
-  const bool wrote = std::fwrite(bytes, 1U, size, file) == size;
-  return (std::fclose(file) == 0) && wrote;
-}
-
-/// An 8x4 flat Radiance picture of constant radiance 1 and its sidecar.
-bool write_environment() noexcept {
-  unsigned char picture[64 + (32 * 4)] = {};
-  const char header[] = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 4 +X 8\n";
-  const std::size_t headerSize = sizeof(header) - 1U;
-  for (std::size_t i = 0U; i < headerSize; ++i) {
-    picture[i] = static_cast<unsigned char>(header[i]);
-  }
-  for (std::size_t pixel = 0U; pixel < 32U; ++pixel) {
-    unsigned char *rgbe = picture + headerSize + (pixel * 4U);
-    rgbe[0] = 128U;
-    rgbe[1] = 128U;
-    rgbe[2] = 128U;
-    rgbe[3] = 129U;
-  }
-  char meta[128] = {};
-  const int metaSize = std::snprintf(
-      meta, sizeof(meta), "{\"schemaVersion\": 1, \"guid\": \"%s\"}\n",
-      kEnvironmentGuid);
-  return write_file(kEnvironmentPath, picture, headerSize + (32U * 4U)) &&
-         (metaSize > 0) &&
-         write_file(kMetaPath, meta, static_cast<std::size_t>(metaSize));
-}
-
-void remove_environment() noexcept {
-  std::error_code ec{};
-  std::filesystem::remove(kEnvironmentPath, ec);
-  std::filesystem::remove(kMetaPath, ec);
-}
 
 /// Mean brightness of the (2r+1)^2 block centred on (cx, cy).
 double block_level(const CapturedFrame &frame, int cx, int cy, int r) noexcept {
@@ -115,32 +66,6 @@ double block_level(const CapturedFrame &frame, int cx, int cy, int r) noexcept {
     }
   }
   return sum / static_cast<double>(count);
-}
-
-/// Pixel a world point lands on under the active camera.
-bool project(const CapturedFrame &frame, const engine::math::Vec3 &point,
-             int *outX, int *outY) noexcept {
-  const engine::renderer::CameraState camera =
-      engine::renderer::get_active_camera();
-  const float aspect =
-      static_cast<float>(frame.width) / static_cast<float>(frame.height);
-  const engine::math::Mat4 viewProjection = engine::math::mul(
-      engine::renderer::camera_projection_matrix(camera, aspect),
-      engine::math::look_at(camera.position, camera.target, camera.up));
-  const engine::math::Vec4 clip = engine::math::mul(
-      viewProjection, engine::math::Vec4(point.x, point.y, point.z, 1.0F));
-  if (!(clip.w > 0.0F)) {
-    return false;
-  }
-  const float ndcX = clip.x / clip.w;
-  const float ndcY = clip.y / clip.w;
-  *outX =
-      static_cast<int>((ndcX * 0.5F + 0.5F) * static_cast<float>(frame.width));
-  *outY =
-      static_cast<int>((0.5F - ndcY * 0.5F) * static_cast<float>(frame.height));
-  return (*outX > 8) && (*outY > 8) &&
-         (*outX < static_cast<int>(frame.width) - 8) &&
-         (*outY < static_cast<int>(frame.height) - 8);
 }
 
 struct Region final {
@@ -239,7 +164,7 @@ double pattern_of_four(const CapturedFrame &frame, int cx, int cy,
 bool crease_is_even(const CapturedFrame &frame, bool upright) noexcept {
   int x = 0;
   int y = 0;
-  if (!project(frame, kCrease, &x, &y)) {
+  if (!pixel_of(frame, kCrease, &x, &y)) {
     return false;
   }
   const double pattern = pattern_of_four(frame, x, y, upright);
@@ -335,7 +260,7 @@ int check_open_floor(engine::EnginePipeline &pipeline, World &world) noexcept {
   // White sends back all of the environment's light, which is 1.
   int x = 0;
   int y = 0;
-  if (!project(off, engine::math::Vec3(0.0F, 0.0F, -20.0F), &x, &y) ||
+  if (!pixel_of(off, engine::math::Vec3(0.0F, 0.0F, -20.0F), &x, &y) ||
       (std::fabs(block_level(off, x, y, 2) - shown_level(1.0)) > 2.0)) {
     std::fprintf(stderr, "FAIL: the lit floor is not in the picture\n");
     return 17;
@@ -361,7 +286,7 @@ int check_open_floor(engine::EnginePipeline &pipeline, World &world) noexcept {
 double crease_light(const CapturedFrame &frame) noexcept {
   int x = 0;
   int y = 0;
-  if (!project(frame, kCrease, &x, &y)) {
+  if (!pixel_of(frame, kCrease, &x, &y)) {
     return -1.0;
   }
   const double shown =
@@ -420,7 +345,7 @@ int check_sunlit_contact(engine::EnginePipeline &pipeline, World &world,
   for (Region &region : regions) {
     int x = 0;
     int y = 0;
-    if (!project(on, region.point, &x, &y)) {
+    if (!pixel_of(on, region.point, &x, &y)) {
       std::fprintf(stderr, "FAIL: %s is off the frame\n", region.name);
       return 22;
     }
@@ -571,7 +496,7 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   for (Region &region : regions) {
     int x = 0;
     int y = 0;
-    if (!project(on, region.point, &x, &y)) {
+    if (!pixel_of(on, region.point, &x, &y)) {
       std::fprintf(stderr, "FAIL: %s is off the frame\n", region.name);
       return 12;
     }
@@ -618,13 +543,12 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
 } // namespace
 
 int main() {
-  if (!engine::tests::enter_asset_root() || !write_environment()) {
+  const engine::tests::EnvironmentPicture picture(kEnvironmentPath,
+                                                  kEnvironmentGuid);
+  if (!engine::tests::enter_asset_root() ||
+      !picture.write(8, 4, engine::tests::even_radiance(1.0F))) {
     std::fprintf(stderr, "FAIL: could not write the environment map\n");
-    remove_environment();
     return 1;
   }
-  const int result =
-      engine::tests::run_gpu_scene_test("ssao_contact_gpu_test", &run);
-  remove_environment();
-  return result;
+  return engine::tests::run_gpu_scene_test("ssao_contact_gpu_test", &run);
 }
