@@ -27,7 +27,6 @@
 #include "../test_harness.h"
 #include "component_registry.h"
 #include "deferred_mutations.h"
-#include "entity_handle.h"
 #include "engine/core/logging.h"
 #include "engine/core/reflect.h"
 #include "engine/core/service_locator.h"
@@ -36,6 +35,8 @@
 #include "engine/runtime/world.h"
 #include "engine/scripting/deferred_mutations.h"
 #include "engine/scripting/scripting.h"
+#include "entity_handle.h"
+#include "scripting_test_hooks.h"
 
 namespace {
 

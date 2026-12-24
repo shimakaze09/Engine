@@ -13,6 +13,7 @@
 // package's root is not a directory.
 
 #include "../asset_root.h"
+#include "bootstrap_test_hooks.h"
 #include "engine/core/bootstrap.h"
 #include "engine/core/vfs.h"
 #include "engine/engine.h"

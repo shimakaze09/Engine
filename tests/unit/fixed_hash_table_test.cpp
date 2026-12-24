@@ -3,6 +3,7 @@
 // the probe length a lookup reports.
 
 #include "engine/core/fixed_hash_table.h"
+#include "fixed_hash_table_test_hooks.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -10,6 +11,7 @@
 namespace {
 
 using engine::core::FixedHashTable;
+using engine::core::FixedHashTableTestAccess;
 
 /// Basic upsert/find/erase round trip.
 int test_round_trip() {
@@ -147,13 +149,15 @@ int test_clear() {
 /// whole table for a miss when nothing is empty.
 int test_probe_length() {
   FixedHashTable<std::uint32_t, int, 8U> table;
-  if (table.probe_length(5U) != 1U) {
+  if (FixedHashTableTestAccess::probe_length(table, 5U) != 1U) {
     return 40;
   }
-  if (!table.insert(5U, 5) || (table.probe_length(5U) != 1U)) {
+  if (!table.insert(5U, 5) ||
+      (FixedHashTableTestAccess::probe_length(table, 5U) != 1U)) {
     return 41;
   }
-  if (!table.erase(5U) || (table.probe_length(5U) != 2U)) {
+  if (!table.erase(5U) ||
+      (FixedHashTableTestAccess::probe_length(table, 5U) != 2U)) {
     return 42;
   }
   table.clear();
@@ -163,12 +167,13 @@ int test_probe_length() {
     }
   }
   for (std::uint32_t key = 1U; key <= 8U; ++key) {
-    const std::size_t probe = table.probe_length(key);
+    const std::size_t probe =
+        FixedHashTableTestAccess::probe_length(table, key);
     if ((probe == 0U) || (probe > 8U)) {
       return 44;
     }
   }
-  if (table.probe_length(99U) != 8U) {
+  if (FixedHashTableTestAccess::probe_length(table, 99U) != 8U) {
     return 45;
   }
   return 0;

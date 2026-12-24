@@ -8,8 +8,8 @@
 // module that moves its entity every frame and records, in on_end_play,
 // where the entity was.
 
-#include "../script_host.h"
 #include "../asset_root.h"
+#include "../script_host.h"
 #include "editor_play_mode.h"
 #include "editor_session.h"
 #include "engine/core/logging.h"
@@ -18,6 +18,7 @@
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/runtime/world.h"
+#include "engine_pipeline_test_hooks.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -112,7 +113,8 @@ int main() {
   {
     engine::EnginePipeline pipeline;
     if (!pipeline.initialize(0U) ||
-        (engine::tests::attach_script_host(*pipeline.world(), kScriptPath) ==
+        (engine::tests::attach_script_host(
+             *engine::EnginePipelineTestAccess::world(pipeline), kScriptPath) ==
          engine::runtime::kInvalidEntity)) {
       pipeline.teardown();
       engine::shutdown();
@@ -121,7 +123,8 @@ int main() {
     }
     CHECK(pipeline.set_frame_delta_override(1.0 / 60.0), "delta override");
     CHECK(pipeline.execute_frame(), "stopped frame");
-    engine::runtime::World *world = pipeline.world();
+    engine::runtime::World *world =
+        engine::EnginePipelineTestAccess::world(pipeline);
     CHECK(world != nullptr, "pipeline world");
     const float authoredX = (world != nullptr) ? controller_x(*world) : -1.0F;
 

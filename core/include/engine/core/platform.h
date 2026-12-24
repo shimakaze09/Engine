@@ -248,10 +248,6 @@ bool platform_random_bytes(void *out, std::size_t size) noexcept;
 // platform to open a device on its hotplug arrival and to close it on
 // removal. Device identity is the instance id the arrival event carries.
 
-/// True when the gamepad subsystem initialized with the platform; false
-/// when it is unavailable (then no device is ever opened and the input
-/// layer sees only synthetic events).
-bool platform_gamepads_available() noexcept;
 /// Opens the device behind an instance id so its events are delivered;
 /// a failure (subsystem unavailable, table full, device refused) is logged
 /// and leaves the device closed. Idempotent for an already open id.
@@ -487,18 +483,6 @@ FileDialogPoll platform_take_file_dialog_result(FileDialogTicket ticket,
 /// Harmless on a ticket that is not live. Main thread only.
 void platform_abandon_file_dialog(FileDialogTicket ticket) noexcept;
 
-/// Headless automation and tests: while enabled, requests take a slot and
-/// a ticket but show nothing and need no window. Each is then answered
-/// with platform_answer_scripted_file_dialog. Main thread only.
-void platform_set_scripted_file_dialogs(bool enabled) noexcept;
-
-/// Answers a scripted request as the OS would: a path is the user's
-/// choice, null is a cancel. It goes through the same delivery as a
-/// native answer, so it may be called from any thread. False when the
-/// ticket is not an unanswered scripted request.
-bool platform_answer_scripted_file_dialog(FileDialogTicket ticket,
-                                          const char *path) noexcept;
-
 /// The platform window's native handles for a render backend; kind None
 /// when headless, before initialization and after shutdown.
 NativeWindow platform_native_window() noexcept;
@@ -554,9 +538,6 @@ bool platform_persist_after_write(const char *path) noexcept;
 /// Directory containing the running executable.
 bool platform_get_app_dir(char *outBuffer,
                           std::size_t bufferCapacity) noexcept;
-/// OS temp directory.
-bool platform_get_temp_dir(char *outBuffer,
-                           std::size_t bufferCapacity) noexcept;
 /// The folder the user keeps documents in, as the system names it, where an
 /// app offers to put new work. False, with the buffer emptied, when the
 /// system names none or it does not fit. Main thread.

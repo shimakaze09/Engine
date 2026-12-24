@@ -24,6 +24,7 @@
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/bindable_api.h"
+#include "input_map_test_hooks.h"
 
 #include <cstdio>
 #include <cstring>
@@ -135,7 +136,7 @@ int main() {
   bridge.is_paused = &bridge_is_paused;
   engine::runtime::set_editor_bridge(&bridge);
 
-  if (!engine::bootstrap()) {
+  if (!engine::bootstrap(engine::EngineConfig{})) {
     std::fprintf(stderr, "FAIL: bootstrap\n");
     remove_script_file();
     return 2;

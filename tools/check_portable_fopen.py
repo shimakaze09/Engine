@@ -84,7 +84,7 @@ AUDITED_CALLS = {
     "ctime": "a fixed-size format of your own",
     "localtime": "localtime_s under _WIN32",
     "gmtime": "gmtime_s under _WIN32",
-    "tmpnam": "core::platform_get_temp_dir plus a name of your own",
+    "tmpnam": "std::filesystem::temp_directory_path plus a name of your own",
     "strerror": "an explicit message, or strerror_s under _WIN32",
 }
 AUDITED_CALL_PATTERNS = tuple(

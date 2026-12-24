@@ -114,7 +114,6 @@ std::size_t g_entityScriptModuleCount = 0U;
 // entity; a later pass in the same frame polls again, which keeps
 // a script that appears between passes visible to the next one.
 std::uint64_t g_modulePollSerial = 1U;
-std::uint64_t g_mtimePolls = 0U;
 std::uint16_t g_moduleIndex[kModuleIndexBuckets]{};
 std::uint64_t g_reportedRefusals[kMaxReportedRefusals]{};
 std::size_t g_reportedRefusalCount = 0U;
@@ -138,7 +137,6 @@ std::size_t g_captureDepth = 0U;
 
 /// Returns the file modification timestamp from the configured callback.
 std::int64_t file_mtime(const char *path) noexcept {
-  ++g_mtimePolls;
   return (g_callbacks.fileMtime != nullptr) ? g_callbacks.fileMtime(path) : 0;
 }
 
@@ -1281,8 +1279,6 @@ void dispatch_entity_scripts_end_play(runtime::World *world) noexcept {
   runtime_binding().worldServices->for_each_pending_destroy(world, &end_play_visit,
                                                        world);
 }
-
-std::uint64_t entity_script_mtime_polls() noexcept { return g_mtimePolls; }
 
 namespace {
 

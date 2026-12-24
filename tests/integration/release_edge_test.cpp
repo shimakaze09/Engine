@@ -9,11 +9,12 @@
 // the routing from SDL to the step snapshots and the mapper is covered
 // along with the bindings.
 
-#include "../script_host.h"
 #include "../asset_root.h"
+#include "../script_host.h"
 #include "engine/engine.h"
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/scripting/bindable_api.h"
+#include "engine_pipeline_test_hooks.h"
 
 #include <SDL3/SDL.h>
 
@@ -131,7 +132,8 @@ bool run_frames(engine::EnginePipeline &pipeline, int frames) noexcept {
 Counts run(int stepsPerFrame) noexcept {
   engine::EnginePipeline pipeline;
   if (!pipeline.initialize(0U) ||
-      (engine::tests::attach_script_host(*pipeline.world(), kScriptPath) ==
+      (engine::tests::attach_script_host(
+           *engine::EnginePipelineTestAccess::world(pipeline), kScriptPath) ==
        engine::runtime::kInvalidEntity)) {
     pipeline.teardown();
     return Counts{-1, -1, -1, -1, -1};

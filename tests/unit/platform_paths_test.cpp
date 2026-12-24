@@ -8,6 +8,8 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "../temp_dir.h"
+
 #include "engine/core/platform.h"
 #include "platform_internal.h"
 
@@ -33,23 +35,15 @@ bool is_normalized_directory_path(const char *path) noexcept {
 }
 
 bool test_rejects_invalid_buffers() noexcept {
-  if (platform_get_temp_dir(nullptr, 0U)) {
+  if (platform_get_app_dir(nullptr, 0U)) {
     return false;
   }
 
   char tiny[2] = {'x', 'y'};
-  if (platform_get_temp_dir(tiny, sizeof(tiny))) {
+  if (platform_get_app_dir(tiny, sizeof(tiny))) {
     return false;
   }
   return tiny[0] == '\0';
-}
-
-bool test_temp_dir() noexcept {
-  char path[1024] = {};
-  if (!platform_get_temp_dir(path, sizeof(path))) {
-    return false;
-  }
-  return is_normalized_directory_path(path);
 }
 
 bool test_app_dir() noexcept {
@@ -122,7 +116,7 @@ bool test_show_folder_refusals() noexcept {
   char temp[1024] = {};
   if (platform_show_folder(nullptr) || platform_show_folder("") ||
       platform_show_folder("/no/such/engine/folder") ||
-      !platform_get_temp_dir(temp, sizeof(temp))) {
+      !engine::tests::temp_dir(temp, sizeof(temp))) {
     return false;
   }
   platform_set_unattended(true);
@@ -189,9 +183,6 @@ bool test_env_values_do_not_alias() noexcept {
 int main() {
   if (!test_rejects_invalid_buffers()) {
     return 1;
-  }
-  if (!test_temp_dir()) {
-    return 2;
   }
   if (!test_app_dir()) {
     return 3;

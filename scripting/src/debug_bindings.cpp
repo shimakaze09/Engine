@@ -19,6 +19,10 @@ extern "C" {
 #include <cstdio>
 #include <cstring>
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "debug_bindings_test_hooks.h"
+#endif
+
 namespace engine::scripting {
 namespace {
 
@@ -60,7 +64,6 @@ DebugStepMode g_dapStepMode = DebugStepMode::Continue;
 /// The debugger front end stops go to (set_debug_stop_handler).
 DebugStopHandler g_stopHandler{};
 int g_dapStepDepth = 0;
-bool g_sandboxEnabled = true;
 int g_instructionLimit = kDefaultInstructionLimit;
 std::int64_t g_frameBudgetRemaining = kDefaultInstructionLimit;
 bool g_instructionBudgetExhausted = false;
@@ -246,7 +249,7 @@ void scripting_debug_hook(lua_State *state, lua_Debug *ar) noexcept {
     return;
   }
 
-  if (g_sandboxEnabled && ar->event == LUA_HOOKCOUNT) {
+  if (ar->event == LUA_HOOKCOUNT) {
     g_frameBudgetRemaining -= kInstructionQuantum;
     if (g_frameBudgetRemaining <= 0) {
       g_frameBudgetRemaining = 0;
@@ -474,7 +477,7 @@ void apply_debug_lua_hook(lua_State *state) noexcept {
       mask |= LUA_MASKCALL | LUA_MASKRET;
     }
   }
-  if (g_sandboxEnabled && g_instructionLimit > 0) {
+  if (g_instructionLimit > 0) {
     mask |= LUA_MASKCOUNT;
     count = g_instructionBudgetExhausted ? 1 : kInstructionQuantum;
   }
@@ -640,21 +643,13 @@ bool debugger_add_breakpoint(const char *file, int line) noexcept {
   return false;
 }
 
-void set_debug_sandbox_enabled(bool enabled) noexcept {
-  const bool wasEnabled = g_sandboxEnabled;
-  g_sandboxEnabled = enabled;
-  if (enabled && !wasEnabled) {
-    refill_debug_instruction_budget();
-  }
-}
-
-bool debug_sandbox_enabled() noexcept { return g_sandboxEnabled; }
-
 void set_debug_instruction_limit(int limit) noexcept {
   g_instructionLimit = limit;
   refill_debug_instruction_budget();
 }
 
-int debug_instruction_limit() noexcept { return g_instructionLimit; }
+#if defined(ENGINE_TEST_HOOKS)
+int get_instruction_limit() noexcept { return g_instructionLimit; }
+#endif
 
 } // namespace engine::scripting

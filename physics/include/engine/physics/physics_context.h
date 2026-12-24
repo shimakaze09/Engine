@@ -195,9 +195,6 @@ struct PhysicsShapeStore final {
   // log-only diagnostic that never feeds back into simulation.
   std::array<float, kMaxColliders> blockedCommandedSpeeds{};
   std::array<std::uint8_t, ENGINE_MAX_ENTITIES + 1U> blockedStepCounts{};
-  std::uint32_t blockedWarningCount = 0U;
-  std::uint32_t blockedLastEntityIndex = 0U;
-  std::uint32_t blockedLastBlockerIndex = 0U;
 
   // Trigger overlaps the last resolve found, sorted by (trigger, other)
   // entity identity so the set and the events diffed from it do not

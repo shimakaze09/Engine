@@ -16,7 +16,9 @@
 #include "engine/runtime/prefab_serializer.h"
 #include "engine/runtime/scripting_bridge.h"
 #include "engine/runtime/world.h"
+#include "engine/scripting/script_limits.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 namespace {
 
@@ -54,8 +56,6 @@ bool test_io_blocked() noexcept {
   }
   engine::core::ServiceLocator serviceLocator{};
   engine::runtime::bind_scripting_runtime(world.get(), serviceLocator);
-
-  engine::scripting::set_sandbox_enabled(true);
 
   const char *code = "-- Try to access io.open — should fail.\n"
                      "local ok, err = pcall(function()\n"
@@ -98,8 +98,6 @@ bool test_safe_globals_available() noexcept {
   engine::core::ServiceLocator serviceLocator{};
   engine::runtime::bind_scripting_runtime(world.get(), serviceLocator);
 
-  engine::scripting::set_sandbox_enabled(true);
-
   const char *code =
       "assert(type(math) == 'table', 'math missing')\n"
       "assert(type(string) == 'table', 'string missing')\n"
@@ -137,7 +135,6 @@ bool test_instruction_limit() noexcept {
   engine::core::ServiceLocator serviceLocator{};
   engine::runtime::bind_scripting_runtime(world.get(), serviceLocator);
 
-  engine::scripting::set_sandbox_enabled(true);
   engine::scripting::set_instruction_limit(10000);
 
   const char *code = "-- Infinite loop — sandbox must terminate this.\n"
@@ -159,6 +156,40 @@ bool test_instruction_limit() noexcept {
 }
 
 // -----------------------------------------------------------------------
+// 3a. An instruction limit of 0 is no limit
+// -----------------------------------------------------------------------
+bool test_no_instruction_limit() noexcept {
+  engine::scripting::initialize_scripting();
+  auto world = std::unique_ptr<engine::runtime::World>(
+      new (std::nothrow) engine::runtime::World());
+  if (!world) {
+    return false;
+  }
+  engine::core::ServiceLocator serviceLocator{};
+  engine::runtime::bind_scripting_runtime(world.get(), serviceLocator);
+
+  // More turns than the default limit has instructions.
+  const char *code = "local x = 0\n"
+                     "for i = 1, 2000000 do x = x + 1 end\n"
+                     "assert(x == 2000000)\n";
+  if (!write_script(code)) {
+    return false;
+  }
+
+  engine::scripting::set_instruction_limit(
+      engine::scripting::kDefaultInstructionLimit);
+  const bool stopped = !engine::scripting::load_script(kTempScript);
+  engine::scripting::set_instruction_limit(0);
+  const bool ended = engine::scripting::load_script(kTempScript);
+  remove_script();
+
+  engine::scripting::set_instruction_limit(
+      engine::scripting::kDefaultInstructionLimit);
+  engine::scripting::shutdown_scripting();
+  return stopped && ended;
+}
+
+// -----------------------------------------------------------------------
 // 3b. Coroutine threads share the per-frame instruction limit (hooks are
 //     per-thread in Lua 5.4, so each resume must re-arm them; issue #84
 //     contract migration: exhaustion latches until the next frame refill)
@@ -173,7 +204,6 @@ bool test_coroutine_instruction_limit() noexcept {
   engine::core::ServiceLocator serviceLocator{};
   engine::runtime::bind_scripting_runtime(world.get(), serviceLocator);
 
-  engine::scripting::set_sandbox_enabled(true);
   engine::scripting::set_instruction_limit(10000);
 
   // A runaway coroutine body must be terminated on its first resume without
@@ -242,7 +272,6 @@ bool test_raw_coroutine_instruction_limit() noexcept {
   engine::core::ServiceLocator serviceLocator{};
   engine::runtime::bind_scripting_runtime(world.get(), serviceLocator);
 
-  engine::scripting::set_sandbox_enabled(true);
   engine::scripting::set_instruction_limit(0); // unlimited: no count hook yet
 
   const char *setup = "co = coroutine.create(function()\n"
@@ -289,7 +318,6 @@ bool test_coroutine_wrap_instruction_limit() noexcept {
   engine::core::ServiceLocator serviceLocator{};
   engine::runtime::bind_scripting_runtime(world.get(), serviceLocator);
 
-  engine::scripting::set_sandbox_enabled(true);
   engine::scripting::set_instruction_limit(0); // unlimited: no count hook yet
 
   const char *setup = "resumer = coroutine.wrap(function()\n"
@@ -334,7 +362,6 @@ bool test_coroutine_budget_shared_per_frame() noexcept {
   engine::core::ServiceLocator serviceLocator{};
   engine::runtime::bind_scripting_runtime(world.get(), serviceLocator);
 
-  engine::scripting::set_sandbox_enabled(true);
   engine::scripting::set_instruction_limit(20000);
 
   const char *code = "completed = 0\n"
@@ -386,7 +413,6 @@ bool test_memory_limit() noexcept {
   engine::core::ServiceLocator serviceLocator{};
   engine::runtime::bind_scripting_runtime(world.get(), serviceLocator);
 
-  engine::scripting::set_sandbox_enabled(true);
   // Set a small memory limit (256KB).
   engine::scripting::set_memory_limit(256U * 1024U);
 
@@ -414,11 +440,11 @@ bool test_memory_limit() noexcept {
 }
 
 // -----------------------------------------------------------------------
-// 4b. S-4: enabling the sandbox AFTER initialize_scripting must install
-//     the capping allocator on the live state, not just flip the flag
+// 4b. S-4: a memory cap set AFTER initialize_scripting, on a VM made
+//     without one, must hold on the live state
 // -----------------------------------------------------------------------
 bool test_memory_limit_enabled_post_init() noexcept {
-  engine::scripting::set_sandbox_enabled(false);
+  engine::scripting::set_memory_limit(0U);
   engine::scripting::initialize_scripting();
   auto world = std::unique_ptr<engine::runtime::World>(
       new (std::nothrow) engine::runtime::World());
@@ -428,7 +454,6 @@ bool test_memory_limit_enabled_post_init() noexcept {
   engine::core::ServiceLocator serviceLocator{};
   engine::runtime::bind_scripting_runtime(world.get(), serviceLocator);
 
-  engine::scripting::set_sandbox_enabled(true);
   engine::scripting::set_memory_limit(256U * 1024U);
 
   const char *code = "local ok, err = pcall(function()\n"
@@ -459,7 +484,6 @@ bool test_memory_limit_enabled_post_init() noexcept {
 //     starts from a clean, accurate baseline
 // -----------------------------------------------------------------------
 bool test_memory_accounting_lifecycle() noexcept {
-  engine::scripting::set_sandbox_enabled(true);
   engine::scripting::initialize_scripting();
   auto world = std::unique_ptr<engine::runtime::World>(
       new (std::nothrow) engine::runtime::World());
@@ -505,8 +529,6 @@ bool test_debug_blocked() noexcept {
   engine::core::ServiceLocator serviceLocator{};
   engine::runtime::bind_scripting_runtime(world.get(), serviceLocator);
 
-  engine::scripting::set_sandbox_enabled(true);
-
   const char *code = "local ok, err = pcall(function()\n"
                      "  debug.getinfo(1)\n"
                      "end)\n"
@@ -540,8 +562,6 @@ bool test_file_loaders_removed_and_load_text_only() noexcept {
   }
   engine::core::ServiceLocator serviceLocator{};
   engine::runtime::bind_scripting_runtime(world.get(), serviceLocator);
-
-  engine::scripting::set_sandbox_enabled(true);
 
   const char *code =
       "assert(dofile == nil, 'dofile must not be available')\n"
@@ -608,8 +628,6 @@ bool test_bytecode_script_file_refused() noexcept {
   }
   engine::core::ServiceLocator serviceLocator{};
   engine::runtime::bind_scripting_runtime(world.get(), serviceLocator);
-
-  engine::scripting::set_sandbox_enabled(true);
 
   {
     FILE *f = nullptr;
@@ -799,6 +817,7 @@ int main() {
       {"io_blocked", test_io_blocked},
       {"safe_globals_available", test_safe_globals_available},
       {"instruction_limit", test_instruction_limit},
+      {"no_instruction_limit", test_no_instruction_limit},
       {"coroutine_instruction_limit", test_coroutine_instruction_limit},
       {"raw_coroutine_instruction_limit", test_raw_coroutine_instruction_limit},
       {"coroutine_wrap_instruction_limit",

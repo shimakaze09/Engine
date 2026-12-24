@@ -7,14 +7,15 @@
 // Drives the production pump with native focus events pushed into the
 // queue; headless the platform records the mode it would apply.
 
-#include "../script_host.h"
 #include "../asset_root.h"
+#include "../script_host.h"
 #include "engine/core/game_cursor.h"
 #include "engine/core/platform.h"
 #include "engine/engine.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/scripting/bindable_api.h"
+#include "engine_pipeline_test_hooks.h"
 
 #include <SDL3/SDL.h>
 
@@ -70,7 +71,8 @@ void check_session() noexcept {
   using engine::core::platform_cursor_mode;
   engine::EnginePipeline pipeline;
   if (!pipeline.initialize(0U) ||
-      (engine::tests::attach_script_host(*pipeline.world(), kScriptPath) ==
+      (engine::tests::attach_script_host(
+           *engine::EnginePipelineTestAccess::world(pipeline), kScriptPath) ==
        engine::runtime::kInvalidEntity)) {
     pipeline.teardown();
     CHECK(false, "pipeline initialize");
@@ -119,7 +121,8 @@ void check_editor_session() noexcept {
   g_gameViewFocused = true;
   engine::EnginePipeline pipeline;
   if (!pipeline.initialize(0U) ||
-      (engine::tests::attach_script_host(*pipeline.world(), kScriptPath) ==
+      (engine::tests::attach_script_host(
+           *engine::EnginePipelineTestAccess::world(pipeline), kScriptPath) ==
        engine::runtime::kInvalidEntity)) {
     pipeline.teardown();
     engine::runtime::set_editor_bridge(nullptr);

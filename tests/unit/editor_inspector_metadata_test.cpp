@@ -10,6 +10,7 @@
 // not fit.
 
 #include "editor_inspector_metadata.h"
+#include "editor_inspector_metadata_test_hooks.h"
 
 #include "engine/content/project_document.h"
 #include "engine/core/reflect.h"
@@ -20,6 +21,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <span>
 
 namespace {
 
@@ -210,14 +212,13 @@ int check_metadata_rows_resolve_to_schema() noexcept {
   const engine::core::TypeRegistry &registry =
       engine::core::global_type_registry();
 
-  std::size_t fieldRowCount = 0U;
-  const FieldMetadata *fieldRows =
-      engine::editor::field_metadata_rows(&fieldRowCount);
-  if ((fieldRows == nullptr) || (fieldRowCount == 0U)) {
+  const std::span<const FieldMetadata> fieldRows =
+      engine::editor::field_metadata_rows();
+  if (fieldRows.empty()) {
     return 1;
   }
   std::size_t customDrawn = 0U;
-  for (std::size_t i = 0U; i < fieldRowCount; ++i) {
+  for (std::size_t i = 0U; i < fieldRows.size(); ++i) {
     const FieldMetadata &row = fieldRows[i];
     if ((row.typeName == nullptr) || (row.fieldName == nullptr)) {
       std::fprintf(stderr, "row %zu has a null key\n", i);
@@ -287,13 +288,12 @@ int check_metadata_rows_resolve_to_schema() noexcept {
     return 7;
   }
 
-  std::size_t componentRowCount = 0U;
-  const ComponentMetadata *componentRows =
-      engine::editor::component_metadata_rows(&componentRowCount);
-  if ((componentRows == nullptr) || (componentRowCount == 0U)) {
+  const std::span<const ComponentMetadata> componentRows =
+      engine::editor::component_metadata_rows();
+  if (componentRows.empty()) {
     return 8;
   }
-  for (std::size_t i = 0U; i < componentRowCount; ++i) {
+  for (std::size_t i = 0U; i < componentRows.size(); ++i) {
     if ((componentRows[i].typeName == nullptr) ||
         (registry.find_type(componentRows[i].typeName) == nullptr)) {
       std::fprintf(stderr, "component row %zu names an unregistered type\n",
@@ -307,11 +307,10 @@ int check_metadata_rows_resolve_to_schema() noexcept {
 /// Every row says what its value is for, in a sentence that is more than its
 /// label said again: the label alone cannot tell a newcomer.
 int check_every_row_has_help() noexcept {
-  std::size_t count = 0U;
-  const FieldMetadata *rows = engine::editor::field_metadata_rows(&count);
+  const std::span<const FieldMetadata> rows =
+      engine::editor::field_metadata_rows();
   int result = 0;
-  for (std::size_t i = 0U; i < count; ++i) {
-    const FieldMetadata &row = rows[i];
+  for (const FieldMetadata &row : rows) {
     const char *help = (row.tooltip != nullptr) ? row.tooltip : "";
     const std::size_t length = std::strlen(help);
     const std::size_t label =
@@ -322,7 +321,7 @@ int check_every_row_has_help() noexcept {
       result = 1;
     }
   }
-  return (count > 0U) ? result : 2;
+  return rows.empty() ? 2 : result;
 }
 
 /// Layer names cover the full advertised slot count and reject out-of-

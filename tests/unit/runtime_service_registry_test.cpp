@@ -15,6 +15,7 @@
 #include "engine/renderer/render_device.h"
 #include "engine/runtime/service_registry.h"
 #include "engine/runtime/world.h"
+#include "service_locator_test_hooks.h"
 
 namespace {
 
@@ -134,19 +135,22 @@ int main() {
         "renderer service removed");
   check(loc.get_service<engine::runtime::World>() == nullptr,
         "world removed");
-  check(loc.count() == 0U, "every registered service removed");
+  check(engine::core::ServiceLocatorTestAccess::count(loc) == 0U,
+        "every registered service removed");
 
   engine::core::ServiceLocator fullLoc{};
   check(register_filler_services<engine::core::ServiceLocator::kMaxServices -
                                  1U>(fullLoc),
         "filled locator to one free slot");
-  check(fullLoc.count() == engine::core::ServiceLocator::kMaxServices - 1U,
+  check(engine::core::ServiceLocatorTestAccess::count(fullLoc) ==
+            engine::core::ServiceLocator::kMaxServices - 1U,
         "filled locator count");
   check(!engine::runtime::register_engine_subsystem_services(
             fullLoc, world.get(), &physicsService, &audioService,
             &assetService, &rendererService),
         "register subsystem services fails when locator fills");
-  check(fullLoc.count() == engine::core::ServiceLocator::kMaxServices - 1U,
+  check(engine::core::ServiceLocatorTestAccess::count(fullLoc) ==
+            engine::core::ServiceLocator::kMaxServices - 1U,
         "rollback restores service count");
   check(fullLoc.get_service<engine::runtime::World>() == nullptr,
         "rollback removes partial world service");
@@ -161,7 +165,7 @@ int main() {
             optionalLoc, world.get(), nullptr, nullptr, nullptr, nullptr,
             &optionalRegistered),
         "register null optional subsystem services");
-  check(optionalLoc.count() == 3U,
+  check(engine::core::ServiceLocatorTestAccess::count(optionalLoc) == 3U,
         "world physics services registered for null optionals");
   check(optionalLoc.get_service<engine::runtime::World>() == world.get(),
         "world kept when optionals null");
@@ -175,7 +179,8 @@ int main() {
         "null audio service not registered");
   engine::runtime::unregister_engine_subsystem_services(optionalLoc,
                                                         optionalRegistered);
-  check(optionalLoc.count() == 0U, "optional services unregister cleanly");
+  check(engine::core::ServiceLocatorTestAccess::count(optionalLoc) == 0U,
+        "optional services unregister cleanly");
 
   // Scoped-owner contract (audit #339): the scoped registry must remove only
   // entries still holding the pointers it registered. Entries a newer
@@ -209,7 +214,7 @@ int main() {
           "owned physics context removed by scoped unregister");
     check(scopedLoc.get_service<engine::renderer::RenderDevice>() == nullptr,
           "owned render device removed by scoped unregister");
-    check(scopedLoc.count() == 2U,
+    check(engine::core::ServiceLocatorTestAccess::count(scopedLoc) == 2U,
           "only the replaced entries remain after scoped unregister");
 
     // A second unregister with nothing registered must not touch the

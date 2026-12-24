@@ -115,6 +115,12 @@ Calling a rule enforced without one of these three is prohibited.
   parameters or owned members: no new mutable globals, service-locator
   lookups or global setters (today's are #818, #813 and #849). A type
   exposes the smallest interface its callers need.
+- **[CI]** What only tests call never ships. A suite's helper lives in
+  `tests/`; a counter, a fault to inject or a look at private state is a
+  test hook, declared in `<module>/test_hooks/` and compiled only with
+  `ENGINE_TEST_HOOKS` (`docs/architecture.md`, `tests/`).
+  `tools/check_product_reach.py` refuses the rest; its baseline of older
+  functions only shrinks.
 - **[OWNER]** No new third-party dependencies, and never ones requiring
   exceptions or RTTI in engine code.
 - **[CI]** Third-party code is content-addressed: every FetchContent git

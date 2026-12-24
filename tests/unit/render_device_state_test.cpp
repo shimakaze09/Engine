@@ -8,7 +8,6 @@
 // test's.
 
 #include "engine/renderer/render_device.h"
-#include "render_device_bgfx.h"
 #include "render_device_bgfx_context.h"
 #include "render_device_bgfx_internal.h"
 #include "render_device_null.h"

@@ -5,6 +5,8 @@
 #include <memory>
 #include <new>
 
+#include "../timer_tick.h"
+
 #include "engine/runtime/timer_manager.h"
 #include "engine/runtime/world.h"
 
@@ -45,13 +47,13 @@ bool test_timeout_fires_once() noexcept {
   }
 
   // Tick 0.3s — should NOT fire.
-  tm.tick(0.3F);
+  engine::tests::tick_timers(tm, 0.3F);
   if (g_timeoutFired != 0) {
     return false;
   }
 
   // Tick 0.3s more — total 0.6s, past 0.5s.
-  tm.tick(0.3F);
+  engine::tests::tick_timers(tm, 0.3F);
   if (g_timeoutFired != 1) {
     return false;
   }
@@ -61,7 +63,7 @@ bool test_timeout_fires_once() noexcept {
     return false;
   }
 
-  tm.tick(1.0F);
+  engine::tests::tick_timers(tm, 1.0F);
   if (g_timeoutFired != 1) {
     return false;
   }
@@ -84,26 +86,26 @@ bool test_interval_fires_repeatedly() noexcept {
   }
 
   // Tick 0.1s — not yet.
-  tm.tick(0.1F);
+  engine::tests::tick_timers(tm, 0.1F);
   if (g_intervalFired != 0) {
     return false;
   }
 
   // Tick 0.2s — total 0.3s, past first 0.25s.
-  tm.tick(0.2F);
+  engine::tests::tick_timers(tm, 0.2F);
   if (g_intervalFired != 1) {
     return false;
   }
 
   // Tick 0.25s — total 0.55s, past second 0.5s.
-  tm.tick(0.25F);
+  engine::tests::tick_timers(tm, 0.25F);
   if (g_intervalFired != 2) {
     return false;
   }
 
   // Cancel.
   tm.cancel(id);
-  tm.tick(1.0F);
+  engine::tests::tick_timers(tm, 1.0F);
   if (g_intervalFired != 2) {
     return false;
   }
@@ -126,7 +128,7 @@ bool test_cancel_prevents_fire() noexcept {
   }
 
   tm.cancel(id);
-  tm.tick(1.0F);
+  engine::tests::tick_timers(tm, 1.0F);
   if (g_cancelTargetFired != 0) {
     return false;
   }
@@ -158,7 +160,7 @@ bool test_stale_timer_ids_do_not_cancel_reused_slots() noexcept {
     return false;
   }
   tm.cancel(cancelledId);
-  tm.tick(0.2F);
+  engine::tests::tick_timers(tm, 0.2F);
   if ((g_timeoutFired != 0) || (g_cancelTargetFired != 1)) {
     return false;
   }
@@ -170,7 +172,7 @@ bool test_stale_timer_ids_do_not_cancel_reused_slots() noexcept {
   if (firedId == engine::runtime::kInvalidTimerId) {
     return false;
   }
-  tm.tick(0.2F);
+  engine::tests::tick_timers(tm, 0.2F);
   if (g_timeoutFired != 1) {
     return false;
   }
@@ -182,7 +184,7 @@ bool test_stale_timer_ids_do_not_cancel_reused_slots() noexcept {
     return false;
   }
   tm.cancel(firedId);
-  tm.tick(0.2F);
+  engine::tests::tick_timers(tm, 0.2F);
   return g_cancelTargetFired == 1;
 }
 
@@ -209,7 +211,7 @@ bool test_clear_removes_all() noexcept {
     return false;
   }
 
-  tm.tick(1.0F);
+  engine::tests::tick_timers(tm, 1.0F);
   if ((g_timeoutFired != 0) || (g_intervalFired != 0)) {
     return false;
   }
@@ -281,12 +283,12 @@ bool test_timer_per_world() noexcept {
   worldA->timer_manager().set_timeout(0.1F, on_timeout, nullptr);
   worldB->timer_manager().set_timeout(0.1F, on_interval, nullptr);
 
-  worldA->timer_manager().tick(0.2F);
+  engine::tests::tick_timers(worldA->timer_manager(), 0.2F);
   if ((g_timeoutFired != 1) || (g_intervalFired != 0)) {
     return false;
   }
 
-  worldB->timer_manager().tick(0.2F);
+  engine::tests::tick_timers(worldB->timer_manager(), 0.2F);
   if ((g_timeoutFired != 1) || (g_intervalFired != 1)) {
     return false;
   }

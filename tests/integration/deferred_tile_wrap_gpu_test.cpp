@@ -17,6 +17,7 @@
 // Two point lights of different colours sit in different tiles, so a wrong
 // row or column lights the wrong part of the floor, or none of it.
 
+#include "../cvar_int.h"
 #include "../gpu_scene_fixture.h"
 
 #include "engine/renderer/command_buffer.h"
@@ -139,7 +140,9 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   using engine::tests::mean_abs_difference;
   using engine::tests::settle_frames;
 
-  engine::tests::checked(engine::core::cvar_set_int("r_tile_table_max_dimension", 0), "r_tile_table_max_dimension");
+  engine::tests::checked(
+      engine::tests::set_cvar_int("r_tile_table_max_dimension", 0),
+      "r_tile_table_max_dimension");
   Entity red = kInvalidEntity;
   Entity green = kInvalidEntity;
   if (!build_scene(world, &red, &green)) {
@@ -160,13 +163,15 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   // The G-buffer view exists only on the deferred path, so an image that
   // does not change when it is switched on was drawn by the forward path,
   // where there is no tile table to wrap.
-  engine::tests::checked(engine::core::cvar_set_int("r_gbuffer_debug", 1), "r_gbuffer_debug");
+  engine::tests::checked(engine::tests::set_cvar_int("r_gbuffer_debug", 1),
+                         "r_gbuffer_debug");
   CapturedFrame gbufferView{};
   if (!settle_frames(pipeline) ||
       !capture_presented_frame(pipeline, "tile_wrap_g.tga", &gbufferView)) {
     return 12;
   }
-  engine::tests::checked(engine::core::cvar_set_int("r_gbuffer_debug", 0), "r_gbuffer_debug");
+  engine::tests::checked(engine::tests::set_cvar_int("r_gbuffer_debug", 0),
+                         "r_gbuffer_debug");
   if (mean_abs_difference(unwrapped, gbufferView, 0U, 0U, w, h) < 4.0) {
     std::printf("SKIPPED: the deferred path is not active on this device\n");
     return 0;
@@ -186,13 +191,17 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
                  w, h);
     return 18;
   }
-  engine::tests::checked(engine::core::cvar_set_int("r_tile_table_max_dimension", wrapLimit), "r_tile_table_max_dimension");
+  engine::tests::checked(
+      engine::tests::set_cvar_int("r_tile_table_max_dimension", wrapLimit),
+      "r_tile_table_max_dimension");
   CapturedFrame wrapped{};
   if (!settle_frames(pipeline) ||
       !capture_presented_frame(pipeline, "tile_wrap_b.tga", &wrapped)) {
     return 14;
   }
-  engine::tests::checked(engine::core::cvar_set_int("r_tile_table_max_dimension", 0), "r_tile_table_max_dimension");
+  engine::tests::checked(
+      engine::tests::set_cvar_int("r_tile_table_max_dimension", 0),
+      "r_tile_table_max_dimension");
 
   if (!world.remove_point_light_component(red) ||
       !world.remove_point_light_component(green)) {

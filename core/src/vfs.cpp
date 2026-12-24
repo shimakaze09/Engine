@@ -12,6 +12,10 @@
 #include "engine/core/atomic_file.h"
 #include "engine/core/logging.h"
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "vfs_test_hooks.h"
+#endif
+
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -288,6 +292,7 @@ bool mount(const char *virtualPrefix, const char *osDirectoryPath) noexcept {
   return false;
 }
 
+#if defined(ENGINE_TEST_HOOKS)
 bool unmount(const char *virtualPrefix) noexcept {
   char normalizedPrefix[kMaxPrefixLength] = {};
   if (!canonicalize_prefix(virtualPrefix, normalizedPrefix)) {
@@ -301,6 +306,7 @@ bool unmount(const char *virtualPrefix) noexcept {
   }
   return false;
 }
+#endif
 
 bool canonical_virtual_path(const char *virtualPath, char *out,
                             std::size_t capacity) noexcept {

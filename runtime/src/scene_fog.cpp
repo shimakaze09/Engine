@@ -5,7 +5,6 @@
 
 #include <cmath>
 
-#include "engine/core/logging.h"
 #include "engine/runtime/world.h"
 
 #include "world_component_access.h"
@@ -75,15 +74,12 @@ static_assert(static_cast<std::uint32_t>(renderer::DistanceFogMode::Exp2) +
 
 bool World::add_fog(Entity entity, const FogComponent &component) noexcept {
   if (!fog_is_valid(component)) {
-    core::log_message(core::LogLevel::Error, "world",
-                      "add_fog: an unknown distance mode, a non-finite or "
-                      "negative distance, density or falloff, an end before "
-                      "its start, or a colour outside [0, 1]; the fog is "
-                      "unchanged");
-    return false;
+    return refuse(core::FailureKind::InvalidArgument, "add_fog",
+                  "refused: an unknown distance mode, a non-finite or negative "
+                  "distance, density or falloff, an end before its start, or a "
+                  "colour outside [0, 1]; the fog is unchanged");
   }
-  return static_cast<bool>(
-      add_component_checked(m_fogs, entity, component, "add_fog"));
+  return add_component_checked(m_fogs, entity, component, "add_fog");
 }
 
 bool World::remove_fog(Entity entity) noexcept {

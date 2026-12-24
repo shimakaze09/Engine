@@ -40,28 +40,10 @@ void set_builtin_mesh_ids(std::uint64_t planeMesh, std::uint64_t cubeMesh,
 /// frame and again once the frame's fixed steps are decided; a change of
 /// frame index refills the shared per-frame Lua instruction budget.
 void set_simulation_clock(const core::SimulationClock &clock) noexcept;
-/// The clock last published (the zero clock before any publication and
-/// after a run ends).
-const core::SimulationClock &simulation_clock() noexcept;
-
-/// Loads and runs a script file as a host script, in the namespace that
-/// belongs to its path: the first load makes it, and a later load of the
-/// same path runs in it again, so the file's globals persist across
-/// reloads and stay invisible to other scripts. False, logged, when the
-/// file does not load or its chunk raises. Main thread.
-bool load_script(const char *path) noexcept;
-
-/// Calls the global function `name` with no arguments, found in the
-/// newest host script namespace that defines it, then in `shared`. False
-/// when no namespace defines it or the call raises. Main thread.
-bool call_script_function(const char *name) noexcept;
-
-/// As call_script_function, passing one float argument.
-bool call_script_function_float(const char *name, float arg) noexcept;
 
 // Dispatch the Lua collision handlers, and the on_collision(entityA,
-// entityB) fallback found as call_script_function finds a function, for
-// each pair in pairData.
+// entityB) fallback, looked up in the newest host script namespace that
+// defines it and then in `shared`, for each pair in pairData.
 // pairData is an array of [entityA, entityB, ...] generation-bearing
 // entity values (the physics CollisionDispatchFn contract); pairCount is
 // the number of pairs (not element count). Handlers receive the recorded
@@ -80,9 +62,9 @@ void dispatch_trigger_callbacks(const core::Entity *pairData,
                                 const std::uint8_t *entered,
                                 std::size_t eventCount) noexcept;
 
-// Dispatch registered Lua handlers and the on_anim_event fallback (found
-// as call_script_function finds a function) for every animation event
-// fired by the last fixed-step animation update.
+// Dispatch registered Lua handlers and the on_anim_event fallback, looked
+// up as on_collision is, for every animation event fired by the last
+// fixed-step animation update.
 void dispatch_animation_event_callbacks() noexcept;
 
 /// Runs the callbacks of the timers the pipeline's per-step advance
@@ -105,12 +87,6 @@ void clear_timers() noexcept;
 // a replacement-world pool of the same slot number).
 void clear_entity_pools() noexcept;
 
-// Introspection: live Lua timer-callback registry refs / allocated entity
-// pool slots. Exercised by scene-transition regression tests; a correct
-// transition drains both to zero.
-std::size_t active_timer_ref_count() noexcept;
-std::size_t active_entity_pool_count() noexcept;
-
 // Scene operation query — engine.cpp polls these after each fixed-step batch.
 bool has_pending_scene_op() noexcept;
 /// True when the pending op is a scene load.
@@ -130,21 +106,6 @@ bool request_scene_load(const char *path) noexcept;
 // outside the VFS jail (absolute, a drive, a backslash or a '..' segment)
 // is refused with a logged Error and the watch table left unchanged.
 void watch_script_file(const char *path) noexcept;
-/// Count of scripts currently in the hot-reload watch table; unchanged by
-/// a rejected (over-long or jailed) watch_script_file call.
-std::size_t watched_script_count() noexcept;
-/// Test seam: replaces the read-only `engine` table with a
-/// writable copy, so a test can stub engine functions from Lua for the
-/// sample modules it then loads. Every script loaded after the call sees
-/// the copy; one loaded before keeps the read-only table. The player and
-/// editor never call it: in them no script can write the engine's API.
-/// False without a VM. Main thread.
-bool allow_engine_stubs_for_tests() noexcept;
-/// File-timestamp polls the entity script module cache has made since
-/// scripting initialized. A dispatch frame polls each cached module at
-/// most once however many entities share it; tests pin the cadence
-/// with the delta between frames.
-std::uint64_t entity_script_mtime_polls() noexcept;
 
 // Reload changed watched scripts atomically; failed execution restores all
 // previous top-level global bindings.
@@ -251,26 +212,19 @@ void reset_run_state() noexcept;
 // pointer must outlive every dispatch, including editor Stop's VM recycle.
 void bind_game_state(GameBindingState *state) noexcept;
 
-// --- Sandbox configuration ---
-// Enable or disable enforcing the two limits below. The unsafe libraries
-// (io, os, debug, package) are never opened, whatever this is set to.
-void set_sandbox_enabled(bool enabled) noexcept;
-/// Returns whether is sandbox enabled.
-bool is_sandbox_enabled() noexcept;
+// --- Sandbox limits ---
+// The unsafe libraries (io, os, debug, package) are never opened, whatever
+// the two limits below are set to.
 
 // CPU instruction budget per frame (kDefaultInstructionLimit in
 // script_limits.h until set), shared across all dispatches,
 // coroutines, and hooks; refilled when the published clock's frame index
 // changes (0 = unlimited).
 void set_instruction_limit(int limit) noexcept;
-/// Current per-frame shared Lua instruction cap (0 = unlimited).
-int get_instruction_limit() noexcept;
 
 // Memory limit for the Lua allocator in bytes (0 = unlimited;
 // kDefaultMemoryLimit in script_limits.h until set).
 void set_memory_limit(std::size_t limit) noexcept;
-/// Current Lua allocator byte cap (0 = unlimited).
-std::size_t get_memory_limit() noexcept;
 /// Bytes currently allocated by the scripting VM (accounted from state
 /// creation; reset by shutdown_scripting).
 std::size_t get_memory_used() noexcept;

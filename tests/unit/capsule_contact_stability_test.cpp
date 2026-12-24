@@ -4,6 +4,8 @@
 #include <memory>
 #include <new>
 
+#include "../physics_step.h"
+
 #include "engine/runtime/physics_bridge.h"
 #include "engine/runtime/world.h"
 
@@ -89,7 +91,7 @@ int verify_driven_box_against_capsule() {
     body->sleepFrameCount = 0U;
 
     world->begin_update_phase();
-    if (!engine::runtime::step_physics(*world, dt) ||
+    if (!engine::tests::step_physics(*world, dt) ||
         !engine::runtime::resolve_collisions(*world, dt)) {
       world->commit_update_phase();
       return 15;

@@ -16,6 +16,7 @@
 #include "engine/core/vfs.h"
 #include "engine/math/script_behaviours.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 namespace {
 

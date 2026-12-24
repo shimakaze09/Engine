@@ -35,30 +35,11 @@ enum class ExitCode : int {
   FatalDevice = 4,
 };
 
-/// Bootstrap stages a test may fail on purpose; None injects nothing.
-enum class BootstrapStage : std::uint8_t {
-  None = 0,
-  Core,
-  Mount,
-  RenderDevice,
-  EditorBridge,
-  Scripting,
-  Audio,
-  TextureSystem,
-};
-
-/// Boots the engine with the default configuration.
-bool bootstrap() noexcept;
 /// Boots the engine with explicit app/runtime configuration. A failure at
 /// any stage closes the stages already opened, in reverse, and returns
 /// the active configuration to its defaults; a second bootstrap while one
 /// is running is refused.
 bool bootstrap(const EngineConfig &config) noexcept;
-/// True between a successful bootstrap and its shutdown.
-bool is_bootstrapped() noexcept;
-/// Test-only fault injection: the next bootstrap fails at `stage` through
-/// that stage's production failure path; consumed once.
-void inject_bootstrap_failure(BootstrapStage stage) noexcept;
 /// Runs the main loop; reports whether it stopped gracefully or fatally.
 RunResult run(std::uint32_t maxFrames = 0U) noexcept;
 /// Maps a run result to its ExitCode value (0 only for Stopped).

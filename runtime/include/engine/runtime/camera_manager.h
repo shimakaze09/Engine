@@ -89,10 +89,11 @@ public:
 
   /// Number of stacked cameras.
   std::size_t camera_count() const noexcept;
-  /// Number of active shakes.
-  std::size_t shake_count() const noexcept;
 
 private:
+  // Defined only by the test hooks of a build with the tests.
+  friend struct CameraManagerTestAccess;
+
   /// Simple Perlin-like noise hash for shake offsets.
   static float noise1d(float t) noexcept;
   /// Writes the current blended camera into *out, moved by `shake`.

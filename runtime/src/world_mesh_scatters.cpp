@@ -7,7 +7,6 @@
 
 #include <cmath>
 
-#include "engine/core/logging.h"
 #include "engine/core/rng.h"
 #include "engine/math/quat.h"
 #include "engine/math/transform.h"
@@ -69,13 +68,12 @@ mesh_scatter_instance_matrix(const MeshScatterInstance &instance) noexcept {
 bool World::add_mesh_scatter(Entity entity,
                              const MeshScatterComponent &component) noexcept {
   if (!mesh_scatter_is_valid(component)) {
-    core::log_message(core::LogLevel::Error, "world",
-                      "add_mesh_scatter: the count, box or scale range is out "
-                      "of range; the scatter is unchanged");
-    return false;
+    return refuse(core::FailureKind::InvalidArgument, "add_mesh_scatter",
+                  "refused: the count, box or scale range is out of range; the "
+                  "scatter is unchanged");
   }
-  return static_cast<bool>(add_component_checked(
-      m_meshScatters, entity, component, "add_mesh_scatter"));
+  return add_component_checked(m_meshScatters, entity, component,
+                               "add_mesh_scatter");
 }
 
 bool World::remove_mesh_scatter(Entity entity) noexcept {

@@ -18,7 +18,8 @@ Nine checks, one root cause each:
      (scripting -> runtime) or sideways (scripting -> physics) is not.
 
   2. Cross-module private headers. An include that resolves only into
-     another module's src/ bypasses that module's public surface.
+     another module's src/ or test_hooks/ bypasses that module's public
+     surface.
      The one sanctioned case is editor -> runtime/src/component_registry.h
      (issue #156), which is allowlisted rather than special-cased.
 
@@ -200,8 +201,11 @@ ALLOWED_DEPENDENCIES: dict[str, frozenset[str]] = {
     ),
 }
 
-# Directories that carry a module's own headers, in resolution order.
-MODULE_SOURCE_DIRS: tuple[str, ...] = ("include", "src")
+# Directories that carry a module's own headers, in resolution order, and
+# those of them no other module may read: its implementation, and what it
+# opens to the suites in tests/ alone.
+MODULE_SOURCE_DIRS: tuple[str, ...] = ("include", "src", "test_hooks")
+MODULE_PRIVATE_DIRS: tuple[str, ...] = ("src", "test_hooks")
 
 CPP_SUFFIXES = frozenset({".cpp", ".cc", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl"})
 
@@ -222,7 +226,7 @@ ENGINE_INCLUDE_RE = re.compile(r"^engine/([a-z_]+)/")
 # every form is judged by where it lands.
 CMAKE_DIR_TOKEN_RE = re.compile(
     r"(?:\$\{(?P<variable>[A-Za-z0-9_]+)\})?(?P<path>[A-Za-z0-9_./]*)"
-    r"/(?P<subdirectory>include|src)\b"
+    r"/(?P<subdirectory>include|src|test_hooks)\b"
 )
 
 # A CMake call, for the visibility check: the command name and the
@@ -407,19 +411,22 @@ def is_inside(directory: pathlib.Path, path: pathlib.Path) -> bool:
 def foreign_private_owner(
     root: pathlib.Path, source: pathlib.Path, module: str, include: str
 ) -> str | None:
-    """Returns the other module whose sources hold this header, if one does."""
+    """Returns the other module's folder that holds this header, if one
+    does, as "<module>/<folder>"."""
     for other in sorted(ALLOWED_DEPENDENCIES):
         if other == module:
             continue
-        if (root / other / "src" / include).is_file():
-            return other
+        for directory in MODULE_PRIVATE_DIRS:
+            if (root / other / directory / include).is_file():
+                return f"{other}/{directory}"
     # A `..` include that resolved next to the file but climbed out of
     # the module names its owner by where it landed, not by name.
     neighbour = source.parent / include
     if neighbour.is_file():
-        owner = module_of(root, neighbour.resolve())
+        landed = neighbour.resolve()
+        owner = module_of(root.resolve(), landed)
         if owner is not None and owner != module:
-            return owner
+            return "/".join(landed.relative_to(root.resolve()).parts[:2])
     return None
 
 
@@ -465,7 +472,7 @@ def check_include_edges(
             findings.append(
                 Finding(
                     relative,
-                    f'includes "{include}" from {owner}/src: a module\'s '
+                    f'includes "{include}" from {owner}: a module\'s '
                     "private headers are not a public surface",
                 )
             )
@@ -829,7 +836,7 @@ def check_stale_scripting_domains(used: set[tuple[str, str]]) -> list[Finding]:
 SCRIPTING_OPEN_CORE = frozenset({
     "asset_identity", "diagnostic", "entity", "hash", "json", "key_names",
     "logging", "mem_tracker", "simulation_clock", "string_util",
-    "text_parse", "thread_affinity",
+    "test_counter", "text_parse", "thread_affinity",
 })
 SCRIPTING_CORE_SYSTEMS: dict[str, dict[str, str]] = {
     "atomic_file": {
@@ -848,7 +855,9 @@ SCRIPTING_CORE_SYSTEMS: dict[str, dict[str, str]] = {
         "scripting/src/scripting.cpp": "the generated action and axis reads"},
     "input_map": {"scripting/src/input_bindings.cpp": "the input map bindings"},
     "loopback_socket": {
-        "scripting/src/dap_server.cpp": "the debugger's loopback transport"},
+        "scripting/src/dap_server.cpp": "the debugger's loopback transport",
+        "scripting/test_hooks/dap_server_test_hooks.h":
+            "the write to a client a suite replaces"},
     "project_data": {
         "scripting/src/input_bindings.cpp":
             "a named input config resolves under the project data folder"},

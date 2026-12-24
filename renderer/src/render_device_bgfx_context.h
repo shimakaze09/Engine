@@ -255,8 +255,10 @@ struct BgfxDeviceContext final {
   std::uint32_t frameBinds = 0U;
   std::uint32_t frameParamUploads = 0U;
   std::uint32_t frameDraws = 0U;
+#if defined(ENGINE_TEST_HOOKS)
   // Vertex staging blocks live records hold (render_device_bgfx_buffers.cpp).
   std::size_t liveStagingBlocks = 0U;
+#endif
   RenderState currentState{};
   std::uint32_t currentProgram = 0U;
   std::uint16_t currentView = 0U;

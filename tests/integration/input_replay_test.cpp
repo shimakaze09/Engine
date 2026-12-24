@@ -21,13 +21,15 @@
 // simulation time scale rather than a longer frame, and must meet the
 // recording too: the scale changes the frame schedule, never a step.
 
-#include "../script_host.h"
 #include "../asset_root.h"
+#include "../script_host.h"
 #include "engine/core/cvar.h"
 #include "engine/core/input.h"
 #include "engine/engine.h"
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/runtime/world.h"
+#include "engine_pipeline_test_hooks.h"
+#include "input_log_test_hooks.h"
 
 #include <SDL3/SDL.h>
 
@@ -132,7 +134,8 @@ TickHashes run(Mode mode, int stepsPerFrame, float timeScale = 1.0F) noexcept {
   TickHashes hashes{};
   engine::EnginePipeline pipeline;
   if (!pipeline.initialize(0U) ||
-      (engine::tests::attach_script_host(*pipeline.world(), kScriptPath) ==
+      (engine::tests::attach_script_host(
+           *engine::EnginePipelineTestAccess::world(pipeline), kScriptPath) ==
        engine::runtime::kInvalidEntity)) {
     CHECK(false, "pipeline initialize");
     pipeline.teardown();
@@ -148,7 +151,8 @@ TickHashes run(Mode mode, int stepsPerFrame, float timeScale = 1.0F) noexcept {
   } else if (mode == Mode::Replay) {
     CHECK(engine::core::begin_input_replay(kLogPath), "begin replay");
   }
-  const std::size_t aliveBefore = pipeline.world()->alive_entity_count();
+  const std::size_t aliveBefore =
+      engine::EnginePipelineTestAccess::world(pipeline)->alive_entity_count();
   for (int tick = 0; tick < kTicks; tick += stepsPerFrame) {
     if (mode == Mode::Replay) {
       // Live input the replayed steps must not read.
@@ -162,10 +166,12 @@ TickHashes run(Mode mode, int stepsPerFrame, float timeScale = 1.0F) noexcept {
     }
     CHECK(pipeline.execute_frame(), "frame");
     const int reached = tick + stepsPerFrame;
-    CHECK(pipeline.world()->alive_entity_count() ==
+    CHECK(engine::EnginePipelineTestAccess::world(pipeline)
+                  ->alive_entity_count() ==
               aliveBefore + static_cast<std::size_t>(reached),
           "every step spawned its marker");
-    hashes.hash[reached] = pipeline.world()->state_hash();
+    hashes.hash[reached] =
+        engine::EnginePipelineTestAccess::world(pipeline)->state_hash();
     hashes.seen[reached] = true;
   }
   if (mode == Mode::Record) {

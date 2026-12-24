@@ -14,6 +14,10 @@
 #include <cmath>
 #include <cstring>
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "touch_input_test_hooks.h"
+#endif
+
 namespace engine::core {
 
 namespace {
@@ -477,42 +481,6 @@ void touch_begin_frame() noexcept { /* Nothing needed currently. */ }
 void touch_end_frame() noexcept { ++g_frameCounter; }
 
 // ---------------------------------------------------------------------------
-// Query
-// ---------------------------------------------------------------------------
-
-std::uint32_t active_touch_count() noexcept {
-  std::uint32_t count = 0U;
-  for (const auto &t : g_touches) {
-    if (t.active) {
-      ++count;
-    }
-  }
-  return count;
-}
-
-bool get_active_touch(std::uint32_t index, TouchEvent *outTouch) noexcept {
-  if (outTouch == nullptr) {
-    return false;
-  }
-  std::uint32_t seen = 0U;
-  for (const auto &t : g_touches) {
-    if (!t.active) {
-      continue;
-    }
-    if (seen == index) {
-      outTouch->touchId = t.touchId;
-      outTouch->x = t.x;
-      outTouch->y = t.y;
-      outTouch->pressure = t.pressure;
-      outTouch->phase = t.phase;
-      return true;
-    }
-    ++seen;
-  }
-  return false;
-}
-
-// ---------------------------------------------------------------------------
 // Callback registration
 // ---------------------------------------------------------------------------
 
@@ -592,7 +560,40 @@ void set_touch_mouse_emulation(bool enabled) noexcept {
   g_mouseEmulation = enabled;
 }
 
-/// Returns whether is touch mouse emulation enabled.
+#if defined(ENGINE_TEST_HOOKS)
+std::uint32_t active_touch_count() noexcept {
+  std::uint32_t count = 0U;
+  for (const auto &t : g_touches) {
+    if (t.active) {
+      ++count;
+    }
+  }
+  return count;
+}
+
+bool get_active_touch(std::uint32_t index, TouchEvent *outTouch) noexcept {
+  if (outTouch == nullptr) {
+    return false;
+  }
+  std::uint32_t seen = 0U;
+  for (const auto &t : g_touches) {
+    if (!t.active) {
+      continue;
+    }
+    if (seen == index) {
+      outTouch->touchId = t.touchId;
+      outTouch->x = t.x;
+      outTouch->y = t.y;
+      outTouch->pressure = t.pressure;
+      outTouch->phase = t.phase;
+      return true;
+    }
+    ++seen;
+  }
+  return false;
+}
+
 bool is_touch_mouse_emulation_enabled() noexcept { return g_mouseEmulation; }
+#endif
 
 } // namespace engine::core

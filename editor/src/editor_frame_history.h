@@ -40,7 +40,5 @@ std::size_t frame_history_count() noexcept;
 float frame_history_value(FrameSeries series, std::size_t index) noexcept;
 /// Current, average and maximum of `series`; all zero with no frames.
 FrameSeriesSummary frame_history_summary(FrameSeries series) noexcept;
-/// Forgets every kept frame.
-void frame_history_clear() noexcept;
 
 } // namespace engine::editor

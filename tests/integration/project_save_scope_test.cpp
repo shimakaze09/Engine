@@ -10,7 +10,6 @@
 // profile of its own, so the developer's saves are never touched.
 
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -18,6 +17,7 @@
 #include <system_error>
 
 #include "../asset_root.h"
+#include "../user_data_folder.h"
 #include "engine/core/input_map.h"
 #include "engine/core/platform.h"
 #include "engine/engine.h"
@@ -35,30 +35,6 @@ constexpr const char *kProjectB = "project_save_scope_b";
 constexpr const char *kSaveA = "{\"project\":\"a\"}";
 constexpr const char *kSaveB = "{\"project\":\"b\"}";
 constexpr const char *kLegacySave = "{\"project\":\"unknown\"}";
-
-/// Points the per-user save directory at a fresh directory of the run's
-/// own, the same way on every platform the engine derives it.
-bool redirect_user_profile() {
-  std::error_code ec{};
-  const std::filesystem::path root =
-      std::filesystem::absolute(std::filesystem::path(kProfileRoot), ec);
-  if (ec) {
-    return false;
-  }
-  std::filesystem::remove_all(root, ec);
-  std::filesystem::create_directories(root, ec);
-  if (ec) {
-    return false;
-  }
-  const std::string text = root.string();
-#if defined(_WIN32)
-  return _putenv_s("APPDATA", text.c_str()) == 0;
-#elif defined(__APPLE__)
-  return setenv("HOME", text.c_str(), 1) == 0;
-#else
-  return setenv("XDG_DATA_HOME", text.c_str(), 1) == 0;
-#endif
-}
 
 std::string read_file(const std::filesystem::path &path) {
   std::ifstream stream(path, std::ios::binary);
@@ -124,7 +100,8 @@ void visit(const char *root, const char *expected, const char *write,
 } // namespace
 
 int main() {
-  if (!redirect_user_profile()) {
+  engine::tests::UserDataFolder profile;
+  if (!profile.use_empty(kProfileRoot)) {
     g_tests.fail("redirect the user profile");
     return g_tests.finish("project save scope tests");
   }

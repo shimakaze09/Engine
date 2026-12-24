@@ -18,6 +18,7 @@
 #include "engine/runtime/prefab_serializer.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
+#include "vfs_test_hooks.h"
 
 #include <algorithm>
 #include <cstdio>

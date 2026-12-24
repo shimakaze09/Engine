@@ -14,9 +14,10 @@
 #include "engine/renderer/pass_resources.h"
 #include "engine/renderer/render_device.h"
 #include "frame_pass.h"
-#include "render_device_bgfx.h"
+#include "render_device_bgfx_buffers_test_hooks.h"
 #include "render_device_bgfx_internal.h"
 #include "shader_defines.h"
+#include "vfs_test_hooks.h"
 #include "view_textures.h"
 
 #include "../test_harness.h"
@@ -77,6 +78,10 @@ void test_shutdown_frees_unrealized_staging(TestContext &t) {
   t.check(staged.value != 0U, "an unrealized vertex buffer is created");
   t.check(render_device_bgfx_live_staging_blocks() == before + 1U,
           "it holds one staging block");
+  const float more[24] = {};
+  dev->update_buffer(staged, more, sizeof(more));
+  t.check(render_device_bgfx_live_staging_blocks() == before + 1U,
+          "larger contents take a block in place of the first, not beside it");
 
   shutdown_render_device();
   t.check(render_device_bgfx_live_staging_blocks() == 0U,
@@ -501,7 +506,7 @@ void test_render_targets(TestContext &t) {
   dev->destroy_texture(depth);
   dev->destroy_texture(depth2);
   dev->destroy_texture(sampled);
-  render_device_bgfx_frame();
+  present_render_device();
 }
 
 /// target_formats reports the formats a target was made with: every
@@ -555,7 +560,7 @@ void test_target_formats(TestContext &t) {
   for (const DeviceTextureHandle texture : {albedo, normal, occlusion, depth}) {
     dev->destroy_texture(texture);
   }
-  render_device_bgfx_frame();
+  present_render_device();
 }
 
 /// CPU-updatable textures: created empty but mutable — updates are
@@ -602,7 +607,7 @@ void test_cpu_updatable_textures(TestContext &t) {
 
   dev->destroy_texture(dynamic);
   dev->destroy_texture(immutable);
-  render_device_bgfx_frame();
+  present_render_device();
 }
 
 /// Texture arrays (#301): layered depth targets attach per layer, layer
@@ -660,7 +665,7 @@ void test_texture_arrays(TestContext &t) {
   }
   dev->destroy_texture(plainDepth);
   dev->destroy_texture(array);
-  render_device_bgfx_frame();
+  present_render_device();
 }
 
 /// Attachment bounds (regression test for #456): a mip level the texture
@@ -753,7 +758,7 @@ void test_attachment_bounds(TestContext &t) {
   dev->destroy_texture(cube);
   dev->destroy_texture(chain);
   dev->destroy_texture(flat);
-  render_device_bgfx_frame();
+  present_render_device();
 }
 
 /// Programs and draws: runtime source compilation no longer exists on
@@ -791,7 +796,7 @@ void test_programs_and_draws(TestContext &t) {
   dev->draw(geometry, PrimitiveTopology::Triangles, 0, 3);
   t.check(dropped(dev) == afterDestroy + 1U, "stale vertex buffer dropped");
   dev->destroy_geometry(geometry);
-  render_device_bgfx_frame();
+  present_render_device();
 }
 
 /// Stream-access buffers (#523): every draw carries its own transient
@@ -887,7 +892,7 @@ void test_stream_buffers(TestContext &t) {
   dev->destroy_buffer(stream);
   dev->destroy_buffer(index);
   dev->destroy_buffer(vertex);
-  render_device_bgfx_frame();
+  present_render_device();
 }
 
 #ifdef ENGINE_TEST_COOKED_SHADER_DIR
@@ -990,7 +995,7 @@ void test_cooked_programs(TestContext &t) {
   const std::uint64_t before = dropped(dev);
   dev->draw(geometry, PrimitiveTopology::Lines, 0, 3);
   t.check(dropped(dev) == before, "draw with cooked program submits");
-  render_device_bgfx_frame();
+  present_render_device();
 
   // Sampler resolution on the tonemap program.
   const std::vector<char> fsVs =
@@ -1020,7 +1025,7 @@ void test_cooked_programs(TestContext &t) {
   dev->destroy_program(program);
   dev->destroy_buffer(vertex);
   dev->destroy_geometry(geometry);
-  render_device_bgfx_frame();
+  present_render_device();
 }
 
 /// The device counts the distinct pipeline keys a frame's draws used: a
@@ -1060,7 +1065,7 @@ void test_frame_pipelines(TestContext &t) {
   t.check((program.value != 0U) && (geometry.value != 0U) &&
               (target.value != 0U),
           "a program, a geometry and a target to draw with");
-  render_device_bgfx_frame();
+  present_render_device();
 
   const std::uint64_t before = dropped(dev);
   dev->bind_render_target(target);
@@ -1076,11 +1081,11 @@ void test_frame_pipelines(TestContext &t) {
   dev->bind_render_target(kBackBufferTarget);
   dev->draw(geometry, PrimitiveTopology::Triangles, 0, 3);
   t.check(dropped(dev) == before, "every draw submits");
-  render_device_bgfx_frame();
+  present_render_device();
   t.check(dev->debug_stats().framePipelines == 4U,
           "a repeated draw adds no key; a state, a topology and a target "
           "format each add one");
-  render_device_bgfx_frame();
+  present_render_device();
   t.check(dev->debug_stats().framePipelines == 0U,
           "a frame without draws used no pipelines");
 
@@ -1090,7 +1095,7 @@ void test_frame_pipelines(TestContext &t) {
   dev->destroy_geometry(geometry);
   dev->destroy_buffer(vertex);
   dev->destroy_program(program);
-  render_device_bgfx_frame();
+  present_render_device();
 }
 
 /// An indexed draw reads the run of indices it names: a run inside the
@@ -1142,7 +1147,7 @@ void test_index_ranges(TestContext &t) {
   dev->destroy_buffer(index);
   dev->destroy_buffer(vertex);
   dev->destroy_program(program);
-  render_device_bgfx_frame();
+  present_render_device();
 }
 
 /// SKINNED only changes the vertex stage, so the production loader must

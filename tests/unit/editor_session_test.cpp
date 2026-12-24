@@ -10,6 +10,7 @@
 // reloads whole (it used to guess a size and log a capacity Error first).
 
 #include "editor_commands.h"
+#include "editor_commands_test_hooks.h"
 #include "editor_history.h"
 #include "editor_play_mode.h"
 #include "editor_scene_document.h"

@@ -1,5 +1,6 @@
 // Verifies vertical slice integration behavior for the Engine test suite.
 
+#include "../physics_step.h"
 #include "../render_prep_harness.h"
 #include "engine/core/job_system.h"
 #include "engine/core/service_locator.h"
@@ -13,6 +14,7 @@
 #include "engine/runtime/scripting_bridge.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 #include <atomic>
 #include <cmath>
@@ -247,7 +249,7 @@ int main() {
 
     world->begin_update_phase();
     if (!world->update_transforms_range(0U, world->transform_count()) ||
-        !engine::runtime::step_physics(*world, kStepSeconds)) {
+        !engine::tests::step_physics(*world, kStepSeconds)) {
       engine::core::shutdown_job_system();
       remove_script_file();
       engine::scripting::shutdown_scripting();

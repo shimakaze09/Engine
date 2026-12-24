@@ -12,6 +12,7 @@
 #include "engine/content/asset_sidecar.h"
 #include "engine/core/logging.h"
 
+#include "../asset_labels_equal.h"
 #include "../test_harness.h"
 
 #include <algorithm>
@@ -155,8 +156,8 @@ void check_save(engine::tests::TestContext &t) noexcept {
   ct::AssetSidecar read{};
   t.check((ct::read_asset_sidecar(sourcePath.c_str(), &read) ==
            ct::SidecarReadResult::Ok) &&
-              (read.labels == labels) && read.hasMeshImport &&
-              (read.meshImport.scaleFactor == 3.0F),
+              engine::tests::labels_equal(read.labels, labels) &&
+              read.hasMeshImport && (read.meshImport.scaleFactor == 3.0F),
           "the sidecar holds them and keeps its import settings");
   t.check(noneBefore && refresh_asset_filter_cache(filter, &cache) &&
               (cache.matches.size() == 1U) &&

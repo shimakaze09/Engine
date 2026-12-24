@@ -1,9 +1,8 @@
-// Counters private to the audio module that its unit test reads to prove
-// a cost is paid where the contract says: a decoder is opened once per
-// sound load and never per playback, and the mixer allocates while it is
-// set up and while sounds load, never while they play. With them, what is
-// loaded and playing, the format a loaded sound decoded to, and a way to
-// run the mixer on the null device, which has no device thread to.
+// The audio module's test hooks: the counter that proves the mixer
+// allocates while it is set up and while sounds load, never while they
+// play; whether audio runs and on what, what is loaded and playing, the
+// volume a bus mixes at, and a way to run the mixer on the null device,
+// which has no device thread to.
 
 #pragma once
 
@@ -16,10 +15,18 @@ namespace engine::audio {
 // which includes audio.h, so including it here would make the two depend
 // on each other.
 struct SoundHandle;
+enum class AudioBus : std::uint8_t;
 
-/// Decoders opened since the process started. Loading a sound opens one;
-/// playing it, as a one-shot or not, opens none.
-std::size_t audio_decoder_opens() noexcept;
+/// True between a successful initialize_audio and the shutdown_audio that
+/// closes it, whichever device the engine mixes into.
+bool audio_is_initialized() noexcept;
+
+/// True while the audio engine mixes into no device.
+bool audio_uses_null_device() noexcept;
+
+/// The volume the mixer applies to `bus` now; 1 while audio does not run
+/// and for a value that names no bus.
+float bus_volume(AudioBus bus) noexcept;
 
 /// Heap allocations the mixer (the miniaudio engine and every sound on it)
 /// has made since the process started. Playback, one-shots included, adds

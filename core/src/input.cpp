@@ -5,7 +5,6 @@
 
 #include "engine/core/input.h"
 
-#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 
@@ -66,16 +65,6 @@ bool initialize_input() noexcept {
 void clear_gameplay_bindings() noexcept {
   clear_unpersisted_input_mappings();
   clear_touch_callbacks();
-}
-
-/// Live script-registered actions (teardown-regression introspection).
-std::size_t gameplay_action_count() noexcept {
-  return unpersisted_input_action_count();
-}
-
-/// Live script-registered axes (teardown-regression introspection).
-std::size_t gameplay_axis_count() noexcept {
-  return unpersisted_input_axis_count();
 }
 
 void shutdown_input() noexcept {

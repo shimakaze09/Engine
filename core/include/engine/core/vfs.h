@@ -18,8 +18,6 @@ void shutdown_vfs() noexcept;
 // Example: mount("assets", "d:/dev/Engine/assets")
 // Virtual path "assets/main.lua" resolves to "d:/dev/Engine/assets/main.lua".
 bool mount(const char *virtualPrefix, const char *osDirectoryPath) noexcept;
-/// Removes a mount; false when the prefix is unknown.
-bool unmount(const char *virtualPrefix) noexcept;
 
 /// Longest canonical virtual path, terminator included.
 inline constexpr std::size_t kMaxVirtualPathLength = 512U;

@@ -602,8 +602,6 @@ std::size_t asset_index_part(std::size_t parent, std::size_t part) noexcept {
   return g_parts[g_index[parent].firstPart + part];
 }
 
-std::uint64_t asset_index_generation() noexcept { return g_generation; }
-
 std::uint64_t asset_index_walk() noexcept { return g_generation >> kWalkShift; }
 
 bool asset_index_built() noexcept { return g_built; }

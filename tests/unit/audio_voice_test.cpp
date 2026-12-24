@@ -16,7 +16,7 @@
 #include <system_error>
 
 #include "../test_harness.h"
-#include "audio_diagnostics.h"
+#include "audio_test_hooks.h"
 #include "engine/core/vfs.h"
 #include "wav_fixture.h"
 

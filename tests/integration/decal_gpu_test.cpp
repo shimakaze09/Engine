@@ -16,6 +16,7 @@
 // it, the left point is white again: a decal stops at its box. The lit
 // forward frame shows no decal: both points read alike.
 
+#include "../cvar_int.h"
 #include "../gpu_scene_fixture.h"
 
 #include "engine/content/asset_identity.h"
@@ -259,7 +260,7 @@ int check_clipped(engine::EnginePipeline &pipeline, World &world, Entity red,
 /// The forward frame draws no decal: both points are lit alike.
 int check_forward(engine::EnginePipeline &pipeline) {
   using engine::tests::checked;
-  checked(engine::core::cvar_set_int("r_gbuffer_debug", 0), "r_gbuffer_debug");
+  checked(engine::tests::set_cvar_int("r_gbuffer_debug", 0), "r_gbuffer_debug");
   checked(engine::core::cvar_set_bool("r_deferred", false), "r_deferred");
   const Points forward = read_points(pipeline, "decal_forward.tga");
   if ((std::fabs(forward.left.r - forward.right.r) > 4.0) ||
@@ -279,7 +280,7 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
     return 10;
   }
   checked(engine::core::cvar_set_bool("r_deferred", true), "r_deferred");
-  checked(engine::core::cvar_set_int("r_gbuffer_debug", 1), "r_gbuffer_debug");
+  checked(engine::tests::set_cvar_int("r_gbuffer_debug", 1), "r_gbuffer_debug");
   const Points first = read_points(pipeline, "decal_red.tga");
   if (first.left.r < 0.0) {
     std::printf("SKIPPED: the device returned no back-buffer readback\n");
@@ -289,13 +290,13 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
     std::fprintf(stderr, "FAIL: the red decal covers the wrong surfaces\n");
     return 20;
   }
-  checked(engine::core::cvar_set_int("r_gbuffer_debug", 3), "r_gbuffer_debug");
+  checked(engine::tests::set_cvar_int("r_gbuffer_debug", 3), "r_gbuffer_debug");
   const Points metallic = read_points(pipeline, "decal_metallic.tga");
   if (!is_black(metallic.left) || !is_black(metallic.right)) {
     std::fprintf(stderr, "FAIL: the decal changed the surface's metallic\n");
     return 30;
   }
-  checked(engine::core::cvar_set_int("r_gbuffer_debug", 1), "r_gbuffer_debug");
+  checked(engine::tests::set_cvar_int("r_gbuffer_debug", 1), "r_gbuffer_debug");
   const Entity blue = add_decal(world, kBlue, 1);
   if (blue == kInvalidEntity) {
     return 11;

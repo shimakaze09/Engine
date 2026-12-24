@@ -13,6 +13,7 @@
 
 #include "engine/content/asset_identity.h"
 #include "engine/renderer/command_buffer.h"
+#include "reflection_probes_test_hooks.h"
 
 #include <array>
 #include <cmath>

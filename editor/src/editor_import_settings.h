@@ -98,8 +98,4 @@ bool give_folder_import_settings(const char *folderPath) noexcept;
 /// rewrote the sidecar, or a recook replaced it).
 void invalidate_import_settings_cache() noexcept;
 
-/// Sidecar reads performed since startup; tests pin one read per selection
-/// change with the delta between calls.
-std::uint64_t import_settings_read_count() noexcept;
-
 } // namespace engine::editor

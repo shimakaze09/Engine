@@ -6,8 +6,6 @@
 
 #include <cmath>
 
-#include "engine/core/logging.h"
-
 #include "world_component_access.h"
 
 namespace engine::runtime {
@@ -24,13 +22,11 @@ bool decal_is_valid(const DecalComponent &decal) noexcept {
 
 bool World::add_decal(Entity entity, const DecalComponent &component) noexcept {
   if (!decal_is_valid(component)) {
-    core::log_message(core::LogLevel::Error, "world",
-                      "add_decal: a side of the box is not positive and "
-                      "finite; the decal is unchanged");
-    return false;
+    return refuse(core::FailureKind::InvalidArgument, "add_decal",
+                  "refused: a side of the box is not positive and finite; the "
+                  "decal is unchanged");
   }
-  return static_cast<bool>(
-      add_component_checked(m_decals, entity, component, "add_decal"));
+  return add_component_checked(m_decals, entity, component, "add_decal");
 }
 
 bool World::remove_decal(Entity entity) noexcept {

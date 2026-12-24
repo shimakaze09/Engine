@@ -13,7 +13,7 @@
 #include "engine/core/fixed_hash_table.h"
 #include "engine/core/rng.h"
 #include "engine/core/sparse_set.h"
-#include "engine/core/status.h"
+#include "engine/core/test_counter.h"
 #include "engine/math/component_types.h"
 #include "engine/math/mat4.h"
 #include "engine/math/quat.h"
@@ -240,15 +240,6 @@ public:
   PersistentId persistent_id(Entity entity) const noexcept override;
   /// Number of live alive entity components.
   std::size_t alive_entity_count() const noexcept;
-
-  /// Why the last refused entity creation, component add or remove was
-  /// refused, so a caller that got `false` or an invalid entity can tell:
-  /// InvariantViolated outside the Input phase, NotFound for a dead
-  /// entity, InvalidArgument for a persistent id already in use or an
-  /// identity field that does not fit, CapacityExhausted when the entity
-  /// table or the component's storage is full. Successes leave it as it
-  /// was; it starts as Ok.
-  core::Status last_refusal() const noexcept { return m_lastRefusal; }
 
   /// One 64-bit fold over the state the determinism scenarios compare, in
   /// dense storage order: every alive entity's index, generation and
@@ -750,16 +741,12 @@ public:
     ensure_hierarchy_links();
     for (std::uint32_t child = m_transformNodes[parent.index].firstChild;
          child != 0U; child = m_transformNodes[child].nextSibling) {
-      ++m_hierarchyVisits;
+      m_hierarchyVisits.count();
       if (m_entityAlive[child]) {
         fn(Entity{child, m_entityGenerations[child]});
       }
     }
   }
-
-  /// Hierarchy nodes touched so far by subtree walks, child walks and
-  /// link rebuilds (diagnostics; tests bound a subtree operation by it).
-  std::uint64_t hierarchy_visits() const noexcept { return m_hierarchyVisits; }
 
   // Iterate entities pending deferred destruction (read-only snapshot).
   template <typename Fn> void for_each_pending_destroy(Fn &&fn) const noexcept {
@@ -920,6 +907,8 @@ private:
   // The variadic for_each machinery reaches the
   // private table-generated dispatch through this single friend.
   friend struct detail::WorldQuery;
+  // Defined only by the test hooks of a build with the tests.
+  friend struct WorldTestAccess;
 
   /// Returns a pool-owned entity to its dormant state: mutation phases
   /// only, refused while a deferred destroy is queued for it or any
@@ -1031,17 +1020,11 @@ private:
   // wrappers. Defined in world.cpp; every instantiation lives there.
   /// Phase + liveness guard used by component mutators with extra logic.
   bool check_component_mutation(Entity entity, const char *label) noexcept;
-  /// Records why a mutation was refused (see last_refusal).
-  void note_refusal(core::FailureKind kind,
-                    std::uint32_t detail = 0U) noexcept {
-    m_lastRefusal = core::Status::fail(kind, detail);
-  }
-  /// Phase + liveness guarded SparseSet insert; logs failures under `label`
-  /// and records a refusal in last_refusal.
+  /// Phase + liveness guarded SparseSet insert; logs failures under `label`.
   template <typename Set, typename Component>
-  core::Status add_component_checked(Set &set, Entity entity,
-                                     const Component &component,
-                                     const char *label) noexcept;
+  bool add_component_checked(Set &set, Entity entity,
+                             const Component &component,
+                             const char *label) noexcept;
   /// Phase + liveness guarded SparseSet remove; logs failures under `label`.
   template <typename Set>
   bool remove_component_checked(Set &set, Entity entity,
@@ -1131,7 +1114,6 @@ private:
 #undef ENGINE_WUS_STORAGE
 
   WorldPhase m_phase = WorldPhase::Input;
-  core::Status m_lastRefusal{};
   std::uint32_t m_nextEntityIndex = 1U;
   PersistentId m_nextPersistentId = 1U;
   PersistentIdPolicy m_idPolicy{};
@@ -1203,9 +1185,9 @@ private:
   // generation) so queuing dedupes in O(1) instead of scanning the queue.
   std::array<bool, kMaxEntities + 1U> m_pendingDestroyQueued{};
   std::array<std::uint32_t, kMaxEntities + 1U> m_pendingDestroyQueuedGeneration{};
-  // Hierarchy nodes touched by subtree walks and link rebuilds; tests
-  // assert subtree operations cost the subtree, not the world.
-  std::uint64_t m_hierarchyVisits = 0U;
+  // Hierarchy nodes touched by subtree walks, child walks and link
+  // rebuilds: a subtree operation costs the subtree, not the world.
+  core::TestCounter m_hierarchyVisits{};
 
   TransformSet m_transforms{};
   WorldTransformSet m_worldTransforms{};

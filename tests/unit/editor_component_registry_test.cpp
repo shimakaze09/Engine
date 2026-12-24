@@ -11,6 +11,7 @@
 #include "editor_panels_inspector_custom.h"
 #include "editor_session.h"
 
+#include "editor_inspector_metadata_test_hooks.h"
 #include "engine/math/vec3.h"
 #include "engine/runtime/world.h"
 
@@ -245,17 +246,15 @@ int check_add_menu_offers_every_missing_component() noexcept {
   if (count != engine::editor::kComponentEditTypeCount - 4U) {
     return 6;
   }
-  std::size_t rowCount = 0U;
-  const engine::editor::ComponentMetadata *rows =
-      engine::editor::component_metadata_rows(&rowCount);
-  for (std::size_t i = 0U; i < rowCount; ++i) {
-    const char *tooltip = rows[i].tooltip;
+  for (const engine::editor::ComponentMetadata &row :
+       engine::editor::component_metadata_rows()) {
+    const char *tooltip = row.tooltip;
     if ((tooltip != nullptr) &&
         (std::strstr(tooltip, "Not rendered") != nullptr)) {
       return 7; // a description still says the component does nothing
     }
-    if ((rows[i].notOfferedReason != nullptr) &&
-        (rows[i].notOfferedReason[0] == '\0')) {
+    if ((row.notOfferedReason != nullptr) &&
+        (row.notOfferedReason[0] == '\0')) {
       return 8; // withheld with an empty reason
     }
   }

@@ -8,6 +8,8 @@
 
 #include "../gpu_scene_fixture.h"
 
+#include "command_buffer_test_hooks.h"
+
 #include <cstdio>
 
 namespace {

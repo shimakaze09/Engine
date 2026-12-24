@@ -86,6 +86,27 @@ function(engine_apply_strict_compile_options target)
     endif()
 endfunction()
 
+# Names the test_hooks folder beside the calling CMakeLists.txt as the one
+# that declares <target>'s hooks, what only the engine's own suites reach of
+# the module: a counter, a fault to inject, a look at private state. The
+# module's own sources and every test find its headers, no other module
+# does, and a build without tests has no such folder at all. A hook's
+# definition stands under ENGINE_TEST_HOOKS (core/CMakeLists.txt). SOURCES
+# names the files in the folder that become part of <target>, for hooks
+# that need the module's private headers but no component's own state.
+function(engine_add_test_hooks target)
+    cmake_parse_arguments(ENGINE_HOOKS "" "" "SOURCES" ${ARGN})
+    if(ENGINE_BUILD_TESTS)
+        set(_hooks_dir "${CMAKE_CURRENT_SOURCE_DIR}/test_hooks")
+        target_include_directories(${target} PRIVATE "${_hooks_dir}")
+        foreach(_source IN LISTS ENGINE_HOOKS_SOURCES)
+            target_sources(${target} PRIVATE "${_hooks_dir}/${_source}")
+        endforeach()
+        set_property(GLOBAL APPEND PROPERTY ENGINE_TEST_HOOK_DIRS
+            "${_hooks_dir}")
+    endif()
+endfunction()
+
 function(engine_add_module_library target)
     set(options)
     set(oneValueArgs PCH)

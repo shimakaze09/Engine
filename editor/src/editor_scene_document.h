@@ -147,18 +147,6 @@ void scene_document_poll_dialog_result() noexcept;
 /// platform promises a synchronous cancel.
 void scene_document_retire_dialogs() noexcept;
 
-/// Test-only: begins a dialog of the given kind through the production
-/// request path with the platform's scripted dialogs enabled, so no
-/// native dialog is shown, and returns its ticket -- kNoFileDialog when a
-/// dialog is already pending or the platform refused one.
-core::FileDialogTicket
-scene_dialog_arm_for_tests(SceneDialogKind kind,
-                           bool continuesPendingAction) noexcept;
-/// Test-only: answers a dialog armed by scene_dialog_arm_for_tests the
-/// way the OS would; a null path is the cancelled dialog.
-void scene_dialog_deliver_for_tests(core::FileDialogTicket ticket,
-                                    const char *path) noexcept;
-
 /// Recent Scenes: the open project's scenes, most recent first, persisted
 /// to its per-user data directory and pruned of entries that no longer
 /// name a file, on load and on failed opens.
@@ -199,12 +187,5 @@ void scene_document_update_window_title() noexcept;
 /// The recent-scenes cache and any in-flight dialog are session-lifetime
 /// and are not touched.
 void scene_document_reset_for_world_switch() noexcept;
-
-/// Test-only override for the recent-scenes persistence directory; an
-/// empty string restores the default, the open project's per-user data
-/// directory.
-/// Exists so tests never read or write the real user's save directory.
-void recent_scenes_set_directory_override_for_tests(
-    const char *directory) noexcept;
 
 } // namespace engine::editor

@@ -12,6 +12,7 @@
 #include <memory>
 #include <new>
 
+#include "../physics_step.h"
 #include "../test_harness.h"
 #include "engine/core/logging.h"
 #include "engine/physics/physics.h"
@@ -263,7 +264,7 @@ bool step_once(const RigidBody &start, float dt,
   }
   engine::runtime::set_gravity(*world, 0.0F, -8.0F, 0.0F);
   world->begin_update_phase();
-  const bool stepped = engine::runtime::step_physics(*world, dt);
+  const bool stepped = engine::tests::step_physics(*world, dt);
   world->commit_update_phase();
   world->begin_render_prep_phase();
   world->end_frame_phase();

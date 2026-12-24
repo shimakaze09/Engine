@@ -1,9 +1,12 @@
 // Verifies command buffer test behavior for the Engine test suite.
 
+#include "../cvar_int.h"
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_ibl.h"
 #include "command_buffer_math.h"
+
+#include "cvar_test_hooks.h"
 #include "engine/core/cvar.h"
 #include "engine/math/transform.h"
 #include "engine/renderer/camera.h"
@@ -488,7 +491,7 @@ int check_environment_cvars_handle_gated() {
   }
 
   // Steady state: one frame's worth of IBL reads, repeated, scans no name.
-  const std::size_t lookupsBefore = engine::core::cvar_name_lookup_count();
+  const std::uint64_t lookupsBefore = engine::core::cvar_name_lookup_count();
   for (int i = 0; i < 100; ++i) {
     settings =
         engine::renderer::cvar_reflection_probe_bake_settings(backend.cvars);
@@ -504,8 +507,8 @@ int check_environment_cvars_handle_gated() {
 
   // Live tuning: a set by name is seen by the next read, a size's and a
   // gate's alike.
-  if (!engine::core::cvar_set_int("r_env_prefilter_size", 64) ||
-      !engine::core::cvar_set_int("r_env_irradiance_size", 16) ||
+  if (!engine::tests::set_cvar_int("r_env_prefilter_size", 64) ||
+      !engine::tests::set_cvar_int("r_env_irradiance_size", 16) ||
       !engine::core::cvar_set_bool("r_env_brdf_lut", false)) {
     engine::core::shutdown_cvars();
     return 166;
@@ -605,8 +608,8 @@ int check_distance_fog_cvars_stamp_gated() {
   }
 
   // Steady state: no name scan and no locked string read, only the cache.
-  const std::size_t lookupsBefore = engine::core::cvar_name_lookup_count();
-  const std::size_t stringReadsBefore =
+  const std::uint64_t lookupsBefore = engine::core::cvar_name_lookup_count();
+  const std::uint64_t stringReadsBefore =
       engine::core::cvar_string_read_count();
   for (int i = 0; i < 100; ++i) {
     settings = engine::renderer::distance_fog_settings_from_cvars(backend);

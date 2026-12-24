@@ -213,11 +213,6 @@ std::size_t TimerManager::dispatch() noexcept {
   return fired;
 }
 
-std::size_t TimerManager::tick(float dt) noexcept {
-  static_cast<void>(advance(dt));
-  return dispatch();
-}
-
 void TimerManager::clear() noexcept {
   for (std::size_t i = 0U; i < kMaxTimers; ++i) {
     if (m_timers[i].active) {

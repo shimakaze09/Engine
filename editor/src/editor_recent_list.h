@@ -91,10 +91,4 @@ std::int64_t recent_list_time_at(RecentList *list, std::size_t index) noexcept;
 /// again.
 void recent_list_forget(RecentList *list) noexcept;
 
-/// Test-only: stores every list under `directory` instead of its own
-/// directory; "" restores the default. Lists already read keep their
-/// cache until recent_list_forget.
-void recent_lists_set_directory_override_for_tests(
-    const char *directory) noexcept;
-
 } // namespace engine::editor

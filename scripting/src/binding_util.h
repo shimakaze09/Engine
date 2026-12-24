@@ -101,9 +101,9 @@ bool protected_c_operation(lua_State *state, LuaDispatchFn trampoline,
 bool protected_load_chunk(lua_State *state, const char *path,
                           const char *context) noexcept;
 
-/// protected_load_chunk for a host script (load_script and its reloads):
-/// the chunk runs in the namespace kept for `path`, so a reload or a
-/// second load keeps what the script defined before.
+/// protected_load_chunk for a host script, one run on its own rather than
+/// for an entity: the chunk runs in the namespace kept for `path`, so a
+/// reload or a second load keeps what the script defined before.
 bool protected_load_host_chunk(lua_State *state, const char *path,
                                const char *context) noexcept;
 

@@ -7,6 +7,8 @@
 #include <memory>
 #include <new>
 
+#include "../physics_step.h"
+
 #include "engine/math/vec3.h"
 #include "engine/physics/physics.h"
 #include "engine/runtime/physics_bridge.h"
@@ -74,7 +76,7 @@ static void test_ball_approaching_wall_no_penetration() noexcept {
 
   for (int frame = 0; frame < 10; ++frame) {
     world->begin_update_phase();
-    engine::runtime::step_physics(*world, 1.0F / 60.0F);
+    engine::tests::step_physics(*world, 1.0F / 60.0F);
     engine::runtime::resolve_collisions(*world);
     world->commit_update_phase();
     world->begin_render_prep_phase();
@@ -138,7 +140,7 @@ static void test_speculative_no_ghost_collision() noexcept {
   world->add_rigid_body(entB, rbB);
 
   world->begin_update_phase();
-  engine::runtime::step_physics(*world, 1.0F / 60.0F);
+  engine::tests::step_physics(*world, 1.0F / 60.0F);
   engine::runtime::resolve_collisions(*world);
   world->commit_update_phase();
   world->begin_render_prep_phase();
@@ -205,7 +207,7 @@ static void test_speculative_approaching_spheres() noexcept {
 
   for (int frame = 0; frame < 5; ++frame) {
     world->begin_update_phase();
-    engine::runtime::step_physics(*world, 1.0F / 60.0F);
+    engine::tests::step_physics(*world, 1.0F / 60.0F);
     engine::runtime::resolve_collisions(*world);
     world->commit_update_phase();
     world->begin_render_prep_phase();

@@ -25,9 +25,6 @@ namespace engine::physics {
 // themselves in visible slow motion.
 constexpr float kAngularDampingPerSecond = 0.4F;
 
-bool step_physics_range(PhysicsWorldView &world, std::size_t startIndex,
-                        std::size_t count, float deltaSeconds) noexcept;
-
 namespace {
 
 // The transform a kinematic body reaches after deltaSeconds of its linear
@@ -43,10 +40,6 @@ Transform advance_kinematic(const RigidBody &body, Transform transform,
 }
 
 } // namespace
-
-bool step_physics(PhysicsWorldView &world, float deltaSeconds) noexcept {
-  return step_physics_range(world, 0U, world.transform_count(), deltaSeconds);
-}
 
 /// Integrates one dense-index chunk: gravity (with the integrated speed
 /// clamped to kMaxLinearSpeed so scripted accelerations cannot run the

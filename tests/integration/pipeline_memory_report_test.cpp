@@ -13,6 +13,7 @@
 #include <filesystem>
 
 #include "../asset_root.h"
+#include "../memory_in_use.h"
 #include "../test_harness.h"
 
 namespace {
@@ -20,7 +21,7 @@ namespace {
 engine::tests::TestContext g_tests{};
 
 std::int64_t bytes(engine::core::MemTag tag) noexcept {
-  return engine::core::mem_tracker_current_bytes(tag);
+  return engine::tests::memory_in_use(tag);
 }
 
 } // namespace

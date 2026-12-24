@@ -7,6 +7,8 @@
 // queries, CCD and mass properties ignore triggers; and a trigger meets
 // heightfield terrain's cells, not its box.
 
+#include "../physics_step.h"
+
 #include "engine/math/component_types.h"
 #include "engine/math/vec3.h"
 #include "engine/physics/physics_context.h"
@@ -150,7 +152,7 @@ Entity add_ball(World &world, const Vec3 &position, BodyType type,
       world.begin_update_phase();
     }
     if (!world.update_transforms_range(0U, world.transform_count()) ||
-        !engine::runtime::step_physics(world, kFixedDt) ||
+        !engine::tests::step_physics(world, kFixedDt) ||
         !engine::runtime::resolve_collisions(world, kFixedDt)) {
       world.end_frame_phase();
       return false;

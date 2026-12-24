@@ -31,18 +31,18 @@ void seal_shared_api(lua_State *state) noexcept;
 /// protected call (it allocates).
 void push_script_namespace(lua_State *state) noexcept;
 
-/// Pushes the namespace of the host script at `path` (a script run
-/// through load_script), made the first time and the same one after, so a
-/// script reloaded or loaded again keeps its definitions. Marks it the
-/// most recently loaded host script. Inside a protected call.
+/// Pushes the namespace of the host script at `path` (a script run on its
+/// own rather than for an entity), made the first time and the same one
+/// after, so a script reloaded or loaded again keeps its definitions.
+/// Marks it the most recently loaded host script. Inside a protected call.
 void push_host_namespace(lua_State *state, const char *path) noexcept;
 
 /// Pushes what the host scripts define under `name`, looking from the
 /// most recently loaded back, then in the `shared` table, where any
 /// script may publish a function on purpose, then in the shared API; nil
-/// when none does. How the engine finds a host script's function by name, as
-/// call_script_function and the on_collision and on_anim_event fallbacks
-/// do. Inside a protected call.
+/// when none does. How the engine finds a host script's function by name,
+/// as the on_collision and on_anim_event fallbacks do. Inside a protected
+/// call.
 void push_host_global(lua_State *state, const char *name) noexcept;
 
 /// Pushes the namespace the console and debugger evaluations run in when
@@ -54,10 +54,6 @@ void push_console_namespace(lua_State *state) noexcept;
 /// call stack runs in, and returns true; false, with nothing pushed, when
 /// there is no such function or it reads no globals.
 bool push_running_namespace(lua_State *state, int level) noexcept;
-
-/// Sets the global `engine` to a writable copy of the read-only one, for
-/// allow_engine_stubs_for_tests. Inside a protected call.
-void replace_engine_with_writable_copy(lua_State *state) noexcept;
 
 /// Makes the namespace on top of the stack the one the Lua function at
 /// `functionIndex` reads and writes its globals in, and pops it. False,

@@ -139,6 +139,9 @@ engine_add_module_library(engine_editor
     engine_runtime
     engine_renderer
 )
+
+engine_add_test_hooks(engine_editor)
+
 # The editor's ImGui renderer is the bgfx one (imgui_impl_bgfx.cpp,
 # using bgfx's embedded ocornut-imgui shaders) — bgfx is the engine's
 # only render backend.

@@ -10,6 +10,7 @@
 #include "../test_harness.h"
 #include "editor_console_capture.h"
 #include "editor_session.h"
+#include "editor_test_hooks.h"
 #include "engine/core/diagnostic.h"
 #include "engine/core/logging.h"
 #include "engine/editor/editor.h"
@@ -528,9 +529,9 @@ void check_failed_editor_init_does_not_poison_capture_retry() noexcept {
   // system is needed.
   alignas(std::max_align_t) static char fakeWindow[512] = {};
 
-  editor_set_initialize_failure_for_tests(true);
+  inject_editor_initialize_failure(true);
   const bool initResult = initialize_editor(&fakeWindow[0]);
-  editor_set_initialize_failure_for_tests(false);
+  inject_editor_initialize_failure(false);
   check(!initResult, "forced editor initialization fails");
 
   // The core restart that follows a failed editor bootstrap: logging goes

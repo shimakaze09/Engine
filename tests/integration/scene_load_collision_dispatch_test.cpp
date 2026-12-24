@@ -16,8 +16,10 @@
 #include <memory>
 #include <new>
 
+#include "../physics_step.h"
 #include "editor_play_mode.h"
 #include "editor_session.h"
+
 #include "engine/content/asset_catalog.h"
 #include "engine/core/logging.h"
 #include "engine/core/service_locator.h"
@@ -31,6 +33,7 @@
 #include "engine/runtime/service_registry.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 namespace {
 
@@ -110,7 +113,7 @@ bool run_contact_frame(engine::runtime::World &world) noexcept {
   world.begin_update_phase();
   const bool stepped =
       world.update_transforms_range(0U, world.transform_count()) &&
-      engine::runtime::step_physics(world, kFixedDt) &&
+      engine::tests::step_physics(world, kFixedDt) &&
       engine::runtime::resolve_collisions(world, kFixedDt);
   world.commit_update_phase();
   world.begin_render_prep_phase();

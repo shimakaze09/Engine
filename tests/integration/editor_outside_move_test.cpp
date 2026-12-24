@@ -61,8 +61,7 @@ using namespace engine::editor;
 engine::tests::TestContext g_tests{};
 
 constexpr const char *kProject = "editor_outside_move_project";
-constexpr const char *kStateFolder = "editor_outside_move_state";
-constexpr const char *kRecentFolder = "editor_outside_move_recent";
+constexpr const char *kUserFolder = "editor_outside_move_user";
 /// The editor's clock, moved on by the frames the test runs.
 std::uint64_t g_nowNs = 1U;
 /// The bridge the editor registers, which this run's own stands in for.
@@ -420,13 +419,10 @@ void run_checks() {
   g_tests.check(
       engine::core::log_register_sink(&count_packer_line, &packerLines),
       "watch the log");
-  // The panel's own state goes beside the project, not to the developer's.
-  content_browser_state_set_directory_override_for_tests(kStateFolder);
   content_browser_state_reset();
   content_browser_state_load_once();
-  engine::tests::RecentScenesGuard recent;
   std::unique_ptr<rt::World> world(new (std::nothrow) rt::World());
-  if ((world == nullptr) || !recent.arm(kRecentFolder)) {
+  if (world == nullptr) {
     g_tests.fail("set up a world for the scene");
     return;
   }
@@ -445,10 +441,8 @@ void run_checks() {
   engine::core::log_unregister_sink(&keep_gone_line, &gone);
   g_tests.check(packerLines == 1, "the missing packer is said once");
   editor_set_world(nullptr);
-  g_tests.check(recent.disarm(), "the real recent-scenes file is untouched");
   reset_material_editor();
   content_browser_state_reset();
-  content_browser_state_set_directory_override_for_tests("");
   engine::core::log_unregister_sink(&count_packer_line, &packerLines);
 }
 
@@ -487,9 +481,7 @@ int main() {
   static_cast<void>(engine::tests::set_environment(
       "ENGINE_ASSET_PACKER", "editor_outside_move_project/no_packer_here"));
   std::error_code ec{};
-  for (const char *folder : {kProject, kStateFolder, kRecentFolder}) {
-    fs::remove_all(folder, ec);
-  }
+  fs::remove_all(kProject, ec);
   if (!write_text("level/stone.mat",
                   "{\"version\": 4, \"roughness\": 0.5}\n") ||
       !write_text("level/statue.gltf", "{}\n") ||
@@ -502,8 +494,16 @@ int main() {
     g_tests.fail("the editor registers its bridge");
     return g_tests.finish("editor outside move tests");
   }
+  // The panel's own state and Recent Scenes go beside the project, not to
+  // the developer's.
+  engine::tests::RecentScenesGuard recent;
+  if (!recent.arm(kUserFolder)) {
+    g_tests.fail("keep the run's per-user data apart");
+    return g_tests.finish("editor outside move tests");
+  }
   run_engine();
-  for (const char *folder : {kProject, kStateFolder, kRecentFolder}) {
+  g_tests.check(recent.disarm(), "the real recent-scenes file is untouched");
+  for (const char *folder : {kProject, kUserFolder}) {
     fs::remove_all(folder, ec);
   }
   return g_tests.finish("editor outside move tests");

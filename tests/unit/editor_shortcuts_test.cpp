@@ -22,6 +22,7 @@
 #include "editor_scene_query.h"
 #include "editor_session.h"
 #include "editor_shortcuts.h"
+#include "editor_stored_preferences.h"
 
 #include "imgui_internal.h"
 
@@ -31,6 +32,7 @@
 #include "engine/editor/editor.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
+#include "platform_file_dialogs_test_hooks.h"
 
 #include "../test_harness.h"
 
@@ -289,7 +291,6 @@ void check_focus_scope(engine::tests::TestContext &t, World &world) noexcept {
   t.check(perform_scene_new(), "fresh scene");
   const Entity kept = add_named(world, "Kept");
   select_entity(kept, false);
-  entity_clipboard_clear();
   const std::size_t before = world.alive_entity_count();
 
   for (const char *panel : {kAssetsWindow, kLogWindow, kInspectorWindow}) {
@@ -342,7 +343,6 @@ void check_focus_scope(engine::tests::TestContext &t, World &world) noexcept {
   t.check(world.alive_entity_count() == before + 1U,
           "Undo works from any panel");
   focus_panel(kSceneViewWindow);
-  entity_clipboard_clear();
 }
 
 void check_blocked_contexts(engine::tests::TestContext &t,
@@ -511,6 +511,11 @@ void load_section(const char *lines) noexcept {
   ImGui::LoadIniSettingsFromMemory(text, std::strlen(text));
 }
 
+/// Whether the preferences stored now have `line`.
+bool stores(const char *line) {
+  return engine::tests::stored_preferences().find(line) != std::string::npos;
+}
+
 /// A rebinding moves the action to its new chord; one that collides is
 /// refused and names the holder. Rebound chords travel through the
 /// preferences section as Shortcut.<id>=<chord> lines. Reading them back
@@ -551,17 +556,15 @@ void check_rebinding(engine::tests::TestContext &t, World &world) noexcept {
               (conflict == EditorAction::SaveScene),
           "a chord Save holds is refused, naming Save");
 
-  char section[2048] = {};
-  t.check((engine::editor::editor_preferences_section(section,
-                                                      sizeof(section)) > 0U) &&
-              (std::strstr(section, "Shortcut.edit.duplicate=Ctrl+Alt+D\n") !=
-               nullptr) &&
-              (std::strstr(section, "Shortcut.edit.undo") == nullptr),
+  std::string section = engine::tests::stored_preferences();
+  t.check((section.find("Shortcut.edit.duplicate=Ctrl+Alt+D\n") !=
+           std::string::npos) &&
+              (section.find("Shortcut.edit.undo") == std::string::npos),
           "only the rebound action is saved, with its saved names");
 
   // The saved section reads back to the same table.
   reset_editor_shortcuts();
-  ImGui::LoadIniSettingsFromMemory(section, std::strlen(section));
+  ImGui::LoadIniSettingsFromMemory(section.c_str(), section.size());
   bool sameTable = true;
   for (std::size_t i = 0U; i < editor_shortcut_count(); ++i) {
     const EditorShortcut &row = editor_shortcut_at(i);
@@ -616,13 +619,11 @@ void check_rebinding(engine::tests::TestContext &t, World &world) noexcept {
   reset_editor_shortcuts();
   t.check(rebind_editor_action(EditorAction::Duplicate, 0, nullptr),
           "remove Duplicate's shortcut");
-  t.check(
-      (engine::editor::editor_preferences_section(section, sizeof(section)) >
-       0U) &&
-          (std::strstr(section, "Shortcut.edit.duplicate=None\n") != nullptr),
-      "a removed shortcut is saved as None");
+  section = engine::tests::stored_preferences();
+  t.check(section.find("Shortcut.edit.duplicate=None\n") != std::string::npos,
+          "a removed shortcut is saved as None");
   reset_editor_shortcuts();
-  ImGui::LoadIniSettingsFromMemory(section, std::strlen(section));
+  ImGui::LoadIniSettingsFromMemory(section.c_str(), section.size());
   t.check(editor_shortcut(EditorAction::Duplicate).chord == 0,
           "a removed shortcut stays removed");
   count = world.alive_entity_count();
@@ -647,11 +648,7 @@ void check_gizmo_space(engine::tests::TestContext &t) noexcept {
   t.check(session.gizmoWorldSpace, "X switches the handles to world axes");
   tap(ImGuiMod_Ctrl | ImGuiKey_X);
   t.check(session.gizmoWorldSpace, "Ctrl+X is not X");
-  char section[2048] = {};
-  t.check((engine::editor::editor_preferences_section(section,
-                                                      sizeof(section)) > 0U) &&
-              (std::strstr(section, "GizmoSpace=World\n") != nullptr),
-          "world axes are saved");
+  t.check(stores("GizmoSpace=World\n"), "world axes are saved");
   load_section("GizmoSpace=Local\n");
   t.check(!session.gizmoWorldSpace, "a stored Local is applied");
   tap(ImGuiKey_X);
@@ -666,11 +663,7 @@ void check_gizmo_space(engine::tests::TestContext &t) noexcept {
 void check_grid_preference(engine::tests::TestContext &t) noexcept {
   engine::editor::EditorSession &session = engine::editor::editor_session();
   session.showGrid = true;
-  char section[2048] = {};
-  t.check((engine::editor::editor_preferences_section(section,
-                                                      sizeof(section)) > 0U) &&
-              (std::strstr(section, "ShowGrid=1\n") != nullptr),
-          "a shown grid is saved");
+  t.check(stores("ShowGrid=1\n"), "a shown grid is saved");
   load_section("ShowGrid=0\n");
   t.check(!session.showGrid, "a stored hidden grid is applied");
   load_section("ShowGrid=yes\n");
@@ -687,11 +680,7 @@ void check_stats_preference(engine::tests::TestContext &t) noexcept {
           "the stats overlay is off by default");
   t.check(engine::core::cvar_set_bool("r_showStats", true),
           "the stats cvar is set");
-  char section[2048] = {};
-  t.check((engine::editor::editor_preferences_section(section,
-                                                      sizeof(section)) > 0U) &&
-              (std::strstr(section, "ShowStats=1\n") != nullptr),
-          "a shown overlay is saved");
+  t.check(stores("ShowStats=1\n"), "a shown overlay is saved");
   load_section("ShowStats=0\n");
   t.check(!engine::core::cvar_get_bool("r_showStats", true),
           "a stored hidden overlay is applied");
@@ -720,12 +709,9 @@ void check_flying(engine::tests::TestContext &t) noexcept {
 
   session.editorCamera.flySpeed = 5.0F * 1.2F * 1.2F * 1.2F;
   const float saved = session.editorCamera.flySpeed;
-  char section[2048] = {};
-  t.check(engine::editor::editor_preferences_section(section, sizeof(section)) >
-              0U,
-          "the section is written");
+  std::string section = engine::tests::stored_preferences();
   session.editorCamera.flySpeed = 1.0F;
-  ImGui::LoadIniSettingsFromMemory(section, std::strlen(section));
+  ImGui::LoadIniSettingsFromMemory(section.c_str(), section.size());
   t.check(session.editorCamera.flySpeed == saved,
           "the fly speed reads back exactly");
   load_section("CameraSpeed=500\n");
@@ -756,11 +742,9 @@ void check_flying(engine::tests::TestContext &t) noexcept {
 
   // The Scene view's icon size saves and reads back the same way.
   session.iconScale = 1.75F;
-  t.check(engine::editor::editor_preferences_section(section, sizeof(section)) >
-              0U,
-          "the section is written with the icon size");
+  section = engine::tests::stored_preferences();
   session.iconScale = 1.0F;
-  ImGui::LoadIniSettingsFromMemory(section, std::strlen(section));
+  ImGui::LoadIniSettingsFromMemory(section.c_str(), section.size());
   t.check(session.iconScale == 1.75F, "the icon size reads back exactly");
   load_section("IconScale=9\n");
   t.check(session.iconScale == engine::editor::kMaxSceneIconScale,
@@ -805,7 +789,7 @@ int main() {
   engine::tests::RecentScenesGuard recentGuard;
   std::error_code ec{};
   std::filesystem::create_directories(kScratchRoot, ec);
-  if (ec || !recentGuard.arm("assets/engine_editor_shortcuts_test/recent")) {
+  if (ec || !recentGuard.arm("editor_shortcuts_user")) {
     return 98;
   }
   engine::core::platform_set_scripted_file_dialogs(true);

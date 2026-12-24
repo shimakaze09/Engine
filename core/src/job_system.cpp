@@ -17,6 +17,10 @@
 #include <new>
 #include <thread>
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "job_system_test_hooks.h"
+#endif
+
 namespace engine::core {
 
 namespace {
@@ -765,10 +769,11 @@ bool initialize_job_system(std::uint32_t workerCount,
 /// Shuts down the owning system for job system.
 void shutdown_job_system() noexcept { g_jobSystem.shutdown(); }
 
-/// Returns whether is job system initialized.
+#if defined(ENGINE_TEST_HOOKS)
 bool is_job_system_initialized() noexcept {
   return g_jobSystem.is_initialized();
 }
+#endif
 
 /// Begins the requested operation or profiling range for frame graph.
 bool begin_frame_graph() noexcept { return g_jobSystem.begin_graph(); }

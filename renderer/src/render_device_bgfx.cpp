@@ -14,8 +14,6 @@
 // uploads copy through bgfx transient memory (bgfx's required ownership
 // model — that allocation is bgfx-internal and unavoidable here).
 
-#include "render_device_bgfx.h"
-
 #include "engine/core/cvar.h"
 #include "engine/core/fatal_exit.h"
 #include "engine/core/logging.h"
@@ -846,13 +844,6 @@ const RenderDevice *render_device() noexcept {
   return &device_context().device;
 }
 
-namespace {
-
-/// The one pending readback request; empty when none is pending.
-char g_requestedScreenshotPath[512] = {};
-
-} // namespace
-
 bool request_screenshot(const char *path,
                         const ScreenshotRegion *region) noexcept {
   const BgfxDeviceContext &ctx = device_context();
@@ -887,23 +878,7 @@ ScreenshotResult last_screenshot_result() noexcept {
   return g_screenshotResult;
 }
 
-bool render_device_bgfx_request_screenshot(const char *path) noexcept {
-  if (path == nullptr) {
-    return false;
-  }
-  const std::size_t length = std::strlen(path);
-  if ((length == 0U) || (length >= sizeof(g_requestedScreenshotPath))) {
-    return false;
-  }
-  std::memcpy(g_requestedScreenshotPath, path, length + 1U);
-  return true;
-}
-
-std::size_t render_device_bgfx_live_staging_blocks() noexcept {
-  return device_context().liveStagingBlocks;
-}
-
-void render_device_bgfx_frame() noexcept {
+void present_render_device() noexcept {
   BgfxDeviceContext &ctx = device_context();
   if (!ctx.initialized || (ctx.mode != BgfxBackendMode::Bgfx)) {
     return;
@@ -911,10 +886,7 @@ void render_device_bgfx_frame() noexcept {
   // Captures held from the last frame go first, so the ones made in this
   // frame are not submitted with it on a backend that reads one behind.
   submit_held_captures();
-  if (g_requestedScreenshotPath[0] != '\0') {
-    submit_capture(g_requestedScreenshotPath);
-    g_requestedScreenshotPath[0] = '\0';
-  } else {
+  if (!submit_test_capture()) {
     // A public request goes to bgfx with the frame after it was made, and
     // is given up, with a log line, if its pixels never come back.
     std::lock_guard<std::mutex> lock(g_screenshotMutex);
@@ -953,7 +925,5 @@ void render_device_bgfx_frame() noexcept {
   // The next frame's begin_frame applies any drawable or vsync change.
   reset_views();
 }
-
-void present_render_device() noexcept { render_device_bgfx_frame(); }
 
 } // namespace engine::renderer

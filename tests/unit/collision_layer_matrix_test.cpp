@@ -16,6 +16,8 @@
 #include <new>
 #include <vector>
 
+#include "../physics_step.h"
+
 #include "engine/content/project_document.h"
 #include "engine/math/vec3.h"
 #include "engine/physics/physics.h"
@@ -184,7 +186,7 @@ float bullet_x(const CollisionLayerMatrix &matrix) noexcept {
   static_cast<void>(world->add_rigid_body(wall, wallBody));
 
   world->begin_update_phase();
-  engine::runtime::step_physics(*world, 1.0F / 60.0F);
+  engine::tests::step_physics(*world, 1.0F / 60.0F);
   engine::runtime::resolve_collisions(*world);
   world->commit_update_phase();
   world->begin_render_prep_phase();

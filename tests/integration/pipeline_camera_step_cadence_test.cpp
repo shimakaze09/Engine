@@ -13,6 +13,7 @@
 // several, on any machine: nothing here depends on timing.
 
 #include "../asset_root.h"
+#include "../cvar_int.h"
 #include "engine/core/cvar.h"
 #include "engine/core/engine_stats.h"
 #include "engine/core/job_system.h"
@@ -245,8 +246,8 @@ int check_with_workers(std::uint32_t workers) noexcept {
       pipeline.teardown();
       return 3;
     }
-    static_cast<void>(engine::core::cvar_set_int("r_vsync", 0));
-    static_cast<void>(engine::core::cvar_set_int("r_max_fps", 0));
+    static_cast<void>(engine::tests::set_cvar_int("r_vsync", 0));
+    static_cast<void>(engine::tests::set_cvar_int("r_max_fps", 0));
 
     // Short frames: half a step each, so they alternate between no step
     // and one. Long frames: two and a half steps each, so every one runs

@@ -23,6 +23,7 @@
 #include <system_error>
 #include <vector>
 
+#include "../asset_labels_equal.h"
 #include "../test_harness.h"
 #include "engine/content/asset_sidecar.h"
 #include "engine/core/logging.h"
@@ -632,7 +633,7 @@ void test_labels(engine::tests::TestContext &ctx) noexcept {
   ct::AssetSidecar read{};
   ctx.check((ct::read_asset_sidecar(asset.c_str(), &read) ==
              ct::SidecarReadResult::Ok) &&
-                (read.labels == sidecar.labels),
+                engine::tests::labels_equal(read.labels, sidecar.labels),
             "the labels read back as written");
 
   // A label in the author's own script (角色, "character") is written as its
@@ -648,7 +649,7 @@ void test_labels(engine::tests::TestContext &ctx) noexcept {
                  std::string::npos) &&
                 (ct::read_asset_sidecar(asset.c_str(), &cjkRead) ==
                  ct::SidecarReadResult::Ok) &&
-                (cjkRead.labels == cjk.labels),
+                engine::tests::labels_equal(cjkRead.labels, cjk.labels),
             "a CJK label is written as UTF-8 and reads back as written");
 
   // Labels and import settings live side by side and survive each other.
@@ -658,8 +659,8 @@ void test_labels(engine::tests::TestContext &ctx) noexcept {
   ctx.check(ct::write_asset_sidecar(asset.c_str(), sidecar) &&
                 (ct::read_asset_sidecar(asset.c_str(), &both) ==
                  ct::SidecarReadResult::Ok) &&
-                (both.labels == sidecar.labels) && both.hasMeshImport &&
-                (both.meshImport == sidecar.meshImport),
+                engine::tests::labels_equal(both.labels, sidecar.labels) &&
+                both.hasMeshImport && (both.meshImport == sidecar.meshImport),
             "labels and import settings round-trip together");
 
   // Sixteen labels of the longest length fit the document.
@@ -677,7 +678,7 @@ void test_labels(engine::tests::TestContext &ctx) noexcept {
                 ct::write_asset_sidecar(asset.c_str(), full) &&
                 (ct::read_asset_sidecar(asset.c_str(), &fullRead) ==
                  ct::SidecarReadResult::Ok) &&
-                (fullRead.labels == full.labels),
+                engine::tests::labels_equal(fullRead.labels, full.labels),
             "sixteen 31-character labels fit and round-trip; a seventeenth "
             "is refused");
 

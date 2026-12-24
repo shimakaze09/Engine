@@ -7,6 +7,8 @@
 // shutdown_logging must drop leaked sink registrations so a dead sink is
 // never dispatched to after re-initialization.
 
+#include "../cvar_int.h"
+
 #include "engine/core/bootstrap.h"
 #include "engine/core/console.h"
 #include "engine/core/cvar.h"
@@ -38,7 +40,7 @@ void check_cvar_lifecycle() {
   CHECK(engine::core::initialize_core(headless_config()), "core init 1");
   CHECK(engine::core::cvar_register_int("test_m4_cvar", 5, "M4 test cvar"),
         "first registration succeeds");
-  CHECK(engine::core::cvar_set_int("test_m4_cvar", 9), "set to non-default");
+  CHECK(engine::tests::set_cvar_int("test_m4_cvar", 9), "set to non-default");
   CHECK(engine::core::cvar_get_int("test_m4_cvar") == 9, "value stuck");
   engine::core::shutdown_core();
 

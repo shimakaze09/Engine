@@ -7,6 +7,7 @@
 // the Game view at once. Before this the editor had one viewport that
 // changed owner on Play.
 
+#include "command_buffer_test_hooks.h"
 #include "engine/core/cvar.h"
 #include "engine/engine.h"
 #include "engine/math/quat.h"
@@ -17,6 +18,7 @@
 #include "engine/runtime/world.h"
 
 #include "../asset_root.h"
+#include "../cvar_int.h"
 #include "../test_harness.h"
 
 #include <cmath>
@@ -137,7 +139,7 @@ int main() {
     engine::runtime::set_editor_bridge(nullptr);
     return 2;
   }
-  static_cast<void>(engine::core::cvar_set_int("r_max_fps", 0));
+  static_cast<void>(engine::tests::set_cvar_int("r_max_fps", 0));
 
   {
     engine::EnginePipeline pipeline;

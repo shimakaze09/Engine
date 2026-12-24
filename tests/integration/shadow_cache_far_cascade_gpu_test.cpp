@@ -34,6 +34,7 @@
 //                    takes effect;
 //   after-vsync-off  a settled frame on which a reset turning vsync off
 //                    takes effect, as the fixture's does.
+#include "../cvar_int.h"
 #include "../gpu_scene_fixture.h"
 
 #include <cmath>
@@ -162,14 +163,14 @@ bool reach_first_render_frame(engine::EnginePipeline &pipeline) noexcept {
     if (!settle_frames(pipeline, 8)) {
       return false;
     }
-    checked(engine::core::cvar_set_int("r_vsync", 1), "r_vsync");
+    checked(engine::tests::set_cvar_int("r_vsync", 1), "r_vsync");
     return true;
   case FirstRender::AfterVsyncOff:
-    checked(engine::core::cvar_set_int("r_vsync", 1), "r_vsync");
+    checked(engine::tests::set_cvar_int("r_vsync", 1), "r_vsync");
     if (!settle_frames(pipeline, 8)) {
       return false;
     }
-    checked(engine::core::cvar_set_int("r_vsync", 0), "r_vsync");
+    checked(engine::tests::set_cvar_int("r_vsync", 0), "r_vsync");
     return true;
   }
   return false;

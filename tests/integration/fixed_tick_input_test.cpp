@@ -10,11 +10,12 @@
 // frame and at three; both must count one press, and both must have run
 // the same number of steps.
 
-#include "../script_host.h"
 #include "../asset_root.h"
+#include "../script_host.h"
 #include "engine/engine.h"
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/scripting/bindable_api.h"
+#include "engine_pipeline_test_hooks.h"
 
 #include <SDL3/SDL.h>
 
@@ -105,7 +106,8 @@ Counts run(int stepsPerFrame, int totalSteps) noexcept {
   Counts counts{};
   engine::EnginePipeline pipeline;
   if (!pipeline.initialize(0U) ||
-      (engine::tests::attach_script_host(*pipeline.world(), kScriptPath) ==
+      (engine::tests::attach_script_host(
+           *engine::EnginePipelineTestAccess::world(pipeline), kScriptPath) ==
        engine::runtime::kInvalidEntity)) {
     pipeline.teardown();
     return counts;

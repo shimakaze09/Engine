@@ -29,6 +29,7 @@
 #include <system_error>
 
 #include "../unit/editor_scene_document_fixture.h"
+#include "../user_data_folder.h"
 #include "editor_asset_documents.h"
 #include "editor_asset_index.h"
 #include "editor_asset_move.h"
@@ -66,7 +67,7 @@ using namespace engine::editor;
 engine::tests::TestContext g_tests{};
 
 constexpr const char *kProject = "editor_open_asset_move_project";
-constexpr const char *kStateFolder = "editor_open_asset_move_state";
+constexpr const char *kUserFolder = "editor_open_asset_move_user";
 constexpr const char *kRecentFolder = "editor_open_asset_move_recent";
 constexpr const char *kMount = "assets/";
 
@@ -142,7 +143,6 @@ std::string crate_text(const std::string &parent) {
 bool write_project() {
   std::error_code ec{};
   fs::remove_all(kProject, ec);
-  fs::remove_all(kStateFolder, ec);
   fs::create_directories(on_disk("assets/looks"), ec);
   fs::create_directories(on_disk("assets/scripts"), ec);
   const bool parents = write_text("assets/looks/base.mat",
@@ -575,8 +575,6 @@ bool bridge_is_playing() noexcept { return false; }
 bool bridge_is_paused() noexcept { return false; }
 
 void run_checks() {
-  // The panel's own state goes beside the project, not to the developer's.
-  content_browser_state_set_directory_override_for_tests(kStateFolder);
   content_browser_state_reset();
   g_tests.check(rebuild_asset_index(), "index the project");
   check_moves();
@@ -589,7 +587,6 @@ void run_checks() {
   check_panel_folders();
   check_scenes();
   content_browser_state_reset();
-  content_browser_state_set_directory_override_for_tests("");
 }
 
 /// Bootstraps the engine on the project and runs the checks.
@@ -631,14 +628,16 @@ void run_engine() {
 int main() {
   static_cast<void>(engine::tests::set_environment("ENGINE_ASSET_PACKER",
                                                    ENGINE_TEST_ASSET_PACKER));
-  if (!write_project()) {
+  // The panel's own state goes beside the project, not to the developer's.
+  engine::tests::UserDataFolder user;
+  if (!user.use_empty(kUserFolder) || !write_project()) {
     g_tests.fail("write the project");
     return g_tests.finish("editor open asset move tests");
   }
   run_engine();
   std::error_code ec{};
   fs::remove_all(kProject, ec);
-  fs::remove_all(kStateFolder, ec);
+  fs::remove_all(kUserFolder, ec);
   fs::remove_all(kRecentFolder, ec);
   return g_tests.finish("editor open asset move tests");
 }

@@ -1,16 +1,20 @@
 // Verifies the memory tracker: per-tag counts, snapshots, the reported
 // flag that separates an unmeasured tag from an empty one, and MemReport.
+// The counts live as long as the process, so the two cases about a tracker
+// nothing has reported to run first, and the others measure differences.
 
 #include <cstdio>
 
 #include "engine/core/mem_tracker.h"
 
-using namespace engine::core;
+#include "../memory_in_use.h"
 
-static bool test_init_zeroes() noexcept {
-  mem_tracker_init();
+using namespace engine::core;
+using engine::tests::memory_in_use;
+
+static bool test_starts_at_zero() noexcept {
   for (std::size_t i = 0U; i < kMemTagCount; ++i) {
-    if (mem_tracker_current_bytes(static_cast<MemTag>(i)) != 0) {
+    if (memory_in_use(static_cast<MemTag>(i)) != 0) {
       return false;
     }
   }
@@ -18,45 +22,49 @@ static bool test_init_zeroes() noexcept {
 }
 
 static bool test_alloc_and_free() noexcept {
-  mem_tracker_init();
+  const std::int64_t before = memory_in_use(MemTag::Physics);
   mem_tracker_alloc(MemTag::Physics, 1024U);
-  if (mem_tracker_current_bytes(MemTag::Physics) != 1024) {
+  if (memory_in_use(MemTag::Physics) - before != 1024) {
     return false;
   }
   mem_tracker_free(MemTag::Physics, 512U);
-  if (mem_tracker_current_bytes(MemTag::Physics) != 512) {
+  if (memory_in_use(MemTag::Physics) - before != 512) {
     return false;
   }
   mem_tracker_free(MemTag::Physics, 512U);
-  if (mem_tracker_current_bytes(MemTag::Physics) != 0) {
+  if (memory_in_use(MemTag::Physics) != before) {
     return false;
   }
   return true;
 }
 
 static bool test_multiple_tags() noexcept {
-  mem_tracker_init();
+  const std::int64_t renderer = memory_in_use(MemTag::Renderer);
+  const std::int64_t audio = memory_in_use(MemTag::Audio);
+  const std::int64_t ecs = memory_in_use(MemTag::ECS);
+  const std::int64_t physics = memory_in_use(MemTag::Physics);
   mem_tracker_alloc(MemTag::Renderer, 2048U);
   mem_tracker_alloc(MemTag::Audio, 4096U);
   mem_tracker_alloc(MemTag::ECS, 8192U);
 
-  if (mem_tracker_current_bytes(MemTag::Renderer) != 2048) {
+  if (memory_in_use(MemTag::Renderer) - renderer != 2048) {
     return false;
   }
-  if (mem_tracker_current_bytes(MemTag::Audio) != 4096) {
+  if (memory_in_use(MemTag::Audio) - audio != 4096) {
     return false;
   }
-  if (mem_tracker_current_bytes(MemTag::ECS) != 8192) {
+  if (memory_in_use(MemTag::ECS) - ecs != 8192) {
     return false;
   }
-  if (mem_tracker_current_bytes(MemTag::Physics) != 0) {
+  if (memory_in_use(MemTag::Physics) != physics) {
     return false;
   }
   return true;
 }
 
 static bool test_snapshot() noexcept {
-  mem_tracker_init();
+  MemTagSnapshot before[kMemTagCount]{};
+  mem_tracker_snapshot(before, kMemTagCount);
   mem_tracker_alloc(MemTag::Scripting, 100U);
   mem_tracker_alloc(MemTag::Scripting, 200U);
   mem_tracker_free(MemTag::Scripting, 50U);
@@ -67,14 +75,17 @@ static bool test_snapshot() noexcept {
     return false;
   }
 
-  const auto &scripting = snaps[static_cast<std::size_t>(MemTag::Scripting)];
-  if (scripting.currentBytes != 250) {
+  constexpr std::size_t kScripting =
+      static_cast<std::size_t>(MemTag::Scripting);
+  const MemTagSnapshot &was = before[kScripting];
+  const MemTagSnapshot &scripting = snaps[kScripting];
+  if (scripting.currentBytes - was.currentBytes != 250) {
     return false;
   }
-  if (scripting.totalAllocated != 300U) {
+  if (scripting.totalAllocated - was.totalAllocated != 300U) {
     return false;
   }
-  if (scripting.totalFreed != 50U) {
+  if (scripting.totalFreed - was.totalFreed != 50U) {
     return false;
   }
   return true;
@@ -105,13 +116,22 @@ static bool test_tag_names() noexcept {
   return true;
 }
 
+/// A tag past the last one is refused: no tag's counts move.
 static bool test_invalid_tag() noexcept {
-  mem_tracker_init();
-  // Should not crash with out-of-range tag
+  MemTagSnapshot before[kMemTagCount]{};
+  mem_tracker_snapshot(before, kMemTagCount);
   mem_tracker_alloc(static_cast<MemTag>(255U), 100U);
-  mem_tracker_free(static_cast<MemTag>(255U), 100U);
-  if (mem_tracker_current_bytes(static_cast<MemTag>(255U)) != 0) {
-    return false;
+  mem_tracker_free(static_cast<MemTag>(255U), 40U);
+  mem_tracker_alloc(MemTag::Count, 100U);
+  mem_tracker_free(MemTag::Count, 40U);
+  MemTagSnapshot after[kMemTagCount]{};
+  mem_tracker_snapshot(after, kMemTagCount);
+  for (std::size_t i = 0U; i < kMemTagCount; ++i) {
+    if ((after[i].currentBytes != before[i].currentBytes) ||
+        (after[i].totalAllocated != before[i].totalAllocated) ||
+        (after[i].totalFreed != before[i].totalFreed)) {
+      return false;
+    }
   }
   return true;
 }
@@ -126,7 +146,6 @@ static bool test_null_snapshot() noexcept {
 /// A tag nothing has reported to reads as unmeasured, not as zero; one
 /// that has reported stays measured after everything is freed (#659).
 static bool test_reported_flag() noexcept {
-  mem_tracker_init();
   MemTagSnapshot snaps[kMemTagCount]{};
   mem_tracker_snapshot(snaps, kMemTagCount);
   for (const MemTagSnapshot &snap : snaps) {
@@ -145,26 +164,30 @@ static bool test_reported_flag() noexcept {
 /// A report holds its bytes for its lifetime, a second report replaces the
 /// first, and release happens exactly once.
 static bool test_mem_report() noexcept {
-  mem_tracker_init();
+  const std::int64_t ecs = memory_in_use(MemTag::ECS);
+  const std::int64_t assets = memory_in_use(MemTag::Assets);
   {
     MemReport report{};
     report.report(MemTag::ECS, 1000U);
-    if (mem_tracker_current_bytes(MemTag::ECS) != 1000) {
+    if (memory_in_use(MemTag::ECS) - ecs != 1000) {
       return false;
     }
     report.report(MemTag::Assets, 300U);
-    if ((mem_tracker_current_bytes(MemTag::ECS) != 0) ||
-        (mem_tracker_current_bytes(MemTag::Assets) != 300)) {
+    if ((memory_in_use(MemTag::ECS) != ecs) ||
+        (memory_in_use(MemTag::Assets) - assets != 300)) {
       return false;
     }
     report.release();
     report.release();
-    if (mem_tracker_current_bytes(MemTag::Assets) != 0) {
+    if (memory_in_use(MemTag::Assets) != assets) {
       return false;
     }
     report.report(MemTag::Assets, 50U);
+    if (memory_in_use(MemTag::Assets) - assets != 50) {
+      return false;
+    }
   }
-  return mem_tracker_current_bytes(MemTag::Assets) == 0;
+  return memory_in_use(MemTag::Assets) == assets;
 }
 
 /// Runs this executable or test program.
@@ -177,13 +200,13 @@ int main() {
     }
   };
 
-  run("test_init_zeroes", test_init_zeroes);
+  run("test_starts_at_zero", test_starts_at_zero);
+  run("test_reported_flag", test_reported_flag);
   run("test_alloc_and_free", test_alloc_and_free);
   run("test_multiple_tags", test_multiple_tags);
   run("test_snapshot", test_snapshot);
   run("test_tag_names", test_tag_names);
   run("test_invalid_tag", test_invalid_tag);
-  run("test_reported_flag", test_reported_flag);
   run("test_mem_report", test_mem_report);
   run("test_null_snapshot", test_null_snapshot);
 

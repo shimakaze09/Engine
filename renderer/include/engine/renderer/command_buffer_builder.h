@@ -67,10 +67,11 @@ constexpr bool draw_key_is_transparent(const DrawKey &key) noexcept {
   return (key.value & kDrawKeyTransparentBit) != 0U;
 }
 
-/// The shading model a key selects, as its raw enumerator value. A key
-/// can carry a value this build has no run for -- the field is 7 bits
-/// wide and kShadingModelCount is smaller -- so a reader validates it
-/// with shading_model_is_valid rather than casting blind.
+/// The program id a key selects (material_program_id): a shading model's
+/// own value for the presets, and a registered program's id past them. A
+/// key can carry an id no program was registered for, so a reader checks it
+/// (shading_program_id_is_addressable, then the program's table) rather than
+/// casting it to a ShadingModel.
 constexpr std::uint8_t draw_key_shading_model(const DrawKey &key) noexcept {
   return static_cast<std::uint8_t>((key.value >> kDrawKeyShadingModelShift) &
                                    kDrawKeyShadingModelMask);

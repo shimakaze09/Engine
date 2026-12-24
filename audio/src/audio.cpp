@@ -2,7 +2,6 @@
 
 #include "engine/audio/audio.h"
 
-#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -11,10 +10,9 @@
 #include <cstring>
 
 #include "audio_budgets.h"
-#include "audio_diagnostics.h"
-#include "engine/core/cvar.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
+#include "engine/core/thread_affinity.h"
 #include "engine/core/vfs.h"
 #include "sound_decode.h"
 #include "sound_handle.h"
@@ -22,8 +20,11 @@
 #include "audio_device_start.h"
 #include "miniaudio_include.h"
 
-#include "engine/core/diagnostic.h"
-#include "engine/core/thread_affinity.h"
+#if defined(ENGINE_TEST_HOOKS)
+#include <atomic>
+
+#include "audio_test_hooks.h"
+#endif
 
 namespace engine::audio {
 
@@ -83,7 +84,6 @@ struct AudioState final {
   ma_engine engine{};
   ma_sound_group musicGroup{};
   ma_sound_group sfxGroup{};
-  float busVolumes[3] = {1.0F, 1.0F, 1.0F};
   SoundEntry sounds[kMaxSounds] = {};
   OneShotInstance oneShots[kMaxOneShotInstances] = {};
   bool musicActive = false;
@@ -92,7 +92,7 @@ struct AudioState final {
 
 AudioState g_audio{};
 
-/// Decoders opened since the process started; playback must open none.
+#if defined(ENGINE_TEST_HOOKS)
 /// Heap allocations the mixer made, counted by its allocation callbacks.
 /// Atomic because miniaudio may allocate from its device thread.
 std::atomic<std::size_t> g_mixerAllocations{0U};
@@ -108,6 +108,8 @@ void *counted_realloc(void *block, std::size_t size, void * /*userData*/) {
 }
 
 void counted_free(void *block, void * /*userData*/) { std::free(block); }
+#endif
+
 /// The one-shot pool's exhaustion warning, once per episode of loaded
 /// sounds: reset when they are all unloaded or audio shuts down.
 bool g_oneShotPoolWarned = false;
@@ -187,9 +189,8 @@ bool valid_play_params(const PlayParams &params) noexcept {
   return true;
 }
 
-/// Rejects enum values outside the declared buses before any array
-/// indexing — AudioBus arrives across the public API boundary and a
-/// caller-forged value would otherwise write past busVolumes.
+/// Rejects enum values outside the declared buses: AudioBus arrives across
+/// the public API boundary, where a caller can forge one.
 bool bus_valid(AudioBus bus) noexcept {
   return static_cast<std::uint8_t>(bus) <=
          static_cast<std::uint8_t>(AudioBus::Sfx);
@@ -384,92 +385,6 @@ void reset_sound_entry(SoundEntry &entry) noexcept {
 
 } // namespace
 
-std::size_t audio_decoder_opens() noexcept { return decoder_open_count(); }
-
-bool audio_sound_format(SoundHandle handle, std::uint32_t *channels,
-                        std::uint32_t *sampleRate,
-                        std::uint64_t *frames) noexcept {
-  const SoundEntry *entry = lookup_sound_entry(handle);
-  if (entry == nullptr) {
-    return false;
-  }
-  if (channels != nullptr) {
-    *channels = entry->channels;
-  }
-  if (sampleRate != nullptr) {
-    *sampleRate = entry->sampleRate;
-  }
-  if (frames != nullptr) {
-    *frames = entry->pcmFrames;
-  }
-  return true;
-}
-
-std::size_t audio_loaded_sound_count() noexcept {
-  std::size_t count = 0U;
-  for (const SoundEntry &entry : g_audio.sounds) {
-    count += entry.active ? 1U : 0U;
-  }
-  return count;
-}
-
-bool audio_music_active() noexcept { return g_audio.musicActive; }
-
-std::size_t audio_mixer_allocations() noexcept {
-  return g_mixerAllocations.load(std::memory_order_relaxed);
-}
-
-bool audio_mix_null_device(std::uint32_t frames, float *peak, float *leftPeak,
-                           float *rightPeak) noexcept {
-  if (!g_audio.initialized || !g_audio.nullDevice) {
-    return false;
-  }
-  // Mixed in fixed chunks into fixed storage, so mixing allocates nothing.
-  constexpr std::uint32_t kChunkFrames = 256U;
-  static float chunk[kChunkFrames * 8U] = {};
-  const ma_uint32 channels = ma_engine_get_channels(&g_audio.engine);
-  if ((channels == 0U) || (channels > 8U)) {
-    return false;
-  }
-  float loudest = 0.0F;
-  float left = 0.0F;
-  float right = 0.0F;
-  std::uint32_t remaining = frames;
-  while (remaining > 0U) {
-    const std::uint32_t count =
-        (remaining < kChunkFrames) ? remaining : kChunkFrames;
-    if (ma_engine_read_pcm_frames(&g_audio.engine, chunk, count, nullptr) !=
-        MA_SUCCESS) {
-      return false;
-    }
-    for (std::uint32_t i = 0U; i < (count * channels); ++i) {
-      loudest = std::fmax(loudest, std::fabs(chunk[i]));
-      if ((i % channels) == 0U) {
-        left = std::fmax(left, std::fabs(chunk[i]));
-      } else if ((i % channels) == 1U) {
-        right = std::fmax(right, std::fabs(chunk[i]));
-      }
-    }
-    remaining -= count;
-  }
-  if (peak != nullptr) {
-    *peak = loudest;
-  }
-  if (leftPeak != nullptr) {
-    *leftPeak = left;
-  }
-  if (rightPeak != nullptr) {
-    *rightPeak = right;
-  }
-  return true;
-}
-
-bool audio_uses_null_device() noexcept {
-  return g_audio.initialized && g_audio.nullDevice;
-}
-
-bool audio_is_initialized() noexcept { return g_audio.initialized; }
-
 /// Initializes the owning system for audio.
 bool initialize_audio(const AudioConfig &audioConfig) noexcept {
   if (g_audio.initialized) {
@@ -479,9 +394,11 @@ bool initialize_audio(const AudioConfig &audioConfig) noexcept {
 
   ma_engine_config config = ma_engine_config_init();
   config.noDevice = audioConfig.nullDevice ? MA_TRUE : MA_FALSE;
+#if defined(ENGINE_TEST_HOOKS)
   config.allocationCallbacks.onMalloc = &counted_malloc;
   config.allocationCallbacks.onRealloc = &counted_realloc;
   config.allocationCallbacks.onFree = &counted_free;
+#endif
   if (audioConfig.nullDevice) {
     // Without a device the engine has no format to take over, so the mix
     // format is fixed here.
@@ -524,9 +441,6 @@ bool initialize_audio(const AudioConfig &audioConfig) noexcept {
     core::log_message(core::LogLevel::Warning, "audio",
                       "bus groups unavailable; routing through the engine");
   }
-  g_audio.busVolumes[0] = 1.0F;
-  g_audio.busVolumes[1] = 1.0F;
-  g_audio.busVolumes[2] = 1.0F;
 
   // Every one-shot voice is made now, so playback never allocates.
   std::size_t voicesMissing = 0U;
@@ -794,8 +708,8 @@ void stop_all() noexcept {
   stop_music();
 }
 
-/// Master volume routes through the Master bus so the stored value,
-/// clamping, and validation stay consistent with set_bus_volume.
+/// Master volume routes through the Master bus so clamping and validation
+/// stay consistent with set_bus_volume.
 void set_master_volume(float volume) noexcept {
   set_bus_volume(AudioBus::Master, volume);
 }
@@ -810,7 +724,6 @@ void set_bus_volume(AudioBus bus, float volume) noexcept {
     return;
   }
   const float clamped = (volume > 0.0F) ? volume : 0.0F;
-  g_audio.busVolumes[static_cast<std::size_t>(bus)] = clamped;
   switch (bus) {
   case AudioBus::Master:
     ma_engine_set_volume(&g_audio.engine, clamped);
@@ -826,13 +739,6 @@ void set_bus_volume(AudioBus bus, float volume) noexcept {
     }
     break;
   }
-}
-
-float bus_volume(AudioBus bus) noexcept {
-  if (!g_audio.initialized || !bus_valid(bus)) {
-    return 1.0F;
-  }
-  return g_audio.busVolumes[static_cast<std::size_t>(bus)];
 }
 
 void set_listener(const math::Vec3 &position, const math::Vec3 &forward,
@@ -1026,5 +932,98 @@ void stop_music() noexcept {
   g_audio.music = ma_sound{};
   g_audio.musicActive = false;
 }
+
+#if defined(ENGINE_TEST_HOOKS)
+
+bool audio_uses_null_device() noexcept {
+  return g_audio.initialized && g_audio.nullDevice;
+}
+
+bool audio_is_initialized() noexcept { return g_audio.initialized; }
+
+float bus_volume(AudioBus bus) noexcept {
+  if (!g_audio.initialized || !bus_valid(bus)) {
+    return 1.0F;
+  }
+  const ma_sound_group *group = bus_group(bus);
+  return (group != nullptr) ? ma_sound_group_get_volume(group)
+                            : ma_engine_get_volume(&g_audio.engine);
+}
+
+bool audio_sound_format(SoundHandle handle, std::uint32_t *channels,
+                        std::uint32_t *sampleRate,
+                        std::uint64_t *frames) noexcept {
+  const SoundEntry *entry = lookup_sound_entry(handle);
+  if (entry == nullptr) {
+    return false;
+  }
+  if (channels != nullptr) {
+    *channels = entry->channels;
+  }
+  if (sampleRate != nullptr) {
+    *sampleRate = entry->sampleRate;
+  }
+  if (frames != nullptr) {
+    *frames = entry->pcmFrames;
+  }
+  return true;
+}
+
+std::size_t audio_loaded_sound_count() noexcept {
+  std::size_t count = 0U;
+  for (const SoundEntry &entry : g_audio.sounds) {
+    count += entry.active ? 1U : 0U;
+  }
+  return count;
+}
+
+bool audio_music_active() noexcept { return g_audio.musicActive; }
+
+std::size_t audio_mixer_allocations() noexcept {
+  return g_mixerAllocations.load(std::memory_order_relaxed);
+}
+
+bool audio_mix_null_device(std::uint32_t frames, float *peak, float *leftPeak,
+                           float *rightPeak) noexcept {
+  if (!g_audio.initialized || !g_audio.nullDevice) {
+    return false;
+  }
+  // Mixed in fixed chunks into fixed storage, so mixing allocates nothing.
+  constexpr std::uint32_t kChunkFrames = 256U;
+  static float chunk[kChunkFrames * 8U] = {};
+  const ma_uint32 channels = ma_engine_get_channels(&g_audio.engine);
+  if ((channels == 0U) || (channels > 8U)) {
+    return false;
+  }
+  float loudest = 0.0F;
+  float sides[2] = {};
+  while (frames > 0U) {
+    const std::uint32_t count = (frames < kChunkFrames) ? frames : kChunkFrames;
+    if (ma_engine_read_pcm_frames(&g_audio.engine, chunk, count, nullptr) !=
+        MA_SUCCESS) {
+      return false;
+    }
+    for (std::uint32_t i = 0U; i < (count * channels); ++i) {
+      const float sample = std::fabs(chunk[i]);
+      loudest = std::fmax(loudest, sample);
+      if ((i % channels) < 2U) {
+        sides[i % channels] = std::fmax(sides[i % channels], sample);
+      }
+    }
+    frames -= count;
+  }
+  if (peak != nullptr) {
+    *peak = loudest;
+  }
+  if (leftPeak != nullptr) {
+    *leftPeak = sides[0];
+  }
+  if (rightPeak != nullptr) {
+    *rightPeak = sides[1];
+  }
+  return true;
+}
+
+#endif
 
 } // namespace engine::audio

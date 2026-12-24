@@ -9,12 +9,14 @@
 #include <memory>
 #include <new>
 
+#include "../physics_step.h"
 #include "../test_harness.h"
 #include "engine/core/service_locator.h"
 #include "engine/runtime/physics_bridge.h"
 #include "engine/runtime/scripting_bridge.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 namespace {
 
@@ -47,7 +49,7 @@ bool write_script_file(const char *contents) noexcept {
 /// Advances one fixed step in the runtime pipeline's phase order.
 bool step_world(rt::World &world) noexcept {
   world.begin_update_phase();
-  const bool ok = rt::step_physics(world, kDt) &&
+  const bool ok = engine::tests::step_physics(world, kDt) &&
                   rt::resolve_collisions(world, kDt);
   world.commit_update_phase();
   world.begin_render_prep_phase();

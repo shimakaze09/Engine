@@ -159,18 +159,6 @@ struct AssetLabels final {
 
   std::array<std::array<char, kMaxLength + 1U>, kMaxCount> names{};
   std::size_t count = 0U;
-
-  friend bool operator==(const AssetLabels &a, const AssetLabels &b) noexcept {
-    if (a.count != b.count) {
-      return false;
-    }
-    for (std::size_t i = 0U; i < a.count; ++i) {
-      if (std::strcmp(a.names[i].data(), b.names[i].data()) != 0) {
-        return false;
-      }
-    }
-    return true;
-  }
 };
 
 /// True when `text` can be an asset label: a core name token of at most

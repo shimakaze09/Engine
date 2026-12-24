@@ -18,6 +18,7 @@
 #include "engine/core/platform.h"
 
 #include "engine/core/logging.h"
+#include "engine/core/test_counter.h"
 #include "engine/core/text_parse.h"
 
 #include <array>
@@ -31,6 +32,10 @@
 #include <cstring>
 #include <mutex>
 #include <system_error>
+
+#if defined(ENGINE_TEST_HOOKS)
+#include "cvar_test_hooks.h"
+#endif
 
 namespace engine::core {
 
@@ -75,10 +80,9 @@ std::mutex g_mutex{};
 // reads as stale afterwards. Starts at 1 so a default-constructed handle
 // (generation 0) never matches a live registry.
 std::atomic<std::uint32_t> g_generation{1U};
-// By-name scans since the last reset; guarded by g_mutex.
-std::size_t g_nameLookups = 0U;
-// Locked string reads since the last reset; guarded by g_mutex.
-std::size_t g_stringReads = 0U;
+// By-name scans, and string reads, which all lock; guarded by g_mutex.
+TestCounter g_nameLookups{};
+TestCounter g_stringReads{};
 
 struct CVarInfoSnapshot final {
   char names[kMaxCVars][kMaxNameLen] = {};
@@ -94,7 +98,7 @@ int find_cvar_unlocked(const char *name) noexcept {
     return -1;
   }
 
-  ++g_nameLookups;
+  g_nameLookups.count();
   for (std::size_t i = 0U; i < g_count; ++i) {
     if (g_entries[i].used && std::strcmp(g_entries[i].name, name) == 0) {
       return static_cast<int>(i);
@@ -110,8 +114,6 @@ void reset_table_unlocked() noexcept {
     entry.clear();
   }
   g_count = 0U;
-  g_nameLookups = 0U;
-  g_stringReads = 0U;
   g_generation.fetch_add(1U, std::memory_order_acq_rel);
 }
 
@@ -300,7 +302,7 @@ float cvar_get_float(const char *name, float fallback) noexcept {
 
 const char *cvar_get_string(const char *name, const char *fallback) noexcept {
   std::lock_guard<std::mutex> lock(g_mutex);
-  ++g_stringReads;
+  g_stringReads.count();
   const int idx = find_cvar_unlocked(name);
   if ((idx < 0) || (entry_type(g_entries[idx]) != CVarType::String)) {
     return fallback;
@@ -316,16 +318,6 @@ bool cvar_set_bool(const char *name, bool value) noexcept {
   std::lock_guard<std::mutex> lock(g_mutex);
   const int idx = find_cvar_unlocked(name);
   if ((idx < 0) || (entry_type(g_entries[idx]) != CVarType::Bool)) {
-    return false;
-  }
-  store_scalar(g_entries[idx], bits_of(value));
-  return true;
-}
-
-bool cvar_set_int(const char *name, int value) noexcept {
-  std::lock_guard<std::mutex> lock(g_mutex);
-  const int idx = find_cvar_unlocked(name);
-  if ((idx < 0) || (entry_type(g_entries[idx]) != CVarType::Int)) {
     return false;
   }
   store_scalar(g_entries[idx], bits_of(value));
@@ -400,7 +392,7 @@ float cvar_get_float(CVarHandle handle, float fallback) noexcept {
 
 const char *cvar_get_string(CVarHandle handle, const char *fallback) noexcept {
   std::lock_guard<std::mutex> lock(g_mutex);
-  ++g_stringReads;
+  g_stringReads.count();
   // Re-checked under the lock: a reset between the caller's liveness check
   // and this lock would otherwise hand back a recycled slot's string.
   const CVarEntry *entry = live_entry(handle);
@@ -421,15 +413,17 @@ std::uint64_t cvar_change_stamp(CVarHandle handle) noexcept {
          entry->serial.load(std::memory_order_acquire);
 }
 
-std::size_t cvar_name_lookup_count() noexcept {
+#if defined(ENGINE_TEST_HOOKS)
+std::uint64_t cvar_name_lookup_count() noexcept {
   std::lock_guard<std::mutex> lock(g_mutex);
-  return g_nameLookups;
+  return g_nameLookups.total();
 }
 
-std::size_t cvar_string_read_count() noexcept {
+std::uint64_t cvar_string_read_count() noexcept {
   std::lock_guard<std::mutex> lock(g_mutex);
-  return g_stringReads;
+  return g_stringReads.total();
 }
+#endif
 
 CVarHandle CVarRef::handle() const noexcept {
   if ((m_name != nullptr) && !cvar_handle_live(m_handle)) {

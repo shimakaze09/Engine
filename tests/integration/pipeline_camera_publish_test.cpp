@@ -10,6 +10,7 @@
 // headless with injected frame deltas, so nothing depends on timing.
 
 #include "../asset_root.h"
+#include "../cvar_int.h"
 #include "engine/core/cvar.h"
 #include "engine/core/engine_stats.h"
 #include "engine/core/simulation_clock.h"
@@ -139,7 +140,7 @@ int main() {
       std::fprintf(stderr, "FAIL: pipeline initialize\n");
       result = 3;
     } else {
-      static_cast<void>(engine::core::cvar_set_int("r_max_fps", 0));
+      static_cast<void>(engine::tests::set_cvar_int("r_max_fps", 0));
       result = check(pipeline);
       pipeline.clear_frame_delta_override();
     }

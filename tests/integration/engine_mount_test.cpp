@@ -10,6 +10,7 @@
 // and an explicit root is used as given whatever ENGINE_ROOT says.
 
 #include "../asset_root.h"
+#include "bootstrap_test_hooks.h"
 #include "engine/core/bootstrap.h"
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"

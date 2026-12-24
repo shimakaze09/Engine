@@ -146,10 +146,6 @@ bool component_clipboard_type(ComponentEditType *outType) noexcept {
   return true;
 }
 
-void component_clipboard_clear() noexcept {
-  g_clipboard = ComponentClipboard{};
-}
-
 bool execute_component_paste_values(const runtime::Entity *targets,
                                     std::size_t count) noexcept {
   if (!g_clipboard.full || !world_is_editable()) {

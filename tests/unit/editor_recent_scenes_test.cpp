@@ -14,6 +14,7 @@
 
 #include "../asset_root.h"
 #include "../test_harness.h"
+#include "../user_data_folder.h"
 #include "editor_scene_document.h"
 #include "engine/core/project_data.h"
 #include "engine/engine.h"
@@ -75,8 +76,10 @@ int main() {
   if (!write_scene(outsideA) || !write_scene(outsideB)) {
     return 3;
   }
-  recent_scenes_set_directory_override_for_tests(
-      (scratch / "lists").string().c_str());
+  engine::tests::UserDataFolder user;
+  if (!user.use_empty(scratch / "user")) {
+    return 5;
+  }
 
   const std::string sample = engine::tests::sample_project_path();
   static engine::ProjectStorage storage{};
@@ -149,8 +152,7 @@ int main() {
   recent_scenes_forget();
   g_tests.check(recent_scene_count() == 3U, "the stored list reads back");
 
-  // Each project reads only its own list, through the production directory.
-  recent_scenes_set_directory_override_for_tests("");
+  // Each project reads only its own list.
   const fs::path projectA = scratch / "project_a";
   const fs::path projectB = scratch / "project_b";
   fs::create_directories(projectA, ec);
@@ -173,10 +175,6 @@ int main() {
           (std::strcmp(recent_scene_at(0U), "samples/playground.scene") == 0),
       "project A reads its own list back");
 
-  char dataDirectory[1024] = {};
-  if (engine::core::project_data_dir(dataDirectory, sizeof(dataDirectory))) {
-    fs::remove(fs::path(dataDirectory) / "editor_recent_scenes.json", ec);
-  }
   recent_scenes_forget();
   engine::shutdown();
   fs::remove_all(scratch, ec);

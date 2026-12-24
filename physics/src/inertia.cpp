@@ -165,14 +165,6 @@ math::Vec3 finish_inverse_inertia(const InertiaAccumulator &accumulator,
                     invert(accumulator.inertia.z));
 }
 
-math::Vec3 inverse_inertia_for_collider(const math::Collider &collider,
-                                        float inverseMass) noexcept {
-  InertiaAccumulator accumulator{};
-  accumulate_collider_inertia(&accumulator, collider,
-                              math::Vec3(0.0F, 0.0F, 0.0F), math::Quat());
-  return finish_inverse_inertia(accumulator, inverseMass);
-}
-
 math::Vec3 apply_inverse_inertia(const math::Vec3 &inverseInertia,
                                  const math::Quat &rotation,
                                  const math::Vec3 &v) noexcept {

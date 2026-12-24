@@ -207,7 +207,6 @@ void check_inspector(World &world) noexcept {
             world.add_collider(donor, collider),
         "an entity and a donor with a collider");
   select_entity(entity, false);
-  component_clipboard_clear();
   const PanelFn inspector = [] { draw_inspector_panel(); };
   settle(inspector);
   check(!has(frame(inspector), "Delete Entity"),
@@ -264,7 +263,6 @@ void check_inspector(World &world) noexcept {
   check((GImGui->OpenPopupStack.Size == 2) && has(text, "Physics"),
         "Add Component lists the categories of what the entity lacks");
   settle(inspector);
-  component_clipboard_clear();
   history.clear();
 }
 

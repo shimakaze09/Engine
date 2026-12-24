@@ -76,10 +76,6 @@ struct FieldMetadata final {
 const FieldMetadata *find_field_metadata(const char *typeName,
                                          const char *fieldName) noexcept;
 
-/// Every field-metadata row in table order, for whole-table audits (the
-/// schema-resolution test); the count is written to outCount.
-const FieldMetadata *field_metadata_rows(std::size_t *outCount) noexcept;
-
 /// Semantic metadata for one persistent component type: how the Inspector
 /// labels its section header and groups it in the Add Component menu.
 struct ComponentMetadata final {
@@ -100,11 +96,6 @@ struct ComponentMetadata final {
 /// ("engine::runtime::Transform", ...); nullptr on a miss (the caller falls
 /// back to the raw C++ type name so no component becomes unlabeled).
 const ComponentMetadata *find_component_metadata(const char *typeName) noexcept;
-
-/// Every component-metadata row in table order, for whole-table audits; the
-/// count is written to outCount.
-const ComponentMetadata *
-component_metadata_rows(std::size_t *outCount) noexcept;
 
 /// Converts a rotation to pitch/yaw/roll degrees for display, using the same
 /// axis convention as math::to_euler (pitch about +X, yaw about +Y, roll

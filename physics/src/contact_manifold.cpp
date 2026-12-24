@@ -175,31 +175,4 @@ void manifold_evict_stale(PhysicsContext &context,
   }
 }
 
-std::size_t manifold_count(const PhysicsContext &context) noexcept {
-  const PhysicsShapeStore *store = context.shapeStore.get();
-  return (store != nullptr) ? store->contactManifoldCount : 0U;
-}
-
-void manifold_reset(PhysicsContext &context) noexcept {
-  PhysicsShapeStore *store = manifold_store(context);
-  if (store == nullptr) {
-    return;
-  }
-  for (std::size_t i = 0U; i < store->contactManifoldCount; ++i) {
-    store->contactManifolds[i] = ContactManifold{};
-  }
-  store->contactManifoldCount = 0U;
-  store->contactManifoldHash.fill(kManifoldSlotEmpty);
-  store->contactManifoldSaturatedFrame = 0U;
-}
-
-const ContactManifold *manifold_get(const PhysicsContext &context,
-                                    std::size_t index) noexcept {
-  const PhysicsShapeStore *store = context.shapeStore.get();
-  if ((store == nullptr) || (index >= store->contactManifoldCount)) {
-    return nullptr;
-  }
-  return &store->contactManifolds[index];
-}
-
 } // namespace engine::physics

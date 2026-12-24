@@ -13,7 +13,7 @@
 #include <iterator>
 
 #include "../test_harness.h"
-#include "audio_diagnostics.h"
+#include "audio_test_hooks.h"
 #include "engine/content/asset_type_table.h"
 #include "engine/core/vfs.h"
 

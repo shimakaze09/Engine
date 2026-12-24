@@ -46,9 +46,9 @@ void clear_lua_coroutines(lua_State *state) noexcept;
 /// with the CURRENT shared debug/sandbox hook before every resume, not just
 /// ones started through engine.start_coroutine. Lua's
 /// lua_newthread already copies hook state from the creating thread, so the
-/// gap the resume wrapper closes is staleness: a thread created before
-/// sandboxing was configured (or before a later reconfiguration) otherwise
-/// keeps running with whatever hook state it was born with. Call once,
+/// gap the resume wrapper closes is staleness: a thread created before the
+/// instruction limit was set, or before it changed, otherwise keeps
+/// running with whatever hook state it was born with. Call once,
 /// immediately after the coroutine library loads, with that library's
 /// table on top of the stack; the table is left on top on return, matching
 /// luaL_requiref's convention of leaving the pop to the caller.

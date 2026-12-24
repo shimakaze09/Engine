@@ -6,6 +6,9 @@
 #include <limits>
 #include <new>
 
+#include "../cvar_int.h"
+#include "../physics_step.h"
+
 #include "engine/core/cvar.h"
 #include "engine/math/quat.h"
 #include "engine/math/vec3.h"
@@ -370,8 +373,8 @@ int test_spring_stiffness_iteration_invariant() noexcept {
     }
     world->end_frame_phase();
     engine::runtime::set_gravity(*world, 0.0F, 0.0F, 0.0F);
-    if (!engine::core::cvar_set_int("physics.solver_iterations",
-                                    iterationCounts[run])) {
+    if (!engine::tests::set_cvar_int("physics.solver_iterations",
+                                     iterationCounts[run])) {
       return 6;
     }
 
@@ -384,7 +387,7 @@ int test_spring_stiffness_iteration_invariant() noexcept {
 
     for (int i = 0; i < 300; ++i) {
       world->begin_update_phase();
-      engine::runtime::step_physics(*world, 1.0F / 60.0F);
+      engine::tests::step_physics(*world, 1.0F / 60.0F);
       physics::solve_constraints(*world, 1.0F / 60.0F);
       world->commit_update_phase();
       world->begin_render_prep_phase();
@@ -408,7 +411,7 @@ int test_spring_stiffness_iteration_invariant() noexcept {
     finalB[run] = tB.position;
     finalDist[run] = vec_distance(tA.position, tB.position);
   }
-  engine::core::cvar_set_int("physics.solver_iterations", 8);
+  engine::tests::set_cvar_int("physics.solver_iterations", 8);
 
   for (int run = 1; run < 3; ++run) {
     if ((transientDist[run] != transientDist[0]) ||
@@ -472,7 +475,7 @@ int test_spring_bodyless_anchor_damps() noexcept {
 
   for (int i = 0; i < 600; ++i) {
     world->begin_update_phase();
-    engine::runtime::step_physics(*world, 1.0F / 60.0F);
+    engine::tests::step_physics(*world, 1.0F / 60.0F);
     physics::solve_constraints(*world, 1.0F / 60.0F);
     world->commit_update_phase();
     world->begin_render_prep_phase();
@@ -597,7 +600,7 @@ int test_hinge_limit_wrap_stop() noexcept {
   double accumulated = 0.0;
   for (int i = 0; i < 300; ++i) {
     world->begin_update_phase();
-    engine::runtime::step_physics(*world, 1.0F / 60.0F);
+    engine::tests::step_physics(*world, 1.0F / 60.0F);
     physics::solve_constraints(*world, 1.0F / 60.0F);
     world->commit_update_phase();
     world->begin_render_prep_phase();

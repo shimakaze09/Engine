@@ -10,6 +10,8 @@
 #include <mutex>
 #include <new>
 
+#include "../streaming_wait.h"
+
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_streaming.h"
 #include "engine/core/cvar.h"
@@ -24,6 +26,7 @@
 #include "engine/runtime/service_registry.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 namespace {
 
@@ -109,7 +112,7 @@ pump_to_terminal(engine::content::AssetStreamingQueue *queue,
         (state == engine::content::LoadingState::Failed)) {
       return state;
     }
-    static_cast<void>(engine::content::wait_for_load(queue, handle, 100U));
+    static_cast<void>(engine::tests::wait_for_load(queue, handle, 100U));
   }
   return engine::content::get_load_state(queue, handle);
 }

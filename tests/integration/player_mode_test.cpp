@@ -23,6 +23,7 @@
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/bindable_api.h"
+#include "engine_pipeline_test_hooks.h"
 
 #include <chrono>
 #include <cstdio>
@@ -231,7 +232,7 @@ int main() {
     }
     // With no bridge, capture_world never ran — the pipeline must expose
     // its world through its own accessor for the test to author into.
-    g_world = pipeline.world();
+    g_world = engine::EnginePipelineTestAccess::world(pipeline);
     CHECK(g_world != nullptr, "pipeline world available without a bridge");
 
     CHECK(ticking_frame(pipeline), "settle frame 1");

@@ -14,6 +14,10 @@
 #include <cstdlib>
 #include <cstring>
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "render_device_bgfx_buffers_test_hooks.h"
+#endif
+
 namespace engine::renderer::bgfx_backend {
 
 using bgfx_detail::bgfx_stride_layout;
@@ -28,21 +32,21 @@ std::uint64_t index_storage_bytes(std::uint32_t sizeBytes) noexcept {
 }
 
 // CPU copies of vertex buffers not yet realized on the GPU (see
-// BgfxBufferRecord::staging), counted on the device context so a leak is
-// observable: shutdown has to free every one still held by a live record.
+// BgfxBufferRecord::staging). A build with the tests counts them, so a leak
+// is observable: shutdown has to free every one a live record still holds.
 void *staging_alloc(std::size_t bytes) noexcept {
   void *block = std::malloc(bytes);
-  if (block != nullptr) {
-    ++device_context().liveStagingBlocks;
-  }
+#if defined(ENGINE_TEST_HOOKS)
+  device_context().liveStagingBlocks += (block != nullptr) ? 1U : 0U;
+#endif
   return block;
 }
 
 void staging_free(void *block) noexcept {
-  if (block != nullptr) {
-    std::free(block);
-    --device_context().liveStagingBlocks;
-  }
+#if defined(ENGINE_TEST_HOOKS)
+  device_context().liveStagingBlocks -= (block != nullptr) ? 1U : 0U;
+#endif
+  std::free(block);
 }
 
 /// Makes `record`'s index storage, uploading `data` when given; false,
@@ -287,3 +291,10 @@ void fill_bgfx_buffer_entries(RenderDevice *device) noexcept {
 }
 
 } // namespace engine::renderer::bgfx_backend
+
+#if defined(ENGINE_TEST_HOOKS)
+std::size_t
+engine::renderer::render_device_bgfx_live_staging_blocks() noexcept {
+  return bgfx_backend::device_context().liveStagingBlocks;
+}
+#endif

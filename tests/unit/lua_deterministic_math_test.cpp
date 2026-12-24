@@ -16,6 +16,7 @@
 #include "engine/math/scalar.h"
 #include "engine/scripting/scripting.h"
 #include "scalar_pinned_words.h"
+#include "scripting_test_hooks.h"
 
 namespace {
 

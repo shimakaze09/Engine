@@ -38,9 +38,11 @@
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 #include "../asset_root.h"
 #include "../test_harness.h"
+#include "../user_data_folder.h"
 
 namespace {
 
@@ -50,7 +52,7 @@ using namespace engine::editor;
 engine::tests::TestContext g_tests{};
 
 constexpr const char *kProject = "editor_asset_selection_project";
-constexpr const char *kStateFolder = "editor_asset_selection_state";
+constexpr const char *kUserFolder = "editor_asset_selection_user";
 
 void check(bool condition, const char *name) noexcept {
   g_tests.check(condition, name);
@@ -79,7 +81,6 @@ bool write_project() {
   constexpr const char *kHeroGuid = "379c998f-6eb1-4d93-b620-eeca50ff1083";
   std::error_code ec{};
   fs::remove_all(kProject, ec);
-  fs::remove_all(kStateFolder, ec);
   const fs::path root(kProject);
   fs::create_directories(root / "looks", ec);
   fs::create_directories(root / "scripts", ec);
@@ -349,8 +350,6 @@ void begin_imgui() {
 }
 
 void run_checks() {
-  // The panel's own state goes beside the project, not to the developer's.
-  content_browser_state_set_directory_override_for_tests(kStateFolder);
   content_browser_state_reset();
   console_capture_initialize();
   begin_imgui();
@@ -361,13 +360,14 @@ void run_checks() {
   ImGui::DestroyContext();
   console_capture_shutdown();
   content_browser_state_reset();
-  content_browser_state_set_directory_override_for_tests("");
 }
 
 } // namespace
 
 int main() {
-  if (!write_project()) {
+  // The panel's own state goes beside the project, not to the developer's.
+  engine::tests::UserDataFolder user;
+  if (!user.use_empty(kUserFolder) || !write_project()) {
     g_tests.fail("write the project");
     return g_tests.finish("editor asset selection tests");
   }
@@ -398,6 +398,6 @@ int main() {
   }
   std::error_code ec{};
   fs::remove_all(kProject, ec);
-  fs::remove_all(kStateFolder, ec);
+  fs::remove_all(kUserFolder, ec);
   return g_tests.finish("editor asset selection tests");
 }

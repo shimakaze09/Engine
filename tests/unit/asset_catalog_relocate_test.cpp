@@ -17,6 +17,7 @@
 #include <system_error>
 #include <vector>
 
+#include "../asset_dependents.h"
 #include "../test_harness.h"
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_identity.h"
@@ -114,10 +115,10 @@ void test_a_relocated_record_keeps_its_id_and_state() {
           (ct::asset_reload_generation(store.get(), texture) == 1U),
       "its identity, what else it holds and its reload generation stay");
   ct::AssetId dependents[2] = {};
-  g_tests.check(
-      (ct::find_asset_dependents(store.get(), texture, dependents, 2U) == 1U) &&
-          (dependents[0] == material),
-      "the material's edge to it still holds");
+  g_tests.check((engine::tests::find_asset_dependents(store.get(), texture,
+                                                      dependents, 2U) == 1U) &&
+                    (dependents[0] == material),
+                "the material's edge to it still holds");
   g_tests.check(ct::asset_id_for_path(store.get(), "kit/b/coin.png") == texture,
                 "the catalog answers the new path with the id it kept");
   g_tests.check(store->generation == generation + 1U,

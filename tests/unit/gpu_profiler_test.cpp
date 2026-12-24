@@ -6,6 +6,7 @@
 // Trace it reaches the editor's Log, and per frame it drowns the log.
 
 #include "engine/renderer/gpu_profiler.h"
+#include "gpu_profiler_test_hooks.h"
 
 #include <cstring>
 

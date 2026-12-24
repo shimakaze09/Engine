@@ -109,15 +109,6 @@ public:
     return m_freeCount + (Capacity - m_highWater);
   }
 
-  /// Number of live entries (diagnostics/tests).
-  std::size_t live_count() const noexcept {
-    std::size_t count = 0U;
-    for (std::size_t slot = 1U; slot < m_highWater; ++slot) {
-      count += m_entries[slot].live ? 1U : 0U;
-    }
-    return count;
-  }
-
   /// Visits every live payload (backend-internal sweeps).
   template <typename Visitor> void for_each_live(Visitor &&visitor) noexcept {
     for (std::size_t slot = 1U; slot < m_highWater; ++slot) {

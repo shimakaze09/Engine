@@ -13,6 +13,7 @@
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
+#include "engine_pipeline_test_hooks.h"
 
 namespace {
 
@@ -162,7 +163,9 @@ bool run_pipeline(std::uint32_t workerThreads, std::uint64_t *outHash,
     engine::runtime::Entity firstBody = engine::runtime::kInvalidEntity;
     engine::runtime::Entity scripted = engine::runtime::kInvalidEntity;
     engine::runtime::World *world = nullptr;
-    if (pipeline.initialize(0U) && ((world = pipeline.world()) != nullptr)) {
+    if (pipeline.initialize(0U) &&
+        ((world = engine::EnginePipelineTestAccess::world(pipeline)) !=
+         nullptr)) {
       engine::runtime::reset_world(*world);
       ok = populate_world(*world, &firstBody, &scripted) &&
            pipeline.set_frame_delta_override(kFrameSeconds);

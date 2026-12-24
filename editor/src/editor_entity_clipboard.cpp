@@ -157,8 +157,6 @@ bool entity_clipboard_copy() noexcept {
 
 bool entity_clipboard_has() noexcept { return g_clipboard.recordCount > 0U; }
 
-void entity_clipboard_clear() noexcept { g_clipboard = EntityClipboard{}; }
-
 bool execute_entity_paste(runtime::Entity parent) noexcept {
   runtime::World *const world = editor_session().world;
   if ((world == nullptr) || !world_is_editable() || !entity_clipboard_has() ||

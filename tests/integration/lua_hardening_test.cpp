@@ -17,6 +17,7 @@
 #include "engine/runtime/scripting_bridge.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 namespace {
 
@@ -76,7 +77,6 @@ struct ScriptingSession final {
       return;
     }
     engine::runtime::bind_scripting_runtime(world.get(), serviceLocator);
-    engine::scripting::set_sandbox_enabled(true);
     ok = true;
   }
 

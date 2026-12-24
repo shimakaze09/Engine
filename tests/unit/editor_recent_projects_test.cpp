@@ -5,6 +5,7 @@
 // and ends at the user's documents.
 
 #include "../test_harness.h"
+#include "../user_data_folder.h"
 #include "editor_recent_projects.h"
 #include "engine/core/local_time.h"
 #include "engine/core/platform.h"
@@ -156,19 +157,16 @@ int main() {
   const fs::path scratch =
       fs::temp_directory_path(ec) / "engine_editor_recent_projects_test";
   fs::remove_all(scratch, ec);
-  fs::create_directories(scratch, ec);
-  if (ec) {
+  engine::tests::UserDataFolder user;
+  if (ec || !user.use_empty(scratch / "user")) {
     t.fail("make a scratch folder");
     return t.finish("editor_recent_projects");
   }
-  recent_lists_set_directory_override_for_tests(
-      (scratch / "store").string().c_str());
   recent_projects_reset();
   check_initials(t);
   check_time_since(t);
   check_location(t, scratch);
   recent_projects_reset();
-  recent_lists_set_directory_override_for_tests("");
   fs::remove_all(scratch, ec);
   return t.finish("editor_recent_projects");
 }

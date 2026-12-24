@@ -24,6 +24,7 @@
 // The profile and its sidecar are written into the asset directory before
 // bootstrap, where the catalogue finds them.
 
+#include "../cvar_int.h"
 #include "../gpu_scene_fixture.h"
 
 #include "engine/content/asset_identity.h"
@@ -229,7 +230,7 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   checked(engine::core::cvar_set_bool("r_fxaa", false), "r_fxaa");
   checked(engine::core::cvar_set_bool("r_auto_exposure", false),
           "r_auto_exposure");
-  checked(engine::core::cvar_set_int("r_tonemap_operator", 3),
+  checked(engine::tests::set_cvar_int("r_tonemap_operator", 3),
           "r_tonemap_operator");
   const Entity camera = add_camera(world);
   if (!author_scene(world) || (camera == kInvalidEntity)) {

@@ -21,6 +21,7 @@
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shader_system.h"
 #include "forward_programs_state.h"
+#include "reflection_probes_test_hooks.h"
 
 #include "../fake_render_device.h"
 
@@ -140,7 +141,6 @@ void reset_renderer() noexcept {
   context.reflectionProbeRequests = {};
   context.reflectionProbeRequestCount = 0U;
   context.reflectionProbeBakeGeneration = 0U;
-  context.activeReflectionProbe.fill(-1);
   context.activeSkyboxTexture = TextureHandle{21U};
   context.backend = BackendState{};
   BackendState &backend = context.backend;
@@ -340,6 +340,16 @@ void test_bakes_follow_what_changed() noexcept {
   CHECK(g_faceCount == 42, "a requested bake captures every probe once");
 }
 
+/// What lights view `id` for a camera at `cameraPosition`, kept as the
+/// view's flush keeps it.
+IblSelection light_view(RenderViewId id, const math::Vec3 &cameraPosition,
+                        const IblSelection &sky) noexcept {
+  const IblSelection chosen =
+      select_view_environment(backend_state(), cameraPosition, sky);
+  record_view_environment(backend_state().views[render_view_index(id)], chosen);
+  return chosen;
+}
+
 /// A view is lit by the baked probe whose box holds its camera, the smaller
 /// box winning, and by the sky otherwise.
 void test_view_selection() noexcept {
@@ -352,16 +362,14 @@ void test_view_selection() noexcept {
   const IblSelection sky = sky_selection();
 
   // Nothing is baked yet: the sky lights every view.
-  IblSelection chosen =
-      select_view_environment(backend_state(), 0U, math::Vec3(), sky);
+  IblSelection chosen = light_view(RenderViewId::Game, math::Vec3(), sky);
   CHECK((chosen.prefiltered == sky.prefiltered) &&
             (active_reflection_probe(RenderViewId::Game) == -1),
         "an unbaked probe does not light a view");
 
   bake_frame();
   bake_frame();
-  chosen = select_view_environment(backend_state(), 0U,
-                                   math::Vec3(1.0F, 0.5F, 0.0F), sky);
+  chosen = light_view(RenderViewId::Game, math::Vec3(1.0F, 0.5F, 0.0F), sky);
   CHECK(active_reflection_probe(RenderViewId::Game) == 1,
         "inside both boxes, the smaller one lights the view");
   CHECK(chosen.available && (chosen.prefiltered != sky.prefiltered) &&
@@ -372,21 +380,18 @@ void test_view_selection() noexcept {
             (chosen.probeCenter.x == 1.0F),
         "its box, projection and intensity reach the shaders");
 
-  chosen = select_view_environment(backend_state(), 0U,
-                                   math::Vec3(-8.0F, 0.0F, 0.0F), sky);
+  chosen = light_view(RenderViewId::Game, math::Vec3(-8.0F, 0.0F, 0.0F), sky);
   CHECK(active_reflection_probe(RenderViewId::Game) == 0,
         "inside only the larger box, the larger one lights it");
 
-  chosen = select_view_environment(backend_state(), 1U,
-                                   math::Vec3(50.0F, 0.0F, 0.0F), sky);
+  chosen = light_view(RenderViewId::Scene, math::Vec3(50.0F, 0.0F, 0.0F), sky);
   CHECK((chosen.prefiltered == sky.prefiltered) &&
             (active_reflection_probe(RenderViewId::Scene) == -1),
         "a probe not baked yet leaves its box to the sky");
   CHECK(active_reflection_probe(RenderViewId::Game) == 0,
         "views choose independently");
 
-  chosen = select_view_environment(backend_state(), 0U,
-                                   math::Vec3(0.0F, 30.0F, 0.0F), sky);
+  chosen = light_view(RenderViewId::Game, math::Vec3(0.0F, 30.0F, 0.0F), sky);
   CHECK((chosen.prefiltered == sky.prefiltered) &&
             (chosen.probeBoxMin.w == 0.0F) && (chosen.probeBoxMax.w == 1.0F) &&
             (active_reflection_probe(RenderViewId::Game) == -1),

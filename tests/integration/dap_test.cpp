@@ -18,6 +18,8 @@
 #include <system_error>
 #include <thread>
 
+#include "dap_server_test_hooks.h"
+#include "engine/core/loopback_socket.h"
 #include "engine/core/service_locator.h"
 #include "engine/core/string_util.h"
 #include "engine/core/vfs.h"
@@ -28,6 +30,7 @@
 #include "engine/runtime/world.h"
 #include "engine/scripting/dap_server.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 #include "../asset_root.h"
 #include "../scripting_clock.h"
@@ -1042,6 +1045,25 @@ bool test_dap_attach_while_stopped() noexcept {
   return ok;
 }
 
+/// Writes a frame can still find the socket's buffer full for.
+int g_fullAnswers = 0;
+bool g_frameBegun = false;
+
+/// Writes as the server does, except that once a frame's first write has
+/// gone out the next g_fullAnswers writes find the buffer full: a stall in
+/// the middle of a frame, where a torn one would show.
+engine::core::SocketSend stalling_send(engine::core::SocketHandle socket,
+                                       const char *bytes, std::size_t size,
+                                       std::size_t *outSent) noexcept {
+  if (g_frameBegun && (g_fullAnswers > 0)) {
+    --g_fullAnswers;
+    *outSent = 0U;
+    return engine::core::SocketSend::Full;
+  }
+  g_frameBegun = true;
+  return engine::core::loopback_send(socket, bytes, size, outSent);
+}
+
 /// Regression for #576 row 1: the client socket is non-blocking, so a
 /// response larger than what the kernel accepts at once used to stop at
 /// the first EAGAIN with a half-written frame on the wire and the
@@ -1087,7 +1109,9 @@ bool test_dap_large_response_never_truncated() noexcept {
   // The reader starts late and drains slowly, and the first three writes
   // are forced to report would-block; the server's send must either wait
   // and finish the frame or close the session.
-  engine::scripting::dap_inject_would_block(3);
+  g_fullAnswers = 3;
+  g_frameBegun = false;
+  engine::scripting::dap_set_send(&stalling_send);
   enum class Outcome { Complete, Closed, Torn, TimedOut };
   Outcome outcome = Outcome::TimedOut;
   std::string received;
@@ -1128,9 +1152,12 @@ bool test_dap_large_response_never_truncated() noexcept {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   reader.join();
+  engine::scripting::dap_set_send(nullptr);
 
   bool ok = false;
-  if (outcome == Outcome::Complete) {
+  if (g_fullAnswers != 0) {
+    std::printf("(%d of the forced stalls never came) ", g_fullAnswers);
+  } else if (outcome == Outcome::Complete) {
     std::size_t entries = 0U;
     for (std::size_t pos = received.find("\"line\":"); pos != std::string::npos;
          pos = received.find("\"line\":", pos + 1U)) {

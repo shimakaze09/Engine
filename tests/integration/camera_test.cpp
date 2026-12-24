@@ -6,6 +6,7 @@
 #include <memory>
 #include <new>
 
+#include "camera_manager_test_hooks.h"
 #include "engine/runtime/camera_component_update.h"
 #include "engine/runtime/camera_manager.h"
 #include "engine/runtime/scene_serializer.h"
@@ -217,7 +218,7 @@ bool test_camera_shake_nonzero_during_and_zero_after() noexcept {
     return false;
   }
 
-  if (cm.shake_count() != 1U) {
+  if (CameraManagerTestAccess::shake_count(cm) != 1U) {
     return false;
   }
 
@@ -225,7 +226,7 @@ bool test_camera_shake_nonzero_during_and_zero_after() noexcept {
   cm.evaluate(0.5F, &evaluated);
 
   // Shake should be expired.
-  if (cm.shake_count() != 0U) {
+  if (CameraManagerTestAccess::shake_count(cm) != 0U) {
     return false;
   }
 
@@ -252,7 +253,7 @@ bool test_multiple_shakes_additive() noexcept {
   cm.add_shake(0.5F, 10.0F, 1.0F, 1.0F);
   cm.add_shake(0.5F, 20.0F, 1.0F, 1.0F);
 
-  if (cm.shake_count() != 2U) {
+  if (CameraManagerTestAccess::shake_count(cm) != 2U) {
     return false;
   }
 
@@ -1098,7 +1099,7 @@ bool test_clear() noexcept {
   if (cm.camera_count() != 0U) {
     return false;
   }
-  if (cm.shake_count() != 0U) {
+  if (CameraManagerTestAccess::shake_count(cm) != 0U) {
     return false;
   }
   return true;

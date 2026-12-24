@@ -41,12 +41,6 @@ void clear_asset_request_queue(AssetRequestQueue *queue) noexcept;
 /// Number of queued transitions.
 std::size_t pending_asset_request_count(const AssetRequestQueue *queue) noexcept;
 
-/// Queued transition `index` counted from the oldest (0); nullptr when
-/// out of range. Read-only inspection for diagnostics and tests; draining
-/// goes through pop_asset_request.
-const AssetRequest *pending_asset_request_at(const AssetRequestQueue *queue,
-                                             std::size_t index) noexcept;
-
 /// Enqueues a transition; false (and a once-per-overflow-episode warning,
 /// droppedRequests counting the total) when the ring is full.
 bool push_asset_request(AssetRequestQueue *queue, AssetRequestType type,

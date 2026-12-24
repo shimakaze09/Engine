@@ -23,6 +23,7 @@
 #include "engine/runtime/content_catalog.h"
 #include "engine/runtime/physics_bridge.h"
 #include "engine/runtime/world.h"
+#include "vfs_test_hooks.h"
 
 #include "../asset_root.h"
 #include "../test_harness.h"

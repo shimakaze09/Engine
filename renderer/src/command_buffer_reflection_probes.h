@@ -25,12 +25,20 @@ void bake_pending_reflection_probe(const OffscreenSceneInputs &inputs,
 
 /// The environment lighting a view whose camera is at `cameraPosition`: the
 /// baked probe whose box holds it (the smallest box, then the lowest
-/// request index), otherwise `skyIbl`. Records the choice for
-/// active_reflection_probe(view `viewIndex`).
+/// request index), otherwise `skyIbl`.
 IblSelection select_view_environment(const BackendState &backend,
-                                     std::size_t viewIndex,
                                      const math::Vec3 &cameraPosition,
                                      const IblSelection &skyIbl) noexcept;
+
+#if defined(ENGINE_TEST_HOOKS)
+/// Keeps which probe request lights `view`, the one `environment` was baked
+/// for, for active_reflection_probe.
+void record_view_environment(RenderViewResources &view,
+                             const IblSelection &environment) noexcept;
+#else
+inline void record_view_environment(RenderViewResources &,
+                                    const IblSelection &) noexcept {}
+#endif
 
 /// Destroys every probe's capture and environment textures.
 void destroy_reflection_probe_resources(BackendState &backend) noexcept;

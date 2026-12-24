@@ -4,7 +4,6 @@
 #pragma once
 
 #include <cstddef>
-#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <new>
@@ -44,12 +43,6 @@ class NothrowBuffer final {
     }
     m_count = count;
     return true;
-  }
-
-  /// Replaces the contents with a copy of values; false and empty on
-  /// allocation failure.
-  [[nodiscard]] bool assign(std::initializer_list<T> values) noexcept {
-    return assign(values.begin(), values.size());
   }
 
   /// Replaces the contents with a copy of count elements starting at

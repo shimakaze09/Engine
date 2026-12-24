@@ -35,16 +35,15 @@
 
 #include "../asset_root.h"
 #include "../gpu_frame_capture.h"
+#include "../user_data_folder.h"
 
 #include <SDL3/SDL.h>
 
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <string>
 #include <system_error>
 #include <vector>
 
@@ -109,31 +108,6 @@ void watch_log(engine::core::LogLevel, const char *, const char *message,
   if (std::strstr(message, "lua error") != nullptr) {
     ++g_scriptErrors;
   }
-}
-
-/// The controller keeps a best time through engine.save_data, which writes
-/// under the per-user save directory. The run gets a profile of its own so
-/// it neither reads nor replaces the developer's.
-bool redirect_user_profile() noexcept {
-  std::error_code ec{};
-  const std::filesystem::path root =
-      std::filesystem::absolute(std::filesystem::path(kSaveRoot), ec);
-  if (ec) {
-    return false;
-  }
-  std::filesystem::remove_all(root, ec);
-  std::filesystem::create_directories(root, ec);
-  if (ec) {
-    return false;
-  }
-  const std::string text = root.string();
-#if defined(_WIN32)
-  return _putenv_s("APPDATA", text.c_str()) == 0;
-#elif defined(__APPLE__)
-  return setenv("HOME", text.c_str(), 1) == 0;
-#else
-  return setenv("XDG_DATA_HOME", text.c_str(), 1) == 0;
-#endif
 }
 
 void remove_files() noexcept {
@@ -479,7 +453,11 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "FAIL: could not locate %s\n", kScene);
     return 1;
   }
-  if (!redirect_user_profile()) {
+  // The controller keeps a best time through engine.save_data, which writes
+  // to the per-user folder: the run has one of its own, so it neither reads
+  // nor replaces the developer's.
+  engine::tests::UserDataFolder profile;
+  if (!profile.use_empty(kSaveRoot)) {
     std::fprintf(stderr, "FAIL: could not prepare the run's files\n");
     remove_files();
     return 1;

@@ -18,6 +18,7 @@
 // After each, the untouched image must match the image with the cascades
 // forced to render again.
 
+#include "../cvar_int.h"
 #include "../gpu_scene_fixture.h"
 
 #include <cstdio>
@@ -184,7 +185,7 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
     return 10;
   }
   for (int toggle = 0; toggle < 4; ++toggle) {
-    checked(engine::core::cvar_set_int("r_vsync", ((toggle % 2) == 0) ? 1 : 0),
+    checked(engine::tests::set_cvar_int("r_vsync", ((toggle % 2) == 0) ? 1 : 0),
             "r_vsync");
     if (!pipeline.execute_frame()) {
       return 11;

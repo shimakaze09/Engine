@@ -183,16 +183,6 @@ const TypeDescriptor *TypeRegistry::find_type(const char *name) const noexcept {
   return nullptr;
 }
 
-std::size_t TypeRegistry::type_count() const noexcept { return typeCount; }
-
-const TypeDescriptor *TypeRegistry::type_at(std::size_t index) const noexcept {
-  if (index >= typeCount) {
-    return nullptr;
-  }
-
-  return &types[index];
-}
-
 std::size_t TypeRegistry::dropped_type_count() const noexcept {
   return droppedTypeCount;
 }

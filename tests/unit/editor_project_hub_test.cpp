@@ -21,7 +21,6 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -29,6 +28,7 @@
 
 #include "../asset_root.h"
 #include "../test_harness.h"
+#include "../user_data_folder.h"
 #include "editor_project_hub.h"
 #include "engine/core/logging.h"
 #include "engine/engine.h"
@@ -66,6 +66,15 @@ std::string hub_frame() {
   ImGui::LogFinish();
   ImGui::Render();
   return text;
+}
+
+/// The line the hub draws now that holds `part`, from `part` on; "" when
+/// it draws none.
+std::string hub_line(const char *part) {
+  const std::string text = hub_frame();
+  const std::size_t at = text.find(part);
+  return (at == std::string::npos) ? std::string{}
+                                   : text.substr(at, text.find('\n', at) - at);
 }
 
 /// The hub's very first frame, under a bar drawn in the same frame, as the
@@ -283,22 +292,21 @@ int main() {
   // The hub's functions need the engine running, not the editor's device
   // objects, which a headless run has no device for.
   engine::runtime::set_editor_bridge(nullptr);
+  std::error_code ec{};
+  const fs::path scratch =
+      fs::temp_directory_path(ec) / "engine_editor_project_hub_test";
+  fs::remove_all(scratch, ec);
+  fs::create_directories(scratch / "projects", ec);
+  engine::tests::UserDataFolder user;
+  if (ec || !user.use_empty(scratch / "user")) {
+    return 4;
+  }
   engine::EngineConfig config{};
   config.core.platform.headless = true;
   engine::configure_without_project(&config);
   if (!engine::bootstrap(config)) {
     return 3;
   }
-  std::error_code ec{};
-  const fs::path scratch =
-      fs::temp_directory_path(ec) / "engine_editor_project_hub_test";
-  fs::remove_all(scratch, ec);
-  fs::create_directories(scratch / "projects", ec);
-  if (ec) {
-    return 4;
-  }
-  recent_lists_set_directory_override_for_tests(
-      (scratch / "store").string().c_str());
   project_hub_reset();
   // A context for the frames the modal and the hub draw.
   IMGUI_CHECKVERSION();
@@ -322,18 +330,18 @@ int main() {
                         "(refused)",
                 "an empty path or a name too long for the buffer is refused");
 
+  // Before any other frame the hub draws.
+  check_first_frame();
+
   // A path that is no project.
   const std::string nowhere = (scratch / "nowhere").string();
-  g_tests.check(
-      !project_hub_open(nowhere.c_str()) &&
-          (std::strstr(project_hub_error(), "no project found") != nullptr),
-      "a path that is no project is refused with the reason");
+  g_tests.check(!project_hub_open(nowhere.c_str()) &&
+                    !hub_line("no project found").empty(),
+                "a path that is no project is refused with the reason");
   g_tests.check(take_switch() == "(none)" &&
                     (recent_list_count(&recent_projects()) == 0U),
                 "and neither switches nor is listed");
-  g_tests.check(std::strstr(project_hub_error(),
-                            "not a directory or a .project document") !=
-                    nullptr,
+  g_tests.check(!hub_line("not a directory or a .project document").empty(),
                 "the reason carries the refusal's detail");
 
   // With a project open the hub is not drawn: the failure is a modal
@@ -353,7 +361,8 @@ int main() {
   static_cast<void>(error_popup_frame());
   const std::string closed = error_popup_frame();
   g_tests.check(
-      !project_hub_open_error_pending() && (project_hub_error()[0] == '\0') &&
+      !project_hub_open_error_pending() &&
+          hub_line("no project found").empty() &&
           (closed.find("Could not open project") == std::string::npos),
       "acknowledging closes it and forgets the reason, so the hub "
       "does not show it later");
@@ -372,19 +381,17 @@ int main() {
   g_tests.check(
       !refused.has_value() && (refused.error().document.reason[0] != '\0') &&
           !project_hub_open(broken.string().c_str()) &&
-          (std::strstr(project_hub_error(),
-                       engine::project_open_failure_text(
-                           engine::ProjectOpenFailureKind::DocumentRefused)) !=
-           nullptr) &&
-          (std::strstr(project_hub_error(), refused.error().document.reason) !=
-           nullptr),
+          !hub_line(engine::project_open_failure_text(
+                        engine::ProjectOpenFailureKind::DocumentRefused))
+               .empty() &&
+          !hub_line(refused.error().document.reason).empty(),
       "a refused document shows the kind and the codec's reason");
   project_hub_acknowledge_error();
 
   // Create and open.
   const std::string location = (scratch / "projects").string();
   g_tests.check(project_hub_create(location.c_str(), "Game") &&
-                    (project_hub_error()[0] == '\0'),
+                    hub_line("The project was not created").empty(),
                 "a project is created from the template");
   const std::string gameFile =
       (fs::path(location) / "Game" / "Game.project").generic_string();
@@ -405,14 +412,14 @@ int main() {
 
   // A refused name creates nothing.
   g_tests.check(!project_hub_create(location.c_str(), "bad/name") &&
-                    (std::strstr(project_hub_error(), "name") != nullptr),
+                    (hub_line("The project was not created: ").find(" name ") !=
+                     std::string::npos),
                 "a name the document refuses is refused with the reason");
   g_tests.check(!fs::exists(fs::path(location) / "bad", ec) &&
                     (take_switch() == "(none)"),
                 "and creates and switches to nothing");
 
   // The screen.
-  check_first_frame();
   const std::string text = hub_frame();
   g_tests.check((text.find("Projects") != std::string::npos) &&
                     (text.find("New Project...") != std::string::npos) &&
@@ -459,7 +466,6 @@ int main() {
   ImGui::DestroyContext();
 
   project_hub_reset();
-  recent_lists_set_directory_override_for_tests("");
   engine::shutdown();
   fs::remove_all(scratch, ec);
   return g_tests.finish("editor_project_hub");

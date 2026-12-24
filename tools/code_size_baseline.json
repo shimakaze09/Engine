@@ -1,22 +1,22 @@
 {
  "files": {
-  "audio/src/audio.cpp": 1030,
+  "audio/src/audio.cpp": 1029,
   "core/src/json.cpp": 1909,
   "physics/src/convex_hull.cpp": 1051,
   "physics/src/narrow_phase.cpp": 1064,
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
-  "runtime/include/engine/runtime/world.h": 1291,
-  "runtime/src/engine_pipeline.cpp": 2014,
+  "runtime/include/engine/runtime/world.h": 1273,
+  "runtime/src/engine_pipeline.cpp": 2009,
   "runtime/src/scripting_bridge.cpp": 1171,
-  "runtime/src/world_components.cpp": 1548,
+  "runtime/src/world_components.cpp": 1506,
   "scripting/src/dap_server.cpp": 1009,
-  "scripting/src/entity_script_bindings.cpp": 1430
+  "scripting/src/entity_script_bindings.cpp": 1426
  },
  "functions": {
   "audio/src/audio.cpp": {
    "initialize_audio": {
-    "lines": [75]
+    "lines": [74]
    }
   },
   "content/src/asset_references.cpp": {
@@ -151,11 +151,6 @@
     "lines": [104]
    }
   },
-  "core/src/platform_file_dialogs.cpp": {
-   "platform_request_file_dialog": {
-    "lines": [63]
-   }
-  },
   "core/src/reflect.cpp": {
    "add_field": {
     "parameters": [7]
@@ -182,7 +177,7 @@
   },
   "editor/src/editor.cpp": {
    "initialize_editor": {
-    "lines": [70]
+    "lines": [69]
    }
   },
   "editor/src/editor_asset_create.cpp": {
@@ -328,7 +323,7 @@
   },
   "physics/src/blocked_body_diagnostic.cpp": {
    "report_blocked_bodies": {
-    "lines": [88]
+    "lines": [85]
    }
   },
   "physics/src/ccd.cpp": {
@@ -573,7 +568,7 @@
   },
   "renderer/src/command_buffer_flush.cpp": {
    "flush_renderer_view": {
-    "lines": [149]
+    "lines": [148]
    }
   },
   "renderer/src/command_buffer_flush_captures.cpp": {
@@ -745,7 +740,7 @@
   "runtime/src/engine.cpp": {
    "bootstrap": {
     "cognitive": [35],
-    "lines": [234]
+    "lines": [232]
    }
   },
   "runtime/src/engine_bootstrap_content.cpp": {
@@ -942,10 +937,10 @@
   },
   "runtime/src/world_components.cpp": {
    "add_rigid_body": {
-    "lines": [66]
+    "lines": [62]
    },
    "add_transform": {
-    "lines": [91]
+    "lines": [85]
    },
    "find_entity_by_name": {
     "nesting": [5]
@@ -954,7 +949,7 @@
   "runtime/src/world_lifecycle.cpp": {
    "create_entity_with_persistent_id": {
     "cognitive": [37],
-    "lines": [105],
+    "lines": [100],
     "nesting": [5]
    },
    "link_transform_node": {
@@ -996,7 +991,7 @@
     "lines": [62]
    },
    "scripting_debug_hook": {
-    "cognitive": [37],
+    "cognitive": [36],
     "lines": [92],
     "nesting": [5]
    }

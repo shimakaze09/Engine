@@ -8,6 +8,7 @@
 // leave the World's state hash unchanged.
 
 #include "../builtin_mesh_fixture.h"
+#include "../cvar_int.h"
 
 #include "../asset_root.h"
 #include "engine/core/cvar.h"
@@ -173,7 +174,7 @@ int main() {
   if (!engine::bootstrap(config)) {
     return 2;
   }
-  static_cast<void>(engine::core::cvar_set_int("r_max_fps", 30));
+  static_cast<void>(engine::tests::set_cvar_int("r_max_fps", 30));
 
   int result = 0;
   {

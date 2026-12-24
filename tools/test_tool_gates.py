@@ -6,7 +6,7 @@
 # dependencies, dependency pins, shader variants, content attributes,
 # test timing, comment quality, error handling, portable fopen,
 # duplicate primitives, document references, array value-init,
-# component cycles and code size. Run from ctest as
+# component cycles, product reach and code size. Run from ctest as
 # engine_integration_tool_gates.
 
 import importlib.util
@@ -333,6 +333,19 @@ def test_module_dependency_gate():
         check(run([script, "--root", str(private_header)]) != 0,
               "module deps: including another module's private header fails")
 
+        # Nor are the hooks a module gives its tests; its own sources
+        # include them.
+        foreign_hook = tmp / "foreign_hook"
+        write_source(foreign_hook, "core/test_hooks/vfs_test_hooks.h", [])
+        write_source(foreign_hook, "core/src/vfs.cpp", ["vfs_test_hooks.h"])
+        check(run([script, "--root", str(foreign_hook)]) == 0,
+              "module deps: a module's own test hooks are not a crossing")
+        write_source(foreign_hook, "editor/src/inspector.cpp",
+                     ["vfs_test_hooks.h"])
+        code, out = run_captured([script, "--root", str(foreign_hook)])
+        check(code != 0 and "from core/test_hooks" in out,
+              "module deps: including another module's test hooks fails")
+
         # A relative path can climb out of the module while still
         # resolving next to the including file; the owner is decided by
         # where it lands, not by the include spelling.
@@ -382,6 +395,9 @@ def test_module_dependency_gate():
         check(run([script, "--root", str(grant_case(
             "grant", ["${CMAKE_SOURCE_DIR}/runtime/include"]))]) != 0,
               "module deps: a hand-wired foreign include dir fails")
+        check(run([script, "--root", str(grant_case(
+            "grant_hooks", ["${CMAKE_SOURCE_DIR}/runtime/test_hooks"]))]) != 0,
+              "module deps: another module's test hooks hand-wired fail")
         check(run([script, "--root", str(grant_case(
             "grant_project", ["${PROJECT_SOURCE_DIR}/runtime/include"]))]) != 0,
               "module deps: the PROJECT_SOURCE_DIR spelling fails too")
@@ -2300,6 +2316,13 @@ def test_component_cycle_gate():
         held.write_text('{"cycles": [["core:a", "core:b"]]}\n')
         check(run([gate, "--root", tmp, "--baseline", str(held)]) == 0,
               "component cycles: a cycle the baseline holds passes")
+        hooks = root / "core" / "test_hooks"
+        hooks.mkdir()
+        (hooks / "a_test_hooks.h").write_text("#pragma once\n")
+        (src / "b.cpp").write_text('#include "b.h"\n'
+                                   '#include "a_test_hooks.h"\n')
+        check(run([gate, "--root", tmp, "--baseline", str(empty)]) == 1,
+              "component cycles: a component's test hooks are its own files")
         (src / "c.h").write_text('#pragma once\n#include "a.h"\n')
         (src / "a.cpp").write_text('#include "a.h"\n#include "b.h"\n'
                                    '#include "c.h"\n')
@@ -2318,6 +2341,121 @@ def test_component_cycle_gate():
                    "--update-baseline"]) == 0 and
               json.loads(held.read_text()) == {"cycles": []},
               "component cycles: recording the fix empties the baseline")
+
+
+def test_product_reach_gate():
+    """What only tests call stays out of the product. A function no product
+    source calls is refused, in a public header or a private one, and a
+    call under ENGINE_TEST_HOOKS is none; a hook no test uses and a product
+    function named for tests are refused too; and the baseline of older
+    functions only shrinks."""
+    gate = str(TOOLS / "check_product_reach.py")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        held = root / "held.json"
+        header = "core/include/engine/core/thing.h"
+
+        def write(path, text):
+            target = root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+
+        def record(rows):
+            held.write_text(json.dumps({"unreached": rows}), encoding="utf-8")
+
+        def audit(*options):
+            return run_captured([gate, "--root", tmp, "--baseline", str(held),
+                                 *options])
+
+        def thing(calls="", declares=""):
+            """A module: `called` has a caller, and `declares` is added to
+            its public header, `calls` to its source."""
+            write(header, "#pragma once\nnamespace engine {\n"
+                          "int called(int value) noexcept;\n" + declares +
+                          "struct Thing {\n  int size() const { return 1; }\n"
+                          "};\n}\n")
+            write("core/src/thing.cpp",
+                  "namespace engine {\n"
+                  "int called(int value) noexcept { return value; }\n"
+                  "int lone() noexcept { return 2; }\n"
+                  "int run(const Thing &t) { return called(t.size()); }\n" +
+                  calls + "}\n")
+
+        lone = "int lone() noexcept;\n"
+        write("tests/thing_test.cpp", "int main() { return lone(); }\n")
+        record({})
+        thing()
+        check(audit()[0] == 0, "product reach: a tree whose every function "
+                               "has a caller passes")
+        thing(declares=lone)
+        code, out = audit()
+        check(code == 1 and header + ":4: lone:" in out and "called" not in out,
+              "product reach: a function only a test calls is refused")
+        thing(declares=lone, calls="// lone();\nconst char *k = \"lone()\";\n")
+        check(audit()[0] == 1,
+              "product reach: a comment and a literal are no call")
+        thing(declares=lone, calls="int more() { return lone(); }\n")
+        check(audit()[0] == 0, "product reach: a call from the product passes")
+        thing(declares=lone, calls="#if defined(ENGINE_TEST_HOOKS)\n"
+                                   "int more() { return lone(); }\n#endif\n")
+        check(audit()[0] == 1,
+              "product reach: a call under ENGINE_TEST_HOOKS is none")
+        thing(declares=lone, calls="#if defined(ENGINE_TEST_HOOKS)\n"
+                                   "int more();\n#else\n"
+                                   "int more() { return lone(); }\n#endif\n")
+        check(audit()[0] == 0,
+              "product reach: a call in a build without the tests passes")
+        thing(declares="// LUA_BIND: lone() -> int\n" + lone)
+        check(audit()[0] == 0,
+              "product reach: the generated bindings call what they bind")
+        thing()
+        write("core/src/detail.h", "#pragma once\n" + lone)
+        code, out = audit()
+        check(code == 1 and "core/src/detail.h:2: lone:" in out,
+              "product reach: a private header is held to the same")
+
+        # The baseline: it lets its own functions through, follows one to
+        # another header, reports one that is called by now, and takes no
+        # new one.
+        record({"core/src/detail.h": ["lone"]})
+        check(audit()[0] == 0, "product reach: a recorded function passes")
+        (root / "core/src/detail.h").unlink()
+        write("core/src/other.h", "#pragma once\n" + lone)
+        check(audit()[0] == 1 and audit("--update-baseline")[0] == 0
+              and json.loads(held.read_text(encoding="utf-8")) ==
+              {"unreached": {"core/src/other.h": ["lone"]}},
+              "product reach: a recorded function that moved is recorded there")
+        thing(calls="int more() { return lone(); }\n")
+        code, out = audit()
+        check(code == 1 and "run --update-baseline" in out,
+              "product reach: a recorded function called by now is reported")
+        check(audit("--update-baseline")[0] == 0 and
+              json.loads(held.read_text(encoding="utf-8")) == {"unreached": {}},
+              "product reach: recording it empties the baseline")
+        thing()
+        check(audit("--update-baseline")[0] == 1 and
+              json.loads(held.read_text(encoding="utf-8")) == {"unreached": {}},
+              "product reach: a new function is never recorded")
+        (root / "core/src/other.h").unlink()
+
+        # Hooks: one a test uses passes, one none uses is refused, and a
+        # function named for tests stands under ENGINE_TEST_HOOKS or fails.
+        write("core/test_hooks/thing_test_hooks.h", "#pragma once\n" + lone)
+        check(audit()[0] == 0, "product reach: a hook a test uses passes")
+        write("core/test_hooks/thing_test_hooks.h",
+              "#pragma once\n" + lone + "void forgotten() noexcept;\n")
+        code, out = audit()
+        check(code == 1 and "forgotten: no test uses this hook" in out,
+              "product reach: a hook no test uses is refused")
+        (root / "core/test_hooks/thing_test_hooks.h").unlink()
+        named = "void reset_for_tests() {}\n"
+        thing(calls=named)
+        check(audit()[0] == 1,
+              "product reach: a product function named for tests is refused")
+        thing(calls="#if defined(ENGINE_TEST_HOOKS)\n" + named + "#endif\n")
+        check(audit()[0] == 0,
+              "product reach: the same under ENGINE_TEST_HOOKS passes")
+    check_checkout([gate], "product reach: this checkout passes the gate")
 
 
 def main():
@@ -2340,6 +2478,7 @@ def main():
     test_code_size_files()
     test_code_size_functions()
     test_component_cycle_gate()
+    test_product_reach_gate()
     if failures:
         print(f"\nFAILED ({len(failures)} failure(s))")
         return 1

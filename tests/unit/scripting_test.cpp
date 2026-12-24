@@ -27,6 +27,7 @@
 #include "engine/runtime/service_registry.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 #include "../platform_event_from_sdl.h"
 #include "../scripting_clock.h"

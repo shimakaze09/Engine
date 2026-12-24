@@ -29,6 +29,13 @@ struct Payload final {
   std::uint32_t value = 0U;
 };
 
+/// How many entries of `table` are live.
+template <typename Table> std::size_t live_count(Table &table) noexcept {
+  std::size_t count = 0U;
+  table.for_each_live([&count](const Payload &) noexcept { ++count; });
+  return count;
+}
+
 void test_allocate_resolve_release() noexcept {
   DeviceSlotTable<Payload, 8U> table{};
 
@@ -39,12 +46,12 @@ void test_allocate_resolve_release() noexcept {
   Payload *payload = table.resolve(handle);
   CHECK((payload != nullptr) && (payload->value == 42U),
         "live handle resolves to its payload");
-  CHECK(table.live_count() == 1U, "one live entry after allocation");
+  CHECK(live_count(table) == 1U, "one live entry after allocation");
 
   CHECK(table.release(handle), "release succeeds for a live handle");
   CHECK(table.resolve(handle) == nullptr, "released handle is stale");
   CHECK(!table.release(handle), "double release reports stale");
-  CHECK(table.live_count() == 0U, "no live entries after release");
+  CHECK(live_count(table) == 0U, "no live entries after release");
 }
 
 void test_stale_handle_does_not_alias_reused_slot() noexcept {
@@ -96,7 +103,7 @@ void test_clear_invalidates_all_handles() noexcept {
   table.clear();
   CHECK(table.resolve(a) == nullptr, "clear invalidates the first handle");
   CHECK(table.resolve(b) == nullptr, "clear invalidates the second handle");
-  CHECK(table.live_count() == 0U, "clear leaves no live entries");
+  CHECK(live_count(table) == 0U, "clear leaves no live entries");
 
   const std::uint32_t reused = table.allocate(Payload{3U});
   CHECK(reused != 0U, "allocation works after clear");

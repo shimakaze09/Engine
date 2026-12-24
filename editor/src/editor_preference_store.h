@@ -20,9 +20,4 @@ void register_preference_store() noexcept;
 /// the display-scaled default the platform opened.
 void apply_stored_window_geometry() noexcept;
 
-/// The section as ImGui writes it into the layout file, into `out` (for
-/// tests). Returns the characters written, 0 when it does not fit.
-std::size_t editor_preferences_section(char *out,
-                                       std::size_t capacity) noexcept;
-
 } // namespace engine::editor

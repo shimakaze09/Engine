@@ -211,13 +211,11 @@ int main() {
     return 2;
   }
   editor_set_world(world.get());
-  component_clipboard_clear();
 
   check_reset(t, *world);
   check_copy_paste(t, *world);
   check_documents_and_play(t, *world);
 
-  component_clipboard_clear();
   editor_set_world(nullptr);
   engine::core::shutdown_logging();
   return t.finish("editor_component_clipboard");

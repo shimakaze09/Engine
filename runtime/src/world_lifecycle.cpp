@@ -59,17 +59,15 @@ PersistentIdPolicy World::persistent_id_policy() const noexcept {
 Entity
 World::create_entity_with_persistent_id(PersistentId persistentId) noexcept {
   if (!is_mutation_phase()) {
-    core::log_message(core::LogLevel::Error, "world",
-                      "create_entity requires Input phase");
-    note_refusal(core::FailureKind::InvariantViolated);
+    refuse(core::FailureKind::InvariantViolated, "create_entity",
+           "requires Input phase");
     return kInvalidEntity;
   }
 
   if ((persistentId != kInvalidPersistentId) &&
       (find_persistent_index(persistentId) != 0U)) {
-    core::log_message(core::LogLevel::Error, "world",
-                      "create_entity refused: persistent id already in use");
-    note_refusal(core::FailureKind::InvalidArgument);
+    refuse(core::FailureKind::InvalidArgument, "create_entity",
+           "refused: persistent id already in use");
     return kInvalidEntity;
   }
 
@@ -79,9 +77,8 @@ World::create_entity_with_persistent_id(PersistentId persistentId) noexcept {
     index = m_freeEntityIndices[m_freeEntityCount];
   } else {
     if (m_nextEntityIndex > static_cast<std::uint32_t>(kMaxEntities)) {
-      core::log_message(core::LogLevel::Error, "world",
-                        "create_entity refused: entity capacity is full");
-      note_refusal(core::FailureKind::CapacityExhausted);
+      refuse(core::FailureKind::CapacityExhausted, "create_entity",
+             "refused: entity capacity is full");
       return kInvalidEntity;
     }
 
@@ -137,9 +134,8 @@ World::create_entity_with_persistent_id(PersistentId persistentId) noexcept {
     } while (m_nextPersistentId != startCandidate);
 
     if (persistentId == kInvalidPersistentId) {
-      core::log_message(core::LogLevel::Error, "world",
-                        "create_entity refused: persistent ids exhausted");
-      note_refusal(core::FailureKind::CapacityExhausted, 1U);
+      refuse(core::FailureKind::CapacityExhausted, "create_entity",
+             "refused: persistent ids exhausted");
       return kInvalidEntity;
     }
   }
@@ -153,9 +149,8 @@ World::create_entity_with_persistent_id(PersistentId persistentId) noexcept {
       m_freeEntityIndices[m_freeEntityCount] = index;
       ++m_freeEntityCount;
     }
-    core::log_message(core::LogLevel::Error, "world",
-                      "create_entity refused: persistent id table is full");
-    note_refusal(core::FailureKind::CapacityExhausted, 2U);
+    refuse(core::FailureKind::CapacityExhausted, "create_entity",
+           "refused: persistent id table is full");
     return kInvalidEntity;
   }
   ++m_aliveEntityCount;
@@ -179,7 +174,7 @@ std::size_t World::mark_hierarchy_descendants(Entity root) noexcept {
     const std::uint32_t current = m_transformQueueIndices[--stackTop];
     for (std::uint32_t child = m_transformNodes[current].firstChild;
          child != 0U; child = m_transformNodes[child].nextSibling) {
-      ++m_hierarchyVisits;
+      m_hierarchyVisits.count();
       if (m_cascadeMarks[child] || !m_entityAlive[child]) {
         continue;
       }
@@ -230,7 +225,7 @@ void World::rebuild_hierarchy_links() noexcept {
   const std::size_t transformCount = m_transforms.count();
   for (std::size_t denseIndex = 0U; denseIndex < transformCount; ++denseIndex) {
     const Entity entity = m_transforms.entity_at(denseIndex);
-    ++m_hierarchyVisits;
+    m_hierarchyVisits.count();
     if (!is_valid_entity(entity) ||
         (m_transformActiveCount >= m_transformActiveIndices.size())) {
       continue;
@@ -374,7 +369,7 @@ void World::unlink_transform_node(std::uint32_t index) noexcept {
   // teardown; any other child loses its parent and waits as an orphan.
   for (std::uint32_t child = node.firstChild; child != 0U;) {
     const std::uint32_t next = m_transformNodes[child].nextSibling;
-    ++m_hierarchyVisits;
+    m_hierarchyVisits.count();
     if (!m_cascadeMarks[child]) {
       TransformNode &childNode = m_transformNodes[child];
       childNode.parentIndex = 0U;
@@ -647,9 +642,8 @@ void World::reset_all_entities() noexcept {
 
 bool World::destroy_entity(Entity entity) noexcept {
   if (!is_valid_entity(entity)) {
-    core::log_message(core::LogLevel::Error, "world",
-                      "destroy_entity requires a live entity");
-    return false;
+    return refuse(core::FailureKind::NotFound, "destroy_entity",
+                  "requires a live entity");
   }
 
   // During Simulation, defer so EndPlay callbacks fire before removal.

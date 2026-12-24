@@ -81,7 +81,7 @@ int check_type_overflow() noexcept {
       return 20;
     }
   }
-  if ((registry.type_count() != TypeRegistry::kMaxTypes) ||
+  if ((registry.typeCount != TypeRegistry::kMaxTypes) ||
       (registry.dropped_type_count() != 0U)) {
     return 21;
   }
@@ -91,7 +91,7 @@ int check_type_overflow() noexcept {
     return 22;
   }
   if ((registry.dropped_type_count() != 1U) ||
-      (registry.type_count() != TypeRegistry::kMaxTypes) ||
+      (registry.typeCount != TypeRegistry::kMaxTypes) ||
       (registry.find_type(g_overflowTypeNames[TypeRegistry::kMaxTypes]) !=
        nullptr)) {
     return 23;
@@ -100,7 +100,7 @@ int check_type_overflow() noexcept {
   // Re-registering an existing name is not a drop: it returns the
   // descriptor already held.
   if ((registry.register_type(g_overflowTypeNames[0], 4U) !=
-       registry.type_at(0)) ||
+       &registry.types[0]) ||
       (registry.dropped_type_count() != 1U)) {
     return 24;
   }
@@ -177,11 +177,11 @@ int check_malformed_registrations() noexcept {
   static engine::core::TypeRegistry registry{};
 
   if ((registry.register_type(nullptr, sizeof(float)) != nullptr) ||
-      (registry.dropped_type_count() != 1U) || (registry.type_count() != 0U)) {
+      (registry.dropped_type_count() != 1U) || (registry.typeCount != 0U)) {
     return 50;
   }
   if ((registry.register_type("Empty", 0U) != nullptr) ||
-      (registry.dropped_type_count() != 2U) || (registry.type_count() != 0U) ||
+      (registry.dropped_type_count() != 2U) || (registry.typeCount != 0U) ||
       (registry.find_type("Empty") != nullptr)) {
     return 51;
   }
@@ -189,7 +189,7 @@ int check_malformed_registrations() noexcept {
   // The null-name field is refused on a descriptor with room and inside the
   // type, so the only reason left is the name; both counters record it.
   TypeDescriptor *desc = registry.register_type("Named", sizeof(float));
-  if ((desc == nullptr) || (registry.type_count() != 1U) ||
+  if ((desc == nullptr) || (registry.typeCount != 1U) ||
       registry.add_field(desc, nullptr, 0U, sizeof(float),
                          TypeField::Kind::Float) ||
       (desc->fieldCount != 0U) || (desc->droppedFieldCount != 1U) ||
@@ -299,8 +299,8 @@ int check_runtime_keys_match_names() noexcept {
   engine::runtime::ensure_runtime_reflection_registered();
   const engine::core::TypeRegistry &registry =
       engine::core::global_type_registry();
-  for (std::size_t t = 0U; t < registry.type_count(); ++t) {
-    const engine::core::TypeDescriptor *type = registry.type_at(t);
+  for (std::size_t t = 0U; t < registry.typeCount; ++t) {
+    const engine::core::TypeDescriptor *type = &registry.types[t];
     if ((type == nullptr) || (type->name == nullptr) ||
         (std::strncmp(type->name, "engine::runtime::", 17U) != 0)) {
       continue;

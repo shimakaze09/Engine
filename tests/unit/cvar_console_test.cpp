@@ -1,10 +1,14 @@
 // Verifies cvar console test behavior for the Engine test suite.
 
+#include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <atomic>
 #include <thread>
 
+#include "../cvar_int.h"
+
+#include "cvar_test_hooks.h"
 #include "engine/core/console.h"
 #include "engine/core/cvar.h"
 #include "engine/core/diagnostic.h"
@@ -66,7 +70,7 @@ static bool test_cvar_set() noexcept {
     return false;
   }
 
-  if (!cvar_set_int("cv.i", 99)) {
+  if (!engine::tests::set_cvar_int("cv.i", 99)) {
     shutdown_cvars();
     return false;
   }
@@ -270,9 +274,9 @@ static bool test_cvar_null_names_after_registration() noexcept {
     shutdown_cvars();
     return false;
   }
-  if (cvar_set_bool(nullptr, false) || cvar_set_int(nullptr, 9) ||
-      cvar_set_float(nullptr, 3.0F) ||
-      cvar_set_string(nullptr, "new") ||
+  if (cvar_set_bool(nullptr, false) ||
+      engine::tests::set_cvar_int(nullptr, 9) ||
+      cvar_set_float(nullptr, 3.0F) || cvar_set_string(nullptr, "new") ||
       cvar_set_from_string(nullptr, "new")) {
     shutdown_cvars();
     return false;
@@ -569,7 +573,8 @@ static bool test_cvar_handle_reads_match_name() noexcept {
 
   // Registration stamps at 1; every set advances by one.
   ok = ok && ((cvar_change_stamp(hi) & 0xFFFFFFFFULL) == 1U);
-  ok = ok && cvar_set_int("h.i", -3) && (cvar_get_int(hi, 0) == -3);
+  ok = ok && engine::tests::set_cvar_int("h.i", -3) &&
+       (cvar_get_int(hi, 0) == -3);
   ok = ok && ((cvar_change_stamp(hi) & 0xFFFFFFFFULL) == 2U);
   ok = ok && cvar_set_from_string("h.i", "11") && (cvar_get_int(hi, 0) == 11);
   ok = ok && ((cvar_change_stamp(hi) & 0xFFFFFFFFULL) == 3U);
@@ -636,7 +641,7 @@ static bool test_cvar_ref_steady_state_scans_nothing() noexcept {
 
   CVarRef ref{"ref.f"};
   bool ok = (ref.get_float(0.0F) == 1.5F);
-  const std::size_t afterResolve = cvar_name_lookup_count();
+  const std::uint64_t afterResolve = cvar_name_lookup_count();
   for (int i = 0; i < 1000; ++i) {
     ok = ok && (ref.get_float(0.0F) == 1.5F);
   }
@@ -650,7 +655,7 @@ static bool test_cvar_ref_steady_state_scans_nothing() noexcept {
   // String reads through the reference skip the scan too.
   CVarRef sref{"ref.s"};
   ok = ok && (std::strcmp(sref.get_string(""), "one") == 0);
-  const std::size_t afterStringResolve = cvar_name_lookup_count();
+  const std::uint64_t afterStringResolve = cvar_name_lookup_count();
   ok = ok && (std::strcmp(sref.get_string(""), "one") == 0) &&
        (sref.change_stamp() != 0U) &&
        (cvar_name_lookup_count() == afterStringResolve);
@@ -663,7 +668,7 @@ static bool test_cvar_ref_steady_state_scans_nothing() noexcept {
 
   // A null name never resolves and never scans.
   CVarRef none{nullptr};
-  const std::size_t beforeNull = cvar_name_lookup_count();
+  const std::uint64_t beforeNull = cvar_name_lookup_count();
   ok = ok && (none.get_int(6) == 6) &&
        (cvar_name_lookup_count() == beforeNull);
 
@@ -697,7 +702,7 @@ static bool test_cvar_handle_reads_under_concurrent_writes() noexcept {
       // Values whose float bit patterns are all distinct and easy to
       // validate: whole numbers 0..kWrites.
       if (!cvar_set_float("race.f", static_cast<float>(i)) ||
-          !cvar_set_int("race.i", i)) {
+          !engine::tests::set_cvar_int("race.i", i)) {
         ok.store(false, std::memory_order_relaxed);
       }
     }
@@ -768,7 +773,7 @@ static bool test_cvar_console_threaded_access() noexcept {
         char value[32] = {};
         std::snprintf(value, sizeof(value), "t%d-%d", t, i);
 
-        if (!cvar_set_int("thread.i", (t * kIterations) + i)) {
+        if (!engine::tests::set_cvar_int("thread.i", (t * kIterations) + i)) {
           ok.store(false, std::memory_order_relaxed);
         }
         if (cvar_get_int("thread.i", -1) < 0) {

@@ -21,6 +21,7 @@
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
+#include "engine_pipeline_test_hooks.h"
 
 #include "../asset_root.h"
 #include "../test_harness.h"
@@ -210,7 +211,8 @@ int main() {
       engine::EnginePipeline pipeline;
       engine::runtime::World *world = nullptr;
       if (!pipeline.initialize(0U) ||
-          ((world = pipeline.world()) == nullptr)) {
+          ((world = engine::EnginePipelineTestAccess::world(pipeline)) ==
+           nullptr)) {
         g_tests.fail("initialize the pipeline");
       } else {
         run_checks(pipeline, *world);

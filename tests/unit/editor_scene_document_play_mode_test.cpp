@@ -18,6 +18,7 @@
 #include "engine/editor/editor.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
+#include "platform_file_dialogs_test_hooks.h"
 
 #include <cstdio>
 #include <cstring>
@@ -455,11 +456,8 @@ int main() {
   // Saves below add to the recent-scenes list; the guard keeps that out
   // of the developer's real save directory.
   engine::tests::RecentScenesGuard recentGuard;
-  char recentScratch[1000] = {};
   if (!ensure_scratch_root() ||
-      !make_scratch_path("recent_scenes_fixture", recentScratch,
-                         sizeof(recentScratch)) ||
-      !recentGuard.arm(recentScratch)) {
+      !recentGuard.arm("editor_scene_document_play_mode_user")) {
     std::fprintf(stderr, "editor_scene_document_play_mode_test: the "
                          "recent-scenes guard could not be armed\n");
     return 98;

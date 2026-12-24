@@ -11,6 +11,8 @@
 #include <memory>
 #include <new>
 
+#include "../physics_step.h"
+
 #include "engine/math/vec3.h"
 #include "engine/runtime/physics_bridge.h"
 #include "engine/runtime/world.h"
@@ -36,7 +38,7 @@ constexpr float kStep = 1.0F / 60.0F;
 /// world in its Input phase.
 void step(World &world) noexcept {
   world.begin_update_phase();
-  engine::runtime::step_physics(world, kStep);
+  engine::tests::step_physics(world, kStep);
   engine::runtime::resolve_collisions(world);
   world.commit_update_phase();
   world.begin_render_prep_phase();

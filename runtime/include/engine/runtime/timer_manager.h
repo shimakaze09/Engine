@@ -55,11 +55,6 @@ public:
   /// marked entry is skipped. Returns how many callbacks ran.
   std::size_t dispatch() noexcept;
 
-  /// Advances and dispatches in one call, for callers outside the fixed
-  /// step — tests and tools that step a world by hand. The pipeline
-  /// itself calls `advance` per step and `dispatch` per frame instead.
-  std::size_t tick(float dt) noexcept;
-
   /// Reset all timers (e.g. on scene load or play-stop transition).
   void clear() noexcept;
 

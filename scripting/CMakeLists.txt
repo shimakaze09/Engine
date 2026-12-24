@@ -88,6 +88,7 @@ engine_add_module_library(engine_scripting
     engine_lua
     PCH src/pch.h
 )
+engine_add_test_hooks(engine_scripting SOURCES scripting_test_hooks.cpp)
 
 if(WIN32)
     target_link_libraries(engine_scripting PRIVATE ws2_32)

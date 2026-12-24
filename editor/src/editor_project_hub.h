@@ -53,11 +53,6 @@ void project_hub_poll_dialogs() noexcept;
 /// unsaved scene or material is saved or discarded.
 void project_hub_close_project() noexcept;
 
-/// The reason the last open or create failed; "" when none did. An open's
-/// reason names the path, the kind of failure and its detail (the
-/// document's reason, the missing path, or both engine versions).
-const char *project_hub_error() noexcept;
-
 /// True from a failed open until the author acknowledges it.
 bool project_hub_open_error_pending() noexcept;
 

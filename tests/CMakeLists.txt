@@ -1,4 +1,9 @@
-# Verifies tests behavior for the Engine test suite.
+# Builds the engine's test suites.
+
+# Every suite may use the hooks a module gives its tests
+# (engine_add_test_hooks in cmake/EngineHelpers.cmake).
+get_property(engine_test_hook_dirs GLOBAL PROPERTY ENGINE_TEST_HOOK_DIRS)
+include_directories(${engine_test_hook_dirs})
 
 add_subdirectory(unit)
 add_subdirectory(integration)

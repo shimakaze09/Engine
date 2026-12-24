@@ -20,6 +20,7 @@
 #include "engine/runtime/world.h"
 #include "engine/scripting/bindable_api.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 #include <cstdio>
 #include <cstring>

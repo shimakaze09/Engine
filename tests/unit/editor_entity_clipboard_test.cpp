@@ -248,7 +248,6 @@ int main() {
     return 2;
   }
   editor_set_world(world.get());
-  entity_clipboard_clear();
 
   check_paste_beside_original(t, *world);
   check_paste_as_child(t, *world);
@@ -256,7 +255,6 @@ int main() {
   check_other_document_script(t, *world);
   check_copy_in_play(t, *world);
 
-  entity_clipboard_clear();
   editor_set_world(nullptr);
   engine::core::shutdown_logging();
   return t.finish("editor_entity_clipboard");

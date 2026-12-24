@@ -13,6 +13,10 @@
 #include "command_buffer_reflection_probes.h"
 #include "pass_target.h"
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "reflection_probes_test_hooks.h"
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -427,20 +431,6 @@ void set_reflection_probe_requests(const ReflectionProbeRequest *requests,
   assign_slots(context.backend, context.reflectionProbeRequests.data(), count);
 }
 
-std::size_t reflection_probe_request_count() noexcept {
-  return renderer_context().reflectionProbeRequestCount;
-}
-
-bool get_reflection_probe_request(std::size_t index,
-                                  ReflectionProbeRequest *out) noexcept {
-  const RendererContext &context = renderer_context();
-  if ((out == nullptr) || (index >= context.reflectionProbeRequestCount)) {
-    return false;
-  }
-  *out = context.reflectionProbeRequests[index];
-  return true;
-}
-
 void request_reflection_probe_bake() noexcept {
   ++renderer_context().reflectionProbeBakeGeneration;
 }
@@ -467,14 +457,6 @@ bool get_reflection_probe_status(std::size_t index,
   }
   *out = status;
   return true;
-}
-
-int active_reflection_probe(RenderViewId id) noexcept {
-  const std::size_t viewIndex = render_view_index(id);
-  if (viewIndex >= kMaxRenderViews) {
-    return -1;
-  }
-  return renderer_context().activeReflectionProbe[viewIndex];
 }
 
 void bake_pending_reflection_probe(const OffscreenSceneInputs &inputs,
@@ -506,11 +488,9 @@ void bake_pending_reflection_probe(const OffscreenSceneInputs &inputs,
 }
 
 IblSelection select_view_environment(const BackendState &backend,
-                                     std::size_t viewIndex,
                                      const math::Vec3 &cameraPosition,
                                      const IblSelection &skyIbl) noexcept {
-  RendererContext &context = renderer_context();
-  int chosen = -1;
+  const RendererContext &context = renderer_context();
   float chosenVolume = 0.0F;
   const ReflectionProbeSlot *chosenSlot = nullptr;
   for (std::size_t i = 0U; i < context.reflectionProbeRequestCount; ++i) {
@@ -521,14 +501,10 @@ IblSelection select_view_environment(const BackendState &backend,
       continue;
     }
     const float volume = box_volume(request);
-    if ((chosen < 0) || (volume < chosenVolume)) {
-      chosen = static_cast<int>(i);
+    if ((chosenSlot == nullptr) || (volume < chosenVolume)) {
       chosenVolume = volume;
       chosenSlot = slot;
     }
-  }
-  if (viewIndex < kMaxRenderViews) {
-    context.activeReflectionProbe[viewIndex] = chosen;
   }
   if ((chosenSlot == nullptr) ||
       (backend.brdfLutTexture == kInvalidDeviceTexture)) {
@@ -558,5 +534,41 @@ void destroy_reflection_probe_resources(BackendState &backend) noexcept {
     release_slot(slot);
   }
 }
+
+#if defined(ENGINE_TEST_HOOKS)
+void record_view_environment(RenderViewResources &view,
+                             const IblSelection &environment) noexcept {
+  view.litByProbe = -1;
+  const RendererContext &context = renderer_context();
+  for (std::size_t i = 0U; i < context.reflectionProbeRequestCount; ++i) {
+    const ReflectionProbeSlot *slot =
+        find_slot(context.backend, context.reflectionProbeRequests[i].id);
+    if ((slot != nullptr) && slot_baked(*slot) &&
+        (slot->environment.prefilteredTexture == environment.prefiltered)) {
+      view.litByProbe = static_cast<int>(i);
+    }
+  }
+}
+
+std::size_t reflection_probe_request_count() noexcept {
+  return renderer_context().reflectionProbeRequestCount;
+}
+
+bool get_reflection_probe_request(std::size_t index,
+                                  ReflectionProbeRequest *out) noexcept {
+  const RendererContext &context = renderer_context();
+  if ((out == nullptr) || (index >= context.reflectionProbeRequestCount)) {
+    return false;
+  }
+  *out = context.reflectionProbeRequests[index];
+  return true;
+}
+
+int active_reflection_probe(RenderViewId id) noexcept {
+  const std::size_t index = render_view_index(id);
+  return (index < kMaxRenderViews) ? backend_state().views[index].litByProbe
+                                   : -1;
+}
+#endif
 
 } // namespace engine::renderer

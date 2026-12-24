@@ -10,6 +10,9 @@
 #include <memory>
 #include <new>
 
+#include "../cvar_int.h"
+#include "../physics_step.h"
+
 #include "engine/core/cvar.h"
 #include "engine/math/quat.h"
 #include "engine/math/vec3.h"
@@ -57,7 +60,7 @@ bool step_world(World &w, Entity *bodies, int count) noexcept {
     }
   }
   w.begin_update_phase();
-  const bool ok = engine::runtime::step_physics(w, kDt) &&
+  const bool ok = engine::tests::step_physics(w, kDt) &&
                   engine::runtime::resolve_collisions(w, kDt);
   w.commit_update_phase();
   w.begin_render_prep_phase();
@@ -77,7 +80,7 @@ std::unique_ptr<World> make_world() noexcept {
   std::unique_ptr<World> world(new (std::nothrow) World());
   if (world != nullptr) {
     world->end_frame_phase();
-    engine::core::cvar_set_int("physics.solver_iterations", 16);
+    engine::tests::set_cvar_int("physics.solver_iterations", 16);
     engine::runtime::set_gravity(*world, 0.0F, 0.0F, 0.0F);
   }
   return world;

@@ -1147,7 +1147,7 @@ bool JsonParser::parse(const char *input, std::size_t length) noexcept {
   m_scratchCursor = 0U;
   m_scratchExhausted = false;
   m_arrayMemos.fill(ArrayMemo{});
-  m_arrayElementScans = 0U;
+  m_arrayElementScans = {};
   m_errorOffset = 0U;
 
   if ((input == nullptr) || (length == 0U)) {
@@ -1313,7 +1313,7 @@ bool JsonParser::get_array_element(const JsonValue &array, std::size_t index,
     if (!parse_value(cursor, end, &value, 1U)) {
       return false;
     }
-    ++m_arrayElementScans;
+    m_arrayElementScans.count();
 
     if (currentIndex == index) {
       *outValue = value;

@@ -8,6 +8,8 @@
 #include <memory>
 #include <new>
 
+#include "../physics_step.h"
+
 #include "engine/math/vec3.h"
 #include "engine/runtime/physics_bridge.h"
 #include "engine/runtime/world.h"
@@ -67,7 +69,7 @@ int run_sim(SimSnapshot *out, int maxEntities) noexcept {
 
   for (int s = 0; s < kStepCount; ++s) {
     world->begin_update_phase();
-    step_physics(*world, kDt);
+    engine::tests::step_physics(*world, kDt);
     world->end_frame_phase();
   }
 

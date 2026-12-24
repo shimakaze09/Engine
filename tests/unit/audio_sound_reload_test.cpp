@@ -7,6 +7,7 @@
 // checks at most kSoundReloadPollSlots loaded sounds.
 
 #include "engine/audio/audio.h"
+#include "sound_decode_test_hooks.h"
 
 #include <chrono>
 #include <cstdint>
@@ -15,7 +16,7 @@
 #include <system_error>
 
 #include "../test_harness.h"
-#include "audio_diagnostics.h"
+#include "audio_test_hooks.h"
 #include "engine/core/vfs.h"
 #include "wav_fixture.h"
 

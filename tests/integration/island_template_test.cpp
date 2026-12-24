@@ -13,6 +13,7 @@
 #include <system_error>
 
 #include "../asset_root.h"
+#include "../physics_step.h"
 #include "engine/runtime/physics_bridge.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
@@ -48,7 +49,7 @@ bool vec3_equals(const engine::math::Vec3 &v, float x, float y,
 /// Runs one production physics step with the pipeline's phase walk.
 void step_once(engine::runtime::World &world) noexcept {
   world.begin_update_phase();
-  static_cast<void>(engine::runtime::step_physics(world, kDt));
+  static_cast<void>(engine::tests::step_physics(world, kDt));
   world.end_frame_phase();
 }
 

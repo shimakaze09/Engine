@@ -13,6 +13,7 @@
 #include "engine/core/logging.h"
 #include "engine/core/project_data.h"
 #include "input_map_registry.h"
+#include "input_map_test_hooks.h"
 
 #include "../platform_event_from_sdl.h"
 

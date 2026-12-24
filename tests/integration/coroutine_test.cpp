@@ -8,11 +8,12 @@
 #include <memory>
 #include <new>
 
+#include "../scripting_clock.h"
 #include "engine/core/service_locator.h"
 #include "engine/runtime/scripting_bridge.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/scripting.h"
-#include "../scripting_clock.h"
+#include "scripting_test_hooks.h"
 
 namespace {
 
@@ -450,10 +451,7 @@ bool test_error_at_memory_cap() noexcept {
   engine::runtime::bind_scripting_runtime(world.get(), serviceLocator);
   engine::scripting::set_default_mesh_asset_id(1U);
 
-  const bool previousSandbox = engine::scripting::is_sandbox_enabled();
-  const std::size_t previousMemoryLimit =
-      engine::scripting::get_memory_limit();
-  engine::scripting::set_sandbox_enabled(true);
+  const std::size_t previousMemoryLimit = engine::scripting::get_memory_limit();
 
   // The coroutine parks twice, then raises a non-string error so the
   // dispatcher has to allocate its own message. Between the two ticks the
@@ -495,7 +493,6 @@ bool test_error_at_memory_cap() noexcept {
   }
 
   engine::scripting::set_memory_limit(previousMemoryLimit);
-  engine::scripting::set_sandbox_enabled(previousSandbox);
   engine::scripting::shutdown_scripting();
   remove_script();
   return ok;

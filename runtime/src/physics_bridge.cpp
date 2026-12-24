@@ -11,7 +11,6 @@
 
 namespace engine::physics {
 
-bool step_physics(PhysicsWorldView &world, float deltaSeconds) noexcept;
 bool step_physics_range(PhysicsWorldView &world, std::size_t startIndex,
                         std::size_t count, float deltaSeconds) noexcept;
 bool resolve_collisions(PhysicsWorldView &world, float deltaSeconds) noexcept;
@@ -51,13 +50,6 @@ bool require_phase(const World &world, WorldPhase phase,
 }
 
 } // namespace
-
-bool step_physics(World &world, float deltaSeconds) noexcept {
-  if (!require_phase(world, WorldPhase::Simulation, "step_physics")) {
-    return false;
-  }
-  return physics::step_physics(world, deltaSeconds);
-}
 
 bool step_physics_range(World &world, std::size_t startIndex, std::size_t count,
                         float deltaSeconds) noexcept {

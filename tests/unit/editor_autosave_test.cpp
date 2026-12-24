@@ -23,6 +23,7 @@
 #include "editor_scene_document_fixture.h"
 #include "editor_session.h"
 #include "editor_startup_scene.h"
+#include "editor_stored_preferences.h"
 #include "engine/core/cvar.h"
 #include "engine/core/logging.h"
 #include "engine/core/project_data.h"
@@ -470,9 +471,8 @@ void check_interval_preference_round_trips() {
                         "AutosaveMinutes=12\n\n";
   ImGui::LoadIniSettingsFromMemory(stored, sizeof(stored) - 1U);
   t.check(autosave_minutes() == 12, "a stored interval is read");
-  char section[512] = {};
-  t.check((editor_preferences_section(section, sizeof(section)) > 0U) &&
-              (std::strstr(section, "AutosaveMinutes=12\n") != nullptr),
+  t.check(engine::tests::stored_preferences().find("AutosaveMinutes=12\n") !=
+              std::string::npos,
           "and written back");
   const char malformed[] = "[EnginePreferences][Editor]\n"
                            "AutosaveMinutes=61\n\n";
@@ -493,9 +493,9 @@ int main() {
   fs::create_directories(project, ec);
   g_project = project.generic_string();
   char dataDir[1024] = {};
-  if (!engine::core::set_project_data_root(g_project.c_str()) ||
-      !engine::core::project_data_dir(dataDir, sizeof(dataDir)) ||
-      !g_recentGuard.arm((g_project + "/recent").c_str())) {
+  if (!g_recentGuard.arm("editor_autosave_user") ||
+      !engine::core::set_project_data_root(g_project.c_str()) ||
+      !engine::core::project_data_dir(dataDir, sizeof(dataDir))) {
     std::fprintf(stderr, "the test project could not be set up\n");
     return 98;
   }

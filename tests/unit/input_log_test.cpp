@@ -10,6 +10,7 @@
 #include "engine/core/input.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform_event.h"
+#include "input_log_test_hooks.h"
 
 #include <cstddef>
 #include <cstdint>

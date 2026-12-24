@@ -143,6 +143,8 @@ engine_add_module_library(engine_renderer
     src/pch.h
 )
 
+engine_add_test_hooks(engine_renderer)
+
 # Precompiled header remains PRIVATE via engine_add_module_library(... PCH ...).
 
 

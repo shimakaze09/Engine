@@ -33,10 +33,6 @@ constexpr const char *kLayoutFileName = "editor_layout.ini";
 /// transfer free of heap allocation.
 constexpr std::size_t kMaxLayoutBytes = 64U * 1024U;
 
-/// Test-only override directory; empty means "use the real platform save
-/// directory". Single-threaded like the rest of editor session state.
-char g_directoryOverride[900] = {};
-
 /// Read staging for the loader. File-scope rather than stack because the
 /// editor is single-threaded here and a 64 KiB frame would be the
 /// largest in the module by an order of magnitude.
@@ -63,17 +59,6 @@ bool g_refusalLogged = false;
 /// becomes an identical error line every few seconds.
 bool g_oversizedLogged = false;
 
-/// Resolves the layout directory: the test override when set, otherwise
-/// the real per-user platform save directory.
-bool resolve_layout_directory(char *out, std::size_t capacity) noexcept {
-  if (g_directoryOverride[0] != '\0') {
-    const int written =
-        std::snprintf(out, capacity, "%s", g_directoryOverride);
-    return (written > 0) && (static_cast<std::size_t>(written) < capacity);
-  }
-  return core::platform_get_save_dir(out, capacity);
-}
-
 /// Writes the `size` bytes at `settings` as the stored layout, creating the
 /// layout directory first; a failed step is logged and returns false with
 /// the previous layout kept.
@@ -83,7 +68,7 @@ bool write_layout(const char *settings, std::size_t size) noexcept {
   // so the layout's own durability is not staked on a directory entry
   // that never reached storage.
   char directory[900] = {};
-  if (resolve_layout_directory(directory, sizeof(directory)) &&
+  if (core::platform_get_save_dir(directory, sizeof(directory)) &&
       !core::create_directories_durably(directory)) {
     core::log_message(core::LogLevel::Error, kLogChannel,
                       "could not create the layout directory; not saved");
@@ -118,7 +103,7 @@ bool editor_layout_path(char *out, std::size_t capacity) noexcept {
     return false;
   }
   char directory[900] = {};
-  if (!resolve_layout_directory(directory, sizeof(directory))) {
+  if (!core::platform_get_save_dir(directory, sizeof(directory))) {
     return false;
   }
   const int written =
@@ -242,27 +227,6 @@ void editor_layout_save_if_dirty() noexcept {
   // an unbounded log flood. The next layout change re-raises the flag.
   io.WantSaveIniSettings = false;
   static_cast<void>(editor_layout_save());
-}
-
-void editor_layout_set_directory_override_for_tests(
-    const char *directory) noexcept {
-  // Pointing at a different directory is pointing at a different profile,
-  // so the failed-load latch from the previous one must not carry over and
-  // silently disable saving for the next case.
-  g_loadFailed = false;
-  g_refusalLogged = false;
-  g_oversizedLogged = false;
-  if ((directory == nullptr) || (directory[0] == '\0')) {
-    g_directoryOverride[0] = '\0';
-    return;
-  }
-  const int written = std::snprintf(g_directoryOverride,
-                                    sizeof(g_directoryOverride), "%s",
-                                    directory);
-  if ((written <= 0) ||
-      (static_cast<std::size_t>(written) >= sizeof(g_directoryOverride))) {
-    g_directoryOverride[0] = '\0';
-  }
 }
 
 } // namespace engine::editor

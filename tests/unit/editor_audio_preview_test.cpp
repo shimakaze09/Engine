@@ -14,7 +14,7 @@
 
 #include "editor_audio_preview.h"
 
-#include "audio_diagnostics.h"
+#include "audio_test_hooks.h"
 #include "editor_session.h"
 #include "engine/audio/audio.h"
 #include "engine/content/asset_catalog.h"

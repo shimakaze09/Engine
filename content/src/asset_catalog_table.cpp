@@ -482,24 +482,6 @@ void for_each_dependent(const AssetCatalog &catalog, AssetId id,
 
 } // namespace
 
-std::size_t find_asset_dependents(const AssetCatalog *catalog, AssetId id,
-                                  AssetId *outIds,
-                                  std::size_t maxIds) noexcept {
-  if ((catalog == nullptr) || (id == kInvalidAssetId)) {
-    return 0U;
-  }
-  // A document's edges to one target are kept unique, so each dependent is
-  // taken once.
-  std::size_t count = 0U;
-  for_each_dependent(*catalog, id, [&](std::size_t record) noexcept {
-    if ((outIds != nullptr) && (count < maxIds)) {
-      outIds[count] = record_at(*catalog, record).assetId;
-    }
-    ++count;
-  });
-  return count;
-}
-
 std::size_t notify_asset_changed(const AssetCatalog *catalog, AssetId changed,
                                  AssetChangeVisitor visit,
                                  void *userData) noexcept {

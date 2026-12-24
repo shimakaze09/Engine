@@ -15,6 +15,7 @@
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/bindable_api.h"
+#include "engine_pipeline_test_hooks.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -217,7 +218,8 @@ int main() {
       std::fprintf(stderr, "  game state: \"%s\"\n", finalState.c_str());
     }
 
-    engine::runtime::World *world = pipeline.world();
+    engine::runtime::World *world =
+        engine::EnginePipelineTestAccess::world(pipeline);
     bool ballKeptSpeed = false;
     if (world != nullptr) {
       const engine::runtime::Entity *entities = nullptr;

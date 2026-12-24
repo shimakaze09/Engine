@@ -31,7 +31,7 @@ int g_failures = 0;
 void run_lifecycle_round(int round) noexcept {
   std::fprintf(stderr, "lifecycle round %d\n", round);
 
-  if (!engine::bootstrap()) {
+  if (!engine::bootstrap(engine::EngineConfig{})) {
     std::fprintf(stderr, "FAIL: bootstrap (round %d)\n", round);
     ++g_failures;
     return;

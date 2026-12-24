@@ -4,8 +4,6 @@
 #include "engine/runtime/post_volume.h"
 #include "engine/runtime/world.h"
 
-#include "engine/core/logging.h"
-
 #include "world_component_access.h"
 
 namespace engine::runtime {
@@ -13,14 +11,12 @@ namespace engine::runtime {
 bool World::add_post_volume(Entity entity,
                             const PostVolumeComponent &component) noexcept {
   if (!post_volume_is_valid(component)) {
-    core::log_message(core::LogLevel::Error, "world",
-                      "add_post_volume: a negative or non-finite extent or "
-                      "blend distance, or a weight outside [0, 1]; the "
-                      "volume is unchanged");
-    return false;
+    return refuse(core::FailureKind::InvalidArgument, "add_post_volume",
+                  "refused: a negative or non-finite extent or blend distance, "
+                  "or a weight outside [0, 1]; the volume is unchanged");
   }
-  return static_cast<bool>(add_component_checked(m_postVolumes, entity,
-                                                 component, "add_post_volume"));
+  return add_component_checked(m_postVolumes, entity, component,
+                               "add_post_volume");
 }
 
 bool World::remove_post_volume(Entity entity) noexcept {

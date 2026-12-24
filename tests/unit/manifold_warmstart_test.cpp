@@ -11,6 +11,9 @@
 #include <memory>
 #include <new>
 
+#include "../contact_manifolds.h"
+#include "../physics_step.h"
+
 #include "engine/math/vec3.h"
 #include "engine/physics/constraint_solver.h"
 #include "engine/physics/physics_context.h"
@@ -33,7 +36,7 @@ static void check(bool condition, const char *name) noexcept {
 // Runs one production fixed step: integrate, resolve, commit.
 static void run_step(engine::runtime::World &world) noexcept {
   world.begin_update_phase();
-  engine::runtime::step_physics(world, 1.0F / 60.0F);
+  engine::tests::step_physics(world, 1.0F / 60.0F);
   engine::runtime::resolve_collisions(world);
   world.commit_update_phase();
   world.begin_render_prep_phase();
@@ -89,14 +92,14 @@ static void test_production_populates_manifold_cache() noexcept {
   }
 
   const engine::physics::PhysicsContext &ctx = world->physics_context();
-  check(engine::physics::manifold_count(ctx) > 0U,
+  check(engine::tests::manifold_count(ctx) > 0U,
         "Production resolve populates the manifold cache");
 
   bool boxManifold = false;
   bool warmImpulse = false;
-  for (std::size_t m = 0U; m < engine::physics::manifold_count(ctx); ++m) {
+  for (std::size_t m = 0U; m < engine::tests::manifold_count(ctx); ++m) {
     const engine::physics::ContactManifold *manifold =
-        engine::physics::manifold_get(ctx, m);
+        engine::tests::manifold_get(ctx, m);
     if (manifold == nullptr) {
       continue;
     }
@@ -115,9 +118,9 @@ static void test_production_populates_manifold_cache() noexcept {
   // The cached impulse must survive into the following step, not reset.
   run_step(*world);
   bool survivingImpulse = false;
-  for (std::size_t m = 0U; m < engine::physics::manifold_count(ctx); ++m) {
+  for (std::size_t m = 0U; m < engine::tests::manifold_count(ctx); ++m) {
     const engine::physics::ContactManifold *manifold =
-        engine::physics::manifold_get(ctx, m);
+        engine::tests::manifold_get(ctx, m);
     if ((manifold != nullptr) &&
         ((manifold->entityA == box) || (manifold->entityB == box))) {
       for (std::size_t c = 0U; c < manifold->contactCount; ++c) {
@@ -247,7 +250,7 @@ static void test_stale_manifold_evicted() noexcept {
     run_step(*world);
   }
   const engine::physics::PhysicsContext &ctx = world->physics_context();
-  if (engine::physics::manifold_count(ctx) == 0U) {
+  if (engine::tests::manifold_count(ctx) == 0U) {
     check(false, "Eviction test precondition: cache populated");
     return;
   }
@@ -258,7 +261,7 @@ static void test_stale_manifold_evicted() noexcept {
   }
   run_step(*world);
 
-  check(engine::physics::manifold_count(ctx) == 0U,
+  check(engine::tests::manifold_count(ctx) == 0U,
         "Vanished pair's manifold is evicted");
 }
 
@@ -301,9 +304,9 @@ static void test_generation_reuse_cannot_inherit() noexcept {
   const engine::physics::PhysicsContext &ctx = world->physics_context();
   bool staleReference = false;
   bool freshManifold = false;
-  for (std::size_t m = 0U; m < engine::physics::manifold_count(ctx); ++m) {
+  for (std::size_t m = 0U; m < engine::tests::manifold_count(ctx); ++m) {
     const engine::physics::ContactManifold *manifold =
-        engine::physics::manifold_get(ctx, m);
+        engine::tests::manifold_get(ctx, m);
     if (manifold == nullptr) {
       continue;
     }

@@ -29,6 +29,10 @@ extern "C" {
 #include "engine/core/logging.h"
 #include "engine/core/loopback_socket.h"
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "dap_server_test_hooks.h"
+#endif
+
 namespace engine::scripting {
 
 namespace {
@@ -123,10 +127,11 @@ constexpr int kSendWaitSliceMs = 50;
 /// How long the stopped loop waits for the client at a time before it
 /// looks again; it waits for as long as the client takes.
 constexpr std::uint32_t kStoppedWaitMs = 100U;
-int g_injectedWouldBlocks = 0;
-// The injection fires only once a frame's first write has gone out, so
-// the forced short write lands mid-frame, where a torn frame would show.
-bool g_injectionArmed = false;
+#if defined(ENGINE_TEST_HOOKS)
+DapSendFn g_send = &core::loopback_send;
+#else
+constexpr auto g_send = &core::loopback_send;
+#endif
 
 /// Sends every byte, waiting for the socket to drain while `budgetMs`
 /// lasts; false on a hard error or when the budget is spent.
@@ -134,16 +139,10 @@ bool send_all_bounded(core::SocketHandle s, const char *data, std::size_t len,
                       int *budgetMs) noexcept {
   std::size_t sent = 0U;
   while (sent < len) {
-    // An injected would-block stands in for a full socket buffer.
     std::size_t wrote = 0U;
-    const bool injected = g_injectionArmed && (g_injectedWouldBlocks > 0);
-    g_injectedWouldBlocks -= injected ? 1 : 0;
-    const core::SocketSend result =
-        injected ? core::SocketSend::Full
-                 : core::loopback_send(s, data + sent, len - sent, &wrote);
+    const core::SocketSend result = g_send(s, data + sent, len - sent, &wrote);
     if (result == core::SocketSend::Sent) {
       sent += wrote;
-      g_injectionArmed = true;
       continue;
     }
     if ((result == core::SocketSend::Full) && (*budgetMs > 0)) {
@@ -169,7 +168,6 @@ bool send_dap_message(const char *json, std::size_t len) noexcept {
     return false;
   }
   int budgetMs = kSendBudgetMs;
-  g_injectionArmed = false;
   if (!send_all_bounded(state.clientSocket, header,
                         static_cast<std::size_t>(headerLen), &budgetMs) ||
       !send_all_bounded(state.clientSocket, json, len, &budgetMs)) {
@@ -911,9 +909,11 @@ bool dap_has_client() noexcept {
   return dap_server_state().clientSocket != core::kNoSocket;
 }
 
-void dap_inject_would_block(int count) noexcept {
-  g_injectedWouldBlocks = (count > 0) ? count : 0;
+#if defined(ENGINE_TEST_HOOKS)
+void dap_set_send(DapSendFn send) noexcept {
+  g_send = (send != nullptr) ? send : &core::loopback_send;
 }
+#endif
 
 void dap_poll() noexcept {
   DapServerState &state = dap_server_state();

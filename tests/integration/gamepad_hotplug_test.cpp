@@ -22,6 +22,8 @@
 #include "engine/engine.h"
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/scripting/scripting.h"
+#include "platform_test_hooks.h"
+#include "scripting_test_hooks.h"
 
 namespace {
 

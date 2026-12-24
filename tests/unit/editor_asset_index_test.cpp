@@ -164,19 +164,18 @@ const AssetIndexEntry *find_entry_by_leaf(const char *leaf) noexcept {
 
 /// EXPECTATION: rebuild_asset_index classifies every scratch file kind
 /// from its suffix alone — no file is opened to guess a kind — hides the
-/// .cookmeta and .meta sidecars from the index, and bumps the generation
-/// counter.
+/// .cookmeta and .meta sidecars from the index, and counts as a walk.
 int check_rebuild_classifies_and_hides_sidecars() {
   if (!rebuild_scratch_tree()) {
     return 1;
   }
 
-  const std::uint64_t genBefore = asset_index_generation();
+  const std::uint64_t walkBefore = asset_index_walk();
   if (!rebuild_asset_index()) {
     return 2; // the real "assets" root must exist for this repo's tests
   }
-  if (asset_index_generation() == genBefore) {
-    return 3; // generation must bump on every rebuild
+  if (asset_index_walk() == walkBefore) {
+    return 3; // every rebuild is a walk of its own
   }
   if (!asset_index_built()) {
     return 4;
@@ -955,15 +954,9 @@ int main() {
 
   // The open-gate check saves and opens scenes, which adds them to the
   // recent-scenes list; the guard keeps that out of the developer's real
-  // save directory. Its directory sits beside the scratch tree, which
-  // the checks rebuild from scratch.
+  // save directory.
   engine::tests::RecentScenesGuard recentGuard;
-  char recentScratch[1000] = {};
-  char root[900] = {};
-  if (!scratch_root(root, sizeof(root)) ||
-      (std::snprintf(recentScratch, sizeof(recentScratch), "%s_recent_scenes",
-                     root) <= 0) ||
-      !recentGuard.arm(recentScratch)) {
+  if (!recentGuard.arm("editor_asset_index_user")) {
     std::fprintf(stderr, "editor_asset_index_test: the recent-scenes guard "
                          "could not be armed\n");
     return 98;
@@ -979,8 +972,6 @@ int main() {
     }
   }
 
-  std::error_code ec{};
-  std::filesystem::remove_all(std::filesystem::path(recentScratch), ec);
   if (!recentGuard.disarm()) {
     return 99;
   }

@@ -36,6 +36,10 @@
 #include "engine_config_storage.h"
 #include "engine_config_strings.h"
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "engine_test_hooks.h"
+#endif
+
 namespace engine {
 
 namespace {
@@ -100,18 +104,23 @@ std::size_t g_openedStageCount = 0U;
 const runtime::EditorBridge *g_displacedBridge = nullptr;
 bool g_bridgeDisplaced = false;
 
-BootstrapStage g_injectedFailure = BootstrapStage::None;
+#if defined(ENGINE_TEST_HOOKS)
+const char *g_injectedFailure = nullptr;
 
-/// True once when the named stage is the injected failure.
-bool consume_injected_failure(BootstrapStage stage) noexcept {
-  if (g_injectedFailure != stage) {
+/// True once, for the stage a suite asked to fail.
+bool injected_failure(const char *stage) noexcept {
+  if ((g_injectedFailure == nullptr) ||
+      (std::strcmp(g_injectedFailure, stage) != 0)) {
     return false;
   }
-  g_injectedFailure = BootstrapStage::None;
+  g_injectedFailure = nullptr;
   core::log_message(core::LogLevel::Warning, "engine",
                     "bootstrap: injected stage failure");
   return true;
 }
+#else
+constexpr bool injected_failure(const char *) noexcept { return false; }
+#endif
 
 // Set when open_stage had to refuse. Bootstrap fails on it rather than
 // running with a subsystem nothing will close.
@@ -317,8 +326,7 @@ bool open_audio() noexcept {
   audio::AudioConfig audioConfig{};
   audioConfig.nullDevice = active_config_storage().audioNullDevice ||
                            active_config_storage().core.platform.headless;
-  if (consume_injected_failure(BootstrapStage::Audio) ||
-      !audio::initialize_audio(audioConfig)) {
+  if (injected_failure("audio") || !audio::initialize_audio(audioConfig)) {
     core::log_message(core::LogLevel::Error, "audio",
                       "failed to initialize audio");
     return false;
@@ -328,11 +336,6 @@ bool open_audio() noexcept {
 }
 
 } // namespace
-
-bool bootstrap() noexcept {
-  EngineConfig config{};
-  return bootstrap(config);
-}
 
 /// Boots the engine with explicit app/runtime configuration. The
 /// configured project asset root is mounted before any runtime or
@@ -368,7 +371,7 @@ bool bootstrap(const EngineConfig &config) noexcept {
       (adopted.assetRoot[0] != '\0') ? adopted.assetRoot : nullptr;
   active_config_storage() = adopted;
 
-  if (consume_injected_failure(BootstrapStage::Core) ||
+  if (injected_failure("core") ||
       !core::initialize_core(active_config_storage().core)) {
     return fail_bootstrap();
   }
@@ -448,7 +451,7 @@ bool bootstrap(const EngineConfig &config) noexcept {
 
   // The mounts live and die with core, so they open no stage of their
   // own.
-  if (consume_injected_failure(BootstrapStage::Mount) ||
+  if (injected_failure("mount") ||
       !mount_configured_content(engineRootSearched)) {
     return fail_bootstrap();
   }
@@ -467,7 +470,7 @@ bool bootstrap(const EngineConfig &config) noexcept {
   // during bridge init (initialize_render_device is idempotent, so the
   // pipeline's later call is a no-op). Headless runs keep the pipeline's
   // lazy null-device initialization. The device closes with the renderer.
-  if (consume_injected_failure(BootstrapStage::RenderDevice) ||
+  if (injected_failure("render device") ||
       (!active_config_storage().core.platform.headless &&
        !renderer::initialize_render_device())) {
     core::log_message(core::LogLevel::Error, "renderer",
@@ -501,8 +504,7 @@ bool bootstrap(const EngineConfig &config) noexcept {
 
   const runtime::EditorBridge *bridge = runtime::editor_bridge();
   if ((bridge != nullptr) && (bridge->initialize != nullptr)) {
-    if (consume_injected_failure(BootstrapStage::EditorBridge) ||
-        !bridge->initialize()) {
+    if (injected_failure("editor bridge") || !bridge->initialize()) {
       core::log_message(core::LogLevel::Error, "editor",
                         "failed to initialize editor bridge");
       return fail_bootstrap();
@@ -526,8 +528,7 @@ bool bootstrap(const EngineConfig &config) noexcept {
                       "the save slot limit is not from 1 byte to 256 MiB");
     return fail_bootstrap();
   }
-  if (consume_injected_failure(BootstrapStage::Scripting) ||
-      !scripting::initialize_scripting()) {
+  if (injected_failure("scripting") || !scripting::initialize_scripting()) {
     core::log_message(core::LogLevel::Error, "scripting",
                       "failed to initialize scripting");
     return fail_bootstrap();
@@ -553,7 +554,7 @@ bool bootstrap(const EngineConfig &config) noexcept {
 
   // Bootstrap owns the texture registry's lifetime; every production
   // texture consumer is gated on it and shutdown tears it down.
-  if (consume_injected_failure(BootstrapStage::TextureSystem) ||
+  if (injected_failure("texture system") ||
       !renderer::initialize_texture_system()) {
     core::log_message(core::LogLevel::Error, "renderer",
                       "failed to initialize texture system");
@@ -573,11 +574,13 @@ bool bootstrap(const EngineConfig &config) noexcept {
   return true;
 }
 
+#if defined(ENGINE_TEST_HOOKS)
 bool is_bootstrapped() noexcept { return g_bootstrapped; }
 
-void inject_bootstrap_failure(BootstrapStage stage) noexcept {
+void inject_bootstrap_failure(const char *stage) noexcept {
   g_injectedFailure = stage;
 }
+#endif
 
 namespace {
 

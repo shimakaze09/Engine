@@ -1,8 +1,8 @@
 // Windows implementation of the platform layer's OS services that do not
 // use SDL: environment lookup, OS random bytes, process memory, parent
-// console attach, the temp and save-base directories, and the no-op persist
-// hook. CMake selects this file for Windows targets and platform_os_posix.cpp
-// for every other target.
+// console attach, the save-base directory, and the no-op persist hook. CMake
+// selects this file for Windows targets and platform_os_posix.cpp for every
+// other target.
 
 // rand_s (platform_random_bytes) is only declared when this is defined
 // before the CRT headers.
@@ -55,9 +55,7 @@ bool build_save_base(char *outBuffer, std::size_t bufferCapacity) noexcept {
 
 } // namespace platform_detail
 
-using platform_detail::copy_normalized_path;
 using platform_detail::kPlatformPathMax;
-using platform_detail::validate_path_output;
 
 namespace {
 
@@ -156,21 +154,6 @@ bool platform_attach_parent_console() noexcept {
 bool platform_persist_after_write(const char *path) noexcept {
   static_cast<void>(path);
   return false;
-}
-
-bool platform_get_temp_dir(char *outBuffer,
-                           std::size_t bufferCapacity) noexcept {
-  if (!validate_path_output(outBuffer, bufferCapacity)) {
-    return false;
-  }
-
-  char tempPath[kPlatformPathMax] = {};
-  const DWORD length =
-      GetTempPathA(static_cast<DWORD>(sizeof(tempPath)), tempPath);
-  if ((length == 0U) || (length >= sizeof(tempPath))) {
-    return false;
-  }
-  return copy_normalized_path(tempPath, outBuffer, bufferCapacity);
 }
 
 std::FILE *platform_claim_stdout() noexcept {

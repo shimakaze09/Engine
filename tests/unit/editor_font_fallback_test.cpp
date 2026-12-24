@@ -12,6 +12,7 @@
 #include "../asset_root.h"
 #include "../test_harness.h"
 #include "editor_session.h"
+#include "editor_test_hooks.h"
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
 #include "engine/editor/editor.h"
@@ -55,9 +56,9 @@ std::size_t font_warnings_during_initialize() noexcept {
     g_tests.fail("log sink registered");
     return 0U;
   }
-  engine::editor::editor_set_initialize_failure_for_tests(true);
+  engine::editor::inject_editor_initialize_failure(true);
   const bool initialized = engine::editor::initialize_editor(&fakeWindow[0]);
-  engine::editor::editor_set_initialize_failure_for_tests(false);
+  engine::editor::inject_editor_initialize_failure(false);
   engine::core::log_unregister_sink(&tally_sink, &tally);
   g_tests.check(!initialized, "the seam stops initialization after the font");
   return tally.fallbackWarnings;

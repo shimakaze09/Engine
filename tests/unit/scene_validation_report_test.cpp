@@ -15,6 +15,7 @@
 #include <new>
 #include <string>
 
+#include "../clean_report.h"
 #include "../test_harness.h"
 #include "engine/core/diagnostic.h"
 #include "engine/core/logging.h"
@@ -121,7 +122,7 @@ int main() {
     const std::string json =
         "{\"version\":6,\"entities\":[{\"persistentId\":9,\"components\":"
         "{\"ScriptComponent\":\"elsewhere/script.lua\"}}]}";
-    ctx.check(load(*world, json, &report) && report.clean(),
+    ctx.check(load(*world, json, &report) && engine::tests::is_clean(report),
               "a path under an unmounted prefix is left alone");
     ctx.check(core::vfs_write_text("assets/scene_validation_present.lua",
                                    "-- present\n", 11U),
@@ -131,7 +132,7 @@ int main() {
         "{\"version\":6,\"entities\":[{\"persistentId\":10,\"components\":"
         "{\"ScriptComponent\":\"assets/scene_validation_present.lua\"}}]}";
     ctx.check(load(*world, presentJson, &presentReport) &&
-                  presentReport.clean(),
+                  engine::tests::is_clean(presentReport),
               "a present script reports nothing");
     static_cast<void>(std::remove("scene_validation_present.lua"));
   }
@@ -173,7 +174,7 @@ int main() {
         "{\"version\":6,\"entities\":[{\"components\":{"
         "\"ReflectionProbeComponent\":{\"radius\":3.5,\"needsBake\":false,"
         "\"brdfLutResolution\":256}}}]}";
-    ctx.check(load(*world, retired, &report) && report.clean(),
+    ctx.check(load(*world, retired, &report) && engine::tests::is_clean(report),
               "the retired probe fields load without a finding");
 
     const std::string authored =
@@ -184,7 +185,8 @@ int main() {
         "{\"persistentId\":21,\"components\":{\"Transform\":{\"parentId\":20},"
         "\"LightComponent\":{\"type\":1},"
         "\"ReflectionProbeComponent\":{}}}]}";
-    ctx.check(load(*world, authored, &report) && report.clean(),
+    ctx.check(load(*world, authored, &report) &&
+                  engine::tests::is_clean(report),
               "the authored scene loads clean");
     std::unique_ptr<char[]> saved{};
     std::size_t savedSize = 0U;
@@ -192,7 +194,7 @@ int main() {
     ctx.check(
         rt::save_scene(*world, &saved, &savedSize) &&
             load(*world, std::string(saved.get(), savedSize), &reloaded) &&
-            reloaded.clean(),
+            engine::tests::is_clean(reloaded),
         "every key the writer emits is read back");
   }
 
@@ -211,7 +213,7 @@ int main() {
         "\"ScriptComponent\":\"assets/scene_validation_props.lua\","
         "\"ScriptProperties\":{\"speed\":2.5,\"lives\":3,\"label\":\"x\","
         "\"armed\":true}}}]}";
-    ctx.check(load(*world, json, &report) && report.clean() &&
+    ctx.check(load(*world, json, &report) && engine::tests::is_clean(report) &&
                   (g_sceneWarnings == 0),
               "overrides load with no finding and no warning");
     std::unique_ptr<char[]> saved{};
@@ -220,7 +222,7 @@ int main() {
     ctx.check(
         rt::save_scene(*world, &saved, &savedSize) &&
             load(*world, std::string(saved.get(), savedSize), &reloaded) &&
-            reloaded.clean(),
+            engine::tests::is_clean(reloaded),
         "saved overrides are read back with no finding");
     static_cast<void>(std::remove("scene_validation_props.lua"));
   }
@@ -240,7 +242,7 @@ int main() {
         "\"assets/scene_validation_a.lua\",\"enabled\":false},"
         "\"assets/scene_validation_b.lua\"],"
         "\"ScriptProperties\":[{\"speed\":1.5},{\"speed\":4}]}}]}";
-    ctx.check(load(*world, json, &report) && report.clean() &&
+    ctx.check(load(*world, json, &report) && engine::tests::is_clean(report) &&
                   (g_sceneWarnings == 0),
               "a disabled entry and per-behaviour overrides load with no "
               "finding and no warning");
@@ -250,7 +252,7 @@ int main() {
     ctx.check(
         rt::save_scene(*world, &saved, &savedSize) &&
             load(*world, std::string(saved.get(), savedSize), &reloaded) &&
-            reloaded.clean(),
+            engine::tests::is_clean(reloaded),
         "a saved behaviour list is read back with no finding");
     static_cast<void>(std::remove("scene_validation_a.lua"));
     static_cast<void>(std::remove("scene_validation_b.lua"));
@@ -276,7 +278,7 @@ int main() {
     core::ValidationReport report{};
     report.count = 5U;
     ctx.check(load(*world, "{\"version\":6,\"entities\":[]}", &report) &&
-                  report.clean(),
+                  engine::tests::is_clean(report),
               "a clean scene resets and leaves the report empty");
 
     std::string json = "{\"version\":6,\"entities\":[";

@@ -98,15 +98,22 @@
 #include "editor_shortcuts.h"
 #include "editor_startup_scene.h"
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "editor_test_hooks.h"
+#endif
+
 namespace engine::editor {
 
 namespace {
 
-/// Test-only switch: makes the next initialize_editor fail at the ImGui
-/// backend step, after every earlier resource (console capture included)
-/// is acquired — the failure shape a windowed run reaches when a backend
-/// refuses, which headless tests cannot provoke for real.
-bool g_forceInitializeFailureForTests = false;
+#if defined(ENGINE_TEST_HOOKS)
+bool g_failBackendStep = false;
+
+/// True while a suite asked for the ImGui backend to refuse.
+bool backend_failure_injected() noexcept { return g_failBackendStep; }
+#else
+constexpr bool backend_failure_injected() noexcept { return false; }
+#endif
 
 void draw_editor_panels(float frameMs, float utilizationPct) noexcept {
   static_cast<void>(frameMs);
@@ -175,9 +182,11 @@ void register_editor_console_commands() noexcept {
 
 } // namespace
 
-void editor_set_initialize_failure_for_tests(bool fail) noexcept {
-  g_forceInitializeFailureForTests = fail;
+#if defined(ENGINE_TEST_HOOKS)
+void inject_editor_initialize_failure(bool fail) noexcept {
+  g_failBackendStep = fail;
 }
+#endif
 
 /// Initializes the owning system for editor.
 bool initialize_editor(void *sdlWindow) noexcept {
@@ -228,9 +237,8 @@ bool initialize_editor(void *sdlWindow) noexcept {
   // resource acquired above — the console-capture sink included, whose
   // registered flag would otherwise survive the core logging restart that
   // follows a failed editor bootstrap and skip re-registration, silently
-  // losing Console diagnostics for the whole retry session. The test seam
-  // stands in for a backend failure on runs with no window system.
-  if (g_forceInitializeFailureForTests ||
+  // losing Console diagnostics for the whole retry session.
+  if (backend_failure_injected() ||
       !ImGui_ImplSDL3_InitForOther(static_cast<SDL_Window *>(sdlWindow))) {
     ImGui::DestroyContext();
     console_capture_shutdown();

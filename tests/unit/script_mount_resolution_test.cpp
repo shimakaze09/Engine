@@ -6,10 +6,12 @@
 // the "assets" prefix is mounted on a scratch directory outside the
 // working directory, which holds no assets/ of its own.
 
+#include "../temp_dir.h"
 #include "../test_harness.h"
 #include "engine/core/platform.h"
 #include "engine/core/vfs.h"
 #include "engine/scripting/scripting.h"
+#include "scripting_test_hooks.h"
 
 #include <chrono>
 #include <cstdio>
@@ -63,8 +65,7 @@ int main() {
   engine::tests::TestContext ctx;
 
   char tempDir[512] = {};
-  ctx.check(engine::core::platform_get_temp_dir(tempDir, sizeof(tempDir)),
-            "temp dir");
+  ctx.check(engine::tests::temp_dir(tempDir, sizeof(tempDir)), "temp dir");
   const std::filesystem::path root =
       std::filesystem::path(tempDir) / "engine_script_mount_resolution";
   std::error_code ec{};
