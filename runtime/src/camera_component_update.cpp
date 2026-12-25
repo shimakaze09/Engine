@@ -85,6 +85,17 @@ void update_persistent_cameras(World &world, float dt) noexcept {
   });
 }
 
+void cut_cameras(World &world) noexcept {
+  world.camera_manager().cut();
+  world.for_each<SpringArmComponent>(
+      [&world](core::Entity entity, const SpringArmComponent &) noexcept {
+        SpringArmComponent *arm = world.get_spring_arm_ptr(entity);
+        if (arm != nullptr) {
+          arm->currentLength = math::kSpringArmNotPlaced;
+        }
+      });
+}
+
 core::Entity find_authored_active_camera(const World &world,
                                          std::uint32_t *outTieCount) noexcept {
   core::Entity best = kInvalidEntity;

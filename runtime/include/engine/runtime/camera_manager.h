@@ -80,9 +80,16 @@ public:
   /// advances blend weights and shake timers by @p dt and writes the pose,
   /// lens, projection kind, and orthographic size the frame renders with.
   /// The first camera after none was live cuts in at full weight rather
-  /// than blending from a pose no camera holds. A null output evaluates
-  /// nothing (no time advances).
+  /// than blending from a pose no camera holds. With no time passing (dt 0,
+  /// a paused game) a hand-over under way stands still, while a camera that
+  /// is fully live is followed, so an edit to it shows. A null output
+  /// evaluates nothing (no time advances).
   void evaluate(float dt, CameraEntry *outCamera) noexcept;
+
+  /// Drops every hand-over: the next evaluate shows the highest-priority
+  /// camera fully live, as it shows a first one. For a view with nothing to
+  /// go on from, such as an editor's that is not playing.
+  void cut() noexcept;
 
   /// Clear all cameras and shakes.
   void clear() noexcept;
@@ -96,6 +103,11 @@ private:
 
   /// Simple Perlin-like noise hash for shake offsets.
   static float noise1d(float t) noexcept;
+  /// Moves each camera's share of the view by `dt` seconds, `live`'s up and
+  /// the others' down; at a cut `live` has all of it.
+  void advance_weights(const CameraEntry &live, float dt) noexcept;
+  /// Moves the current pose and lens on towards `live` by its share.
+  void approach(const CameraEntry &live, float dt) noexcept;
   /// Writes the current blended camera into *out, moved by `shake`.
   void write_current(const math::Vec3 &shake, CameraEntry *out) const noexcept;
   /// Advances every live shake by `dt` seconds, retiring the finished,
@@ -115,6 +127,7 @@ private:
   std::uint32_t m_currentProjection = 0U;
   std::uint32_t m_currentCullingMask = math::kRenderLayersAll;
   std::uint32_t m_currentOverlayMask = 0U;
+  /// False while there is no view to hand over from: the next one is a cut.
   bool m_hasEvaluated = false;
 };
 

@@ -890,11 +890,6 @@
     "parameters": [7]
    }
   },
-  "runtime/src/spring_arm_update.cpp": {
-   "update_spring_arm_cameras": {
-    "lines": [78]
-   }
-  },
   "runtime/src/world.cpp": {
    "build_physics_transform": {
     "lines": [74]

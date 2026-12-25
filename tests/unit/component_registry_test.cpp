@@ -228,9 +228,12 @@ void make_test_value(SpringArmComponent *out) noexcept {
   out->collisionEnabled = false;
 }
 
+/// The length the source's arm had come to is run state: an arm read back
+/// stands nowhere yet, whatever the source's did (#1699).
 bool components_equal(const SpringArmComponent &a,
                       const SpringArmComponent &b) noexcept {
-  return (a.armLength == b.armLength) && (a.currentLength == b.currentLength) &&
+  return (a.armLength == b.armLength) &&
+         (b.currentLength == engine::math::kSpringArmNotPlaced) &&
          vec3_equal(a.offset, b.offset) && (a.lagSpeed == b.lagSpeed) &&
          (a.collisionRadius == b.collisionRadius) &&
          (a.collisionEnabled == b.collisionEnabled);

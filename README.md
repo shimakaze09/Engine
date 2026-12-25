@@ -1012,7 +1012,11 @@ and `engine.add_spring_arm` works only on an entity with a Camera. No
 script reaches the editor's Scene view camera, and there is no hidden
 script camera (`engine_integration_game_camera_gpu`,
 `engine_integration_camera_producer_removal`,
-`engine_unit_editor_entity_menus`).
+`engine_unit_editor_entity_menus`). While the editor is not playing, the
+Game view shows the camera Play would start from, as each edit leaves it: the
+one now preferred, its spring arm as long as it comes to rest. In a paused
+game a blend from one camera to the next stands still
+(`engine_integration_pipeline_camera_rest`).
 
 A mesh is on **render layers**, layer 0 by default, and a camera draws
 only the meshes on a layer in its **Culling Mask**, every layer by

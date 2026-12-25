@@ -290,9 +290,6 @@ constexpr FieldMetadata kFieldMetadataTable[] = {
      "How far behind the pivot the object's Camera stands, in meters, with "
      "nothing in the way.",
      0.05F, 0.0F, 10000.0F, InspectorWidget::Drag, false, false},
-    {"engine::runtime::SpringArmComponent", "currentLength", "Current Length",
-     "Arm", "How long the arm is now, on its way to the length above.", 0.05F,
-     0.0F, 0.0F, InspectorWidget::Drag, true, true},
     {"engine::runtime::SpringArmComponent", "offset", "Pivot Offset", "Arm",
      "Where the pivot is from the object's origin, in the object's own axes.",
      0.02F, 0.0F, 0.0F, InspectorWidget::Drag, false, false},

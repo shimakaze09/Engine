@@ -1322,8 +1322,12 @@ moves it aside; a write bound set by the project and a 256 MiB read ceiling; a
 pre-slot `save.json` read as the default slot and moved aside on its first
 save: `engine_unit_save_data`), timers, cameras (only Camera components feed
 the camera manager; a spring arm drives only a Camera's own entity, and with no
-active Camera the Game view draws nothing), entity pool, mesh streaming
-callbacks and mesh reference resolution, frame pacing.
+active Camera the Game view draws nothing; with no time passing, a stopped
+editor's Game view cuts each frame to the live camera with its arm at rest,
+which is what Play starts from, and a paused hand-over between two cameras
+stands still: `engine_integration_pipeline_camera_rest`,
+`engine_unit_camera_rest`), entity pool, mesh streaming callbacks and mesh
+reference resolution, frame pacing.
 
 ### `editor/`
 
