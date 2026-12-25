@@ -54,6 +54,10 @@ struct RendererFrameStats final {
   /// not count them.
   std::uint32_t gpuBuffers = 0U;
   std::uint64_t gpuBufferBytes = 0U;
+  /// The GPU memory the driver says is in use, and how much of it there is
+  /// to use (DeviceDebugStats); both 0 where it does not say.
+  std::uint64_t driverMemoryBytes = 0U;
+  std::uint64_t driverMemoryBudgetBytes = 0U;
   /// The passes the device's last finished frame opened, the most any
   /// frame has, and how many one frame may (DeviceCaps::maxFramePasses; 0
   /// is no bound).

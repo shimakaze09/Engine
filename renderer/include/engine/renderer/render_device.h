@@ -588,6 +588,13 @@ struct DeviceDebugStats final {
   /// account, not a driver measurement.
   std::uint32_t liveBuffers = 0U;
   std::uint64_t bufferBytes = 0U;
+  /// The GPU memory in use as the driver last measured it, once a frame,
+  /// and how much there is to use: this process's own on Vulkan and
+  /// Direct3D 12, every program's on Direct3D 11, which only an NVIDIA
+  /// driver answers for. Both 0 where the driver does not say, as on
+  /// OpenGL and Metal.
+  std::uint64_t driverMemoryBytes = 0U;
+  std::uint64_t driverMemoryBudgetBytes = 0U;
   /// Passes the last finished frame opened (its render-target binds and
   /// compute passes), and the most any frame has opened since the device
   /// started: caps.maxFramePasses bounds both.

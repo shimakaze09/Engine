@@ -3,7 +3,7 @@
 // last frames and over each pass in them; gpu_memory, how many textures the
 // device held at the end of the last frame, render targets' included, and
 // their bytes by the renderer's account of each one's format and size, the
-// same for its buffers;
+// same for its buffers, and what the driver says the GPU holds;
 // frame_passes, how many passes the last frame opened against how many one
 // frame may; device_calls, the binds, parameter uploads and draws the last
 // frame made through the device's table against the calls one more draw may
@@ -96,7 +96,7 @@ void cmd_gpu_times(const char *const *, int, void *) noexcept {
 constexpr core::ConsoleCommandSpec kGpuMemorySpec{
     "gpu_memory",
     "Report the render device's textures and buffers and their memory at "
-    "the end of the last frame",
+    "the end of the last frame, and the memory the driver says is in use",
     nullptr,
     0U,
     core::ConsoleValueType::Integer,
@@ -114,6 +114,15 @@ void cmd_gpu_memory(const char *const *, int, void *) noexcept {
                 stats.gpuBuffers,
                 static_cast<double>(stats.gpuBufferBytes) / (1024.0 * 1024.0));
   core::console_print(text);
+  if (stats.driverMemoryBudgetBytes == 0U) {
+    core::console_print("driver: does not say");
+  } else {
+    std::snprintf(
+        text, sizeof(text), "driver: %.2f MB in use of %.2f MB",
+        static_cast<double>(stats.driverMemoryBytes) / (1024.0 * 1024.0),
+        static_cast<double>(stats.driverMemoryBudgetBytes) / (1024.0 * 1024.0));
+    core::console_print(text);
+  }
   core::console_return_integer(
       static_cast<std::int64_t>(stats.gpuTextureBytes));
 }

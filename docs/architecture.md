@@ -1137,7 +1137,10 @@ bytes bgfx sizes each one's storage at, and the buffers it holds, storage
 buffers' included, and the bytes their GPU storage takes, a vertex buffer's
 once a geometry realizes it and a stream buffer's never; the frame stats carry
 them to the Profiler's GPU textures and GPU buffers rows, the stats overlay and
-`gpu_memory`: `engine_unit_render_device_bgfx`), frame pass accounting (each
+`gpu_memory`: `engine_unit_render_device_bgfx`; beside them stands the driver's
+own count, where it gives one, of what this process has in use on Vulkan and
+Direct3D 12 and every process on Direct3D 11:
+`engine_integration_gpu_pass_times_gpu`), frame pass accounting (each
 render-target bind and compute pass takes one of the device's views, so a frame
 may open 254 passes and one past that draws nothing; the device counts each
 frame's passes and the peak, and the Profiler's Frame passes row and

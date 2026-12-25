@@ -375,7 +375,8 @@ or a player with no editor; the passes are timed only while the Profiler is
 open or after `set r_gpu_times true`, because timing them costs a little too.
 Vulkan and Direct3D time every pass
 (`engine_integration_gpu_pass_times_gpu`); a device that cannot, as on Metal,
-says so instead of listing zeros.
+says so instead of listing zeros. `gpu_memory` adds the memory the driver says
+is in use to the engine's own count.
 
 An agent harness (Claude Code, Codex, Cursor) drives the player through
 the Model Context Protocol: `engine_player --mcp --headless my_game`

@@ -2,8 +2,9 @@
 // Noop renderer: every pass is opened under the label in force, which is the
 // name bgfx is given for its view; a frame that opens other passes renames
 // their views; a label lasts to the frame's end and no longer; running out of
-// labels is said once and draws on; and a renderer with no timers says so.
-// What the timers measure is the pass times GPU test's.
+// labels is said once and draws on; and a renderer with no timers and a driver
+// that counts no memory report as much. What the timers measure is the pass
+// times GPU test's.
 
 #include "engine/core/logging.h"
 #include "engine/renderer/render_device.h"
@@ -81,6 +82,11 @@ void check_unmeasured(TestContext &t, const RenderDevice *dev) {
           "a renderer that never answers is unsupported, not a row of zeros");
   dev->time_passes(false);
   t.check(dev->gpu_times().state == GpuTimesState::Off, "and off again");
+
+  const DeviceDebugStats stats = dev->debug_stats();
+  t.check((stats.driverMemoryBytes == 0U) &&
+              (stats.driverMemoryBudgetBytes == 0U),
+          "a driver that counts no memory reads 0 of 0");
 }
 
 int g_fullLabels = 0;

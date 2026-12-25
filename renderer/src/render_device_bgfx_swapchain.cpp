@@ -2,7 +2,7 @@
 // frame and reports its state to the renderer through the device table:
 // the back buffer's size and whether the frame applies a reset; and
 // records and reports what each frame did: its passes, binds, parameter
-// uploads and draws.
+// uploads and draws, and the GPU memory the driver counted.
 
 #include "render_device_bgfx_swapchain.h"
 
@@ -15,6 +15,21 @@
 #include <cstdio>
 
 namespace engine::renderer::bgfx_backend {
+
+namespace {
+
+/// Takes the driver's own count of GPU memory, which bgfx asks for at each
+/// submit and gives as a negative one where the backend has none.
+void record_driver_memory(DeviceDebugStats &stats) noexcept {
+  const bgfx::Stats &frame = *bgfx::getStats();
+  const bool known = (frame.gpuMemoryUsed >= 0) && (frame.gpuMemoryMax > 0);
+  stats.driverMemoryBytes =
+      known ? static_cast<std::uint64_t>(frame.gpuMemoryUsed) : 0U;
+  stats.driverMemoryBudgetBytes =
+      known ? static_cast<std::uint64_t>(frame.gpuMemoryMax) : 0U;
+}
+
+} // namespace
 
 void bgfx_begin_frame() noexcept {
   BgfxDeviceContext &ctx = device_context();
@@ -92,6 +107,7 @@ void record_frame_stats() noexcept {
   const PipelineCacheCounts pipelines = ctx.pipelineCache.counts();
   ctx.stats.pipelinesReused = pipelines.reused;
   ctx.stats.pipelinesCompiled = pipelines.compiled;
+  record_driver_memory(ctx.stats);
   ctx.framePipelineKeys.clear();
   ctx.frameBinds = 0U;
   ctx.frameParamUploads = 0U;

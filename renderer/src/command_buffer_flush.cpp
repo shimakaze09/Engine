@@ -247,6 +247,8 @@ void record_device_frame_stats(const RenderDevice *dev,
     stats.gpuTextureBytes = deviceStats.textureBytes;
     stats.gpuBuffers = deviceStats.liveBuffers;
     stats.gpuBufferBytes = deviceStats.bufferBytes;
+    stats.driverMemoryBytes = deviceStats.driverMemoryBytes;
+    stats.driverMemoryBudgetBytes = deviceStats.driverMemoryBudgetBytes;
     stats.framePasses = deviceStats.framePasses;
     stats.peakFramePasses = deviceStats.peakFramePasses;
     stats.framePassBudget = dev->caps.maxFramePasses;

@@ -304,6 +304,11 @@ void draw_frame_table(const core::EngineStats &stats) noexcept {
   std::snprintf(value, sizeof(value), "%.2f MB",
                 static_cast<double>(render.gpuBufferBytes) / (1024.0 * 1024.0));
   stat_row("GPU buffers", value, true);
+  std::snprintf(
+      value, sizeof(value), "%.0f of %.0f MB",
+      static_cast<double>(render.driverMemoryBytes) / (1024.0 * 1024.0),
+      static_cast<double>(render.driverMemoryBudgetBytes) / (1024.0 * 1024.0));
+  stat_row("GPU memory (driver)", value, render.driverMemoryBudgetBytes > 0U);
   std::snprintf(value, sizeof(value), "%u of %u", render.framePasses,
                 render.framePassBudget);
   stat_row("Frame passes", value, render.framePassBudget > 0U);

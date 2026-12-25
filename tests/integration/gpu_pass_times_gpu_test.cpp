@@ -7,8 +7,9 @@
 // Scene view too while the Game view is hidden; the gpu_times command returns
 // the frame's and lists the passes'; and with the cvar off again nothing is
 // timed. Vulkan and Direct3D must measure; a backend that cannot must say so
-// itself, and is then named. How long anything took is printed and never
-// judged.
+// itself, and is then named. The driver's own count of GPU memory reaches the
+// frame stats too, on Vulkan for certain. How long anything took is printed
+// and never judged.
 
 #include "../gpu_scene_fixture.h"
 
@@ -129,6 +130,25 @@ int check_stats() noexcept {
   return 0;
 }
 
+/// The driver's count of GPU memory is in the stats. Vulkan's drivers have
+/// one; what another backend says is printed.
+int check_driver_memory(const char *device) noexcept {
+  const renderer::RendererFrameStats stats =
+      renderer::renderer_get_last_frame_stats();
+  constexpr double kMegabyte = 1024.0 * 1024.0;
+  std::printf("%s counts %.1f MB of GPU memory in use of %.1f MB\n", device,
+              static_cast<double>(stats.driverMemoryBytes) / kMegabyte,
+              static_cast<double>(stats.driverMemoryBudgetBytes) / kMegabyte);
+  const bool counted =
+      (stats.driverMemoryBytes > 0U) && (stats.driverMemoryBudgetBytes > 0U);
+  if (!counted && (std::strstr(device, "Vulkan") != nullptr)) {
+    std::fprintf(stderr, "FAIL: the driver's memory count is not in the "
+                         "frame stats\n");
+    return 28;
+  }
+  return 0;
+}
+
 /// With the Game view behind another panel the stats go on, and are the Scene
 /// view's: the frame opens fewer passes, and those that are left are timed.
 int check_scene_view_alone(engine::EnginePipeline &pipeline) noexcept {
@@ -205,10 +225,11 @@ int check_measured(engine::EnginePipeline &pipeline) noexcept {
     return 12;
   }
   const char *const device = renderer::render_device()->name;
+  int result = check_driver_memory(device);
   const renderer::GpuTimes times = renderer::gpu_profiler_times();
   if (times.state == renderer::GpuTimesState::Measured) {
     print_times(times);
-    int result = check_rows(times);
+    result = (result != 0) ? result : check_rows(times);
     result = (result != 0) ? result : check_stats();
     result = (result != 0) ? result : check_command(times);
     return (result != 0) ? result : check_scene_view_alone(pipeline);
@@ -219,7 +240,7 @@ int check_measured(engine::EnginePipeline &pipeline) noexcept {
     return 20;
   }
   std::printf("%s times no passes and says so\n", device);
-  return 0;
+  return result;
 }
 
 int run(engine::EnginePipeline &pipeline, World &world) noexcept {
