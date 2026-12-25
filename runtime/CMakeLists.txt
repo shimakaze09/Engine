@@ -3,6 +3,7 @@
 engine_add_module_library(engine_runtime
     SOURCES
     src/camera_manager.cpp
+    src/camera_view.cpp
     src/spring_arm_update.cpp
     src/camera_component_update.cpp
     src/camera_post_profiles.cpp

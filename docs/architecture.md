@@ -1322,7 +1322,9 @@ moves it aside; a write bound set by the project and a 256 MiB read ceiling; a
 pre-slot `save.json` read as the default slot and moved aside on its first
 save: `engine_unit_save_data`), timers, cameras (only Camera components feed
 the camera manager; a spring arm drives only a Camera's own entity, and with no
-active Camera the Game view draws nothing; with no time passing, a stopped
+active Camera the Game view draws nothing; `camera_view.h` says where a Camera
+looks from and at, on an arm or not, for the game and for the mark an editor
+draws: `engine_unit_spring_arm_view`; with no time passing, a stopped
 editor's Game view cuts each frame to the live camera with its arm at rest,
 which is what Play starts from, and a paused hand-over between two cameras
 stands still: `engine_integration_pipeline_camera_rest`,
@@ -1550,8 +1552,9 @@ always along their positive axes, never flipped and hatched when the view turns
 past one (`editor_transform_gizmo.h`: `engine_unit_editor_transform_gizmo`),
 the selection's marks (`editor_scene_marks.h`: its collider's outline, its
 lights' ranges and cones, an Audio Source's attenuation spheres,
-`engine_unit_editor_audio_gizmo`, and its camera's frustum, each on the object
-in the frame it is drawn in, as it flies during Play and as it is dragged:
+`engine_unit_editor_audio_gizmo`, and its camera's frustum, from the end of its
+spring arm if it has one, each on the object in the frame it is drawn in, as it
+flies during Play and as it is dragged:
 `engine_integration_editor_scene_marks`), light and camera icons sized by the UI
 scale and an Icon Size preference and picked within what they draw, each the
 Facet symbol its Entities row shows (`editor_symbols.h`: the editor's own icon

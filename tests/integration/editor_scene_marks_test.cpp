@@ -12,7 +12,8 @@
 // of one standing still where the frame draws it, and one moved in Edit mode
 // has them there in the very next frame. A light is picked by its icon, with a
 // click or a marquee, where the frame shows it. Without a Scene view nothing
-// waits: the Game view would draw it.
+// waits: the Game view would draw it. The frustum of a Camera on a spring arm
+// is the one the Game view looks through, not one at the object (#1700).
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -34,6 +35,7 @@
 #include "engine/core/debug_draw.h"
 #include "engine/core/engine_stats.h"
 #include "engine/core/simulation_clock.h"
+#include "engine/editor/camera_frustum_overlay.h"
 #include "engine/editor/editor_camera.h"
 #include "engine/engine.h"
 #include "engine/math/frustum.h"
@@ -195,13 +197,19 @@ bool add_camera(rt::World &world, rt::Entity entity) noexcept {
   return world.add_camera_component(entity, camera);
 }
 
-constexpr std::array<MarkKind, 6> kKinds = {{
+bool add_camera_on_arm(rt::World &world, rt::Entity entity) noexcept {
+  return add_camera(world, entity) &&
+         world.add_spring_arm(entity, rt::SpringArmComponent{});
+}
+
+constexpr std::array<MarkKind, 7> kKinds = {{
     {"a collider's box", &add_box, 12U, 0U},
     {"a sun's arrow", &add_sun, ed::kArrowLineCount, 0U},
     {"a point light's range", &add_lamp, 0U, 1U},
     {"a spot light's cones", &add_spot, 2U * ed::kConeLineCount, 0U},
     {"a sound's reach", &add_sound, 0U, 2U},
     {"a camera's frustum", &add_camera, 12U, 0U},
+    {"a spring arm's camera's frustum", &add_camera_on_arm, 12U, 0U},
 }};
 
 /// A body `velocity` carries, that turns too when `turning`.
@@ -355,6 +363,29 @@ void check_frustum_shape(engine::EnginePipeline &pipeline) noexcept {
                 "its frustum has the shape of the view");
 }
 
+/// EXPECTATION: the frustum of a Camera on a spring arm is the view the Game
+/// view has from the arm's end.
+void check_arm_frustum(engine::EnginePipeline &pipeline) noexcept {
+  const rt::Entity rig = put_object(*ed::editor_session().world, kKinds[6]);
+  g_tests.check((rig != rt::kInvalidEntity) && run_frame(pipeline, 1.0, 0U),
+                "a camera on a spring arm stands");
+  const ed::EditorSession &session = ed::editor_session();
+  const engine::renderer::CameraState game =
+      engine::renderer::get_active_camera();
+  const math::Vec3 object = place_of(drawn_matrix(rig, 1.0F));
+  g_tests.check(math::length(math::sub(game.position, object)) > 4.0F,
+                "the Game view looks from well behind the object");
+  ed::draw_camera_frustum_wireframe(
+      game, static_cast<float>(session.sceneViewPixelWidth) /
+                static_cast<float>(session.sceneViewPixelHeight));
+  FrameMarks looked{};
+  static_cast<void>(read_marks(&looked));
+  core::debug_draw_tick();
+  g_tests.check((looked.lineCount == kKinds[6].lines) &&
+                    same_marks(looked, g_frame),
+                "its frustum is the one the Game view looks through");
+}
+
 /// EXPECTATION: the Scene view has its grid and the selection's marks; behind
 /// the Game view neither is queued, playing or not.
 void check_hidden_scene_view(engine::EnginePipeline &pipeline) noexcept {
@@ -465,6 +496,7 @@ void run_checks(engine::EnginePipeline &pipeline) noexcept {
   }
   check_hidden_scene_view(pipeline);
   check_frustum_shape(pipeline);
+  check_arm_frustum(pipeline);
   check_icon_picks(pipeline);
   g_tests.check(g_late == 0U, "no panel queues a mark after the view is drawn");
   g_tests.check(g_stray == 0U, "no mark is queued without a Scene view");
