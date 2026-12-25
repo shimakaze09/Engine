@@ -5,7 +5,9 @@
 // names every memory subsystem in full (a fixed-width column used to cut
 // them off) and says "not measured" for GPU timings the device cannot
 // take instead of printing zeros, and lists no row for an allocator
-// nothing allocates from. The log centre draws as the Log panel.
+// nothing allocates from. Its GPU section lists each pass measured under its
+// view, or says why there is none, and an open Profiler has the render device
+// time its passes. The log centre draws as the Log panel.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -26,6 +28,8 @@
 #include "engine/core/cvar.h"
 #include "engine/core/engine_stats.h"
 #include "engine/core/mem_tracker.h"
+#include "engine/renderer/gpu_profiler.h"
+#include "engine/renderer/render_device.h"
 
 namespace {
 
@@ -48,6 +52,75 @@ bool profiler_frame(const engine::core::EngineStats &stats,
   ImGui::Render();
   const ImGuiWindow *window = ImGui::FindWindowByName("Profiler");
   return (window != nullptr) && window->Active;
+}
+
+/// The text the GPU section draws for `times`, in a window of its own.
+std::string gpu_section_text(const engine::renderer::GpuTimes &times) {
+  ImGui::NewFrame();
+  ImGui::LogToBuffer();
+  ImGui::SetNextWindowSize(ImVec2(640.0F, 400.0F));
+  ImGui::Begin("GPU section");
+  engine::editor::draw_gpu_times(times);
+  const std::string text = GImGui->LogBuffer.c_str();
+  ImGui::LogFinish();
+  ImGui::End();
+  ImGui::Render();
+  return text;
+}
+
+void check_gpu_section() {
+  using namespace engine::renderer;
+  const auto shows = [](const std::string &text, const char *part) {
+    return text.find(part) != std::string::npos;
+  };
+  const std::array<GpuPassTime, 2> passes{{
+      {{"game", "bloom"}, 0.5F, 0.25F, 0.75F},
+      {{"scene", "tonemap"}, 2.0F, 1.0F, 3.0F},
+  }};
+  GpuTimes times{};
+  times.state = GpuTimesState::Measured;
+  times.frames = 30U;
+  times.frame = {{"frame", "whole"}, 4.0F, 2.0F, 5.0F};
+  times.passes = passes;
+  const std::string measured = gpu_section_text(times);
+  g_tests.check(shows(measured, "Whole frame") && shows(measured, "2.000 ms"),
+                "the GPU section starts with the frame");
+  g_tests.check(shows(measured, "game: bloom") && shows(measured, "0.250 ms") &&
+                    shows(measured, "scene: tonemap") &&
+                    shows(measured, "1.000 ms"),
+                "then each pass under its view, with its average");
+  g_tests.check(shows(gpu_section_text({}), "times no passes"),
+                "a device with no timers is said to have none");
+  times = GpuTimes{};
+  times.state = GpuTimesState::Waiting;
+  g_tests.check(shows(gpu_section_text(times), "Waiting"),
+                "and one that has yet to answer is waited for");
+}
+
+/// Draws the open Profiler over the headless device: by the renderer's next
+/// frame the device times its passes, and stops some time after it closes.
+void check_open_profiler_asks_for_times(const char *profilerCvar) {
+  using namespace engine::renderer;
+  const engine::core::EngineStats stats{};
+  g_tests.check(initialize_render_device() && initialize_gpu_profiler(),
+                "start the headless device");
+  gpu_profiler_begin_frame();
+  g_tests.check(gpu_profiler_times().state == GpuTimesState::Off,
+                "nothing is timed while the Profiler is closed");
+  static_cast<void>(engine::core::cvar_set_bool(profilerCvar, true));
+  static_cast<void>(profiler_frame(stats));
+  gpu_profiler_begin_frame();
+  g_tests.check(gpu_profiler_times().state != GpuTimesState::Off,
+                "an open Profiler has the passes timed");
+  static_cast<void>(engine::core::cvar_set_bool(profilerCvar, false));
+  for (int frame = 0; frame < 120; ++frame) {
+    static_cast<void>(profiler_frame(stats));
+    gpu_profiler_begin_frame();
+  }
+  g_tests.check(gpu_profiler_times().state == GpuTimesState::Off,
+                "and a closed one lets them go");
+  shutdown_gpu_profiler();
+  shutdown_render_device();
 }
 
 } // namespace
@@ -131,6 +204,9 @@ int main() {
 
   static_cast<void>(engine::core::cvar_set_bool(profilerCvar, false));
   g_tests.check(!profiler_frame(stats), "closing it again hides it");
+
+  check_gpu_section();
+  check_open_profiler_asks_for_times(profilerCvar);
 
   // The log centre is the Log panel, named as Unreal's Output Log is,
   // never after the operating-system console.

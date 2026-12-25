@@ -15,6 +15,7 @@ engine_add_module_library(engine_renderer
     src/render_device_bgfx_state.cpp
     src/render_device_bgfx_swapchain.cpp
     src/render_device_bgfx_textures.cpp
+    src/render_device_bgfx_times.cpp
     src/render_device_bgfx_targets.cpp
     src/render_device_bgfx_buffers.cpp
     src/render_device_bgfx_translate.cpp
@@ -65,6 +66,7 @@ engine_add_module_library(engine_renderer
     src/command_buffer_init_environment.cpp
     src/command_buffer_init_lighting.cpp
     src/command_buffer_init_post.cpp
+    src/gpu_pass_timeline.cpp
     src/gpu_profiler.cpp
     src/light_culling.cpp
     src/mesh_loader.cpp

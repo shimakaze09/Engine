@@ -8,6 +8,7 @@
 #include "command_buffer_context.h"
 #include "command_buffer_sky.h"
 #include "cube_faces.h"
+#include "gpu_pass_scope.h"
 #include "target_formats.h"
 
 #include <algorithm>
@@ -451,6 +452,7 @@ ensure_brdf_lut(BackendState &backend, const RenderDevice *dev,
     return backend.brdfLutTexture;
   }
 
+  const GpuPassScope label(dev, {nullptr, "environment"});
   release_texture(dev, backend.brdfLutTexture);
   dev->bind_program(backend.environmentBrdfLutProgram);
   backend.brdfLutTexture =

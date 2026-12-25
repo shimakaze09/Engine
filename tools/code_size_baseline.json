@@ -568,7 +568,7 @@
   },
   "renderer/src/command_buffer_flush.cpp": {
    "flush_renderer_view": {
-    "lines": [146]
+    "lines": [145]
    }
   },
   "renderer/src/command_buffer_flush_captures.cpp": {
@@ -581,7 +581,7 @@
   "renderer/src/command_buffer_flush_deferred.cpp": {
    "flush_deferred_path": {
     "cognitive": [80],
-    "lines": [226]
+    "lines": [220]
    }
   },
   "renderer/src/command_buffer_flush_uniforms.cpp": {
@@ -597,11 +597,6 @@
   "renderer/src/command_buffer_reflection_probes.cpp": {
    "bake_probe": {
     "parameters": [7]
-   }
-  },
-  "renderer/src/gpu_profiler.cpp": {
-   "shutdown_gpu_profiler": {
-    "nesting": [5]
    }
   },
   "renderer/src/light_culling.cpp": {
@@ -631,7 +626,7 @@
   },
   "renderer/src/render_device_bgfx.cpp": {
    "initialize_render_device": {
-    "lines": [99]
+    "lines": [86]
    },
    "screenShot": {
     "parameters": [8]

@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "engine/renderer/gpu_times.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -861,6 +863,18 @@ struct RenderDevice final {
   void (*write_timestamp)(DeviceQueryHandle query) noexcept = nullptr;
   bool (*timestamp_ready)(DeviceQueryHandle query) noexcept = nullptr;
   std::uint64_t (*timestamp_value)(DeviceQueryHandle query) noexcept = nullptr;
+
+  // Says what the passes opened from here on are for: what a graphics
+  // debugger's capture calls them, and what gpu_times counts their time
+  // under. Holds until the next call or the frame's end, which puts the
+  // default label back. Returns the label it replaces, so a caller can put
+  // that back (GpuPassScope).
+  GpuPassLabel (*label_passes)(const GpuPassLabel &label) noexcept = nullptr;
+  // Turns the timers of the passes on, from the frame being recorded, or
+  // off, as they start: they cost a little, so they run only while someone
+  // reads them. Null, as gpu_times is, on a device that has none.
+  void (*time_passes)(bool on) noexcept = nullptr;
+  GpuTimes (*gpu_times)() noexcept = nullptr;
 
   // UI-backend escape hatch: the native texture id consumed by the UI
   // renderer running on the same backend (ImGui image binding), non-zero

@@ -1,5 +1,6 @@
 // Implements the editor's Profiler window (frame numbers, CPU flame graph,
-// memory by subsystem) and the stats overlay over the Game or Scene view.
+// GPU time by pass, memory by subsystem) and the stats overlay over the Game
+// or Scene view.
 
 #include "editor_panels_diagnostics.h"
 
@@ -19,6 +20,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -43,6 +45,7 @@
 #include "engine/math/vec4.h"
 #include "engine/renderer/camera.h"
 #include "engine/renderer/command_buffer.h"
+#include "engine/renderer/gpu_profiler.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
@@ -139,6 +142,9 @@ struct SeriesUnit final {
 constexpr const char *kFrameTimeHelp =
     "The work from reading input to having the frame ready to draw. Drawing it "
     "and waiting for the display come after, and are not counted.";
+constexpr const char *kGpuTimeHelp =
+    "From the GPU's first command of a frame to its last, on average over the "
+    "last half second. The GPU section below shows where it goes.";
 
 /// The line over a graph: what it shows at the left and its latest, average
 /// and highest values at the right, or under the name where the two do not
@@ -276,6 +282,10 @@ void draw_frame_table(const core::EngineStats &stats) noexcept {
   std::snprintf(value, sizeof(value), "%.3f ms",
                 static_cast<double>(stats.frameTimeMs));
   stat_row("Frame time (CPU)", value, true, kFrameTimeHelp);
+  const renderer::GpuTimes gpuTimes = renderer::gpu_profiler_times();
+  std::snprintf(value, sizeof(value), "%.3f ms",
+                static_cast<double>(gpuTimes.frame.averageMs));
+  stat_row("Frame time (GPU)", value, gpuTimes.frames > 0U, kGpuTimeHelp);
   std::snprintf(value, sizeof(value), "%u", stats.drawCalls);
   stat_row("Draw calls", value, true);
   std::snprintf(value, sizeof(value), "%llu",
@@ -309,8 +319,59 @@ void draw_frame_table(const core::EngineStats &stats) noexcept {
   ImGui::EndTable();
 }
 
-/// Memory by subsystem: each tag's name in a column as wide as the widest
-/// name, and its share of the largest as a bar.
+/// Opens a table of names and bars, the names' column `nameWidth` wide; true
+/// when bar_row may fill it and ImGui::EndTable must close it.
+bool begin_bar_table(const char *id, float nameWidth) noexcept {
+  if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_None)) {
+    return false;
+  }
+  ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, nameWidth);
+  ImGui::TableSetupColumn("Bar", ImGuiTableColumnFlags_WidthStretch);
+  return true;
+}
+
+/// One row of that table: `name`, then a bar `share` of the column long with
+/// `value` on it, or "not measured" for a null value, so that a zero is
+/// always a measurement.
+void bar_row(const char *name, float share, const char *value) noexcept {
+  ImGui::TableNextRow();
+  ImGui::TableSetColumnIndex(0);
+  // A bar is taller than a line of text: the name sits on its middle.
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted(name);
+  ImGui::TableSetColumnIndex(1);
+  if (value == nullptr) {
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("not measured");
+  } else {
+    ImGui::ProgressBar(share, ImVec2(-1.0F, 0.0F), value);
+  }
+}
+
+/// What a GPU pass's row is called, as a graphics debugger's capture calls
+/// the pass.
+std::array<char, 64>
+gpu_pass_name(const renderer::GpuPassLabel &label) noexcept {
+  std::array<char, 64> name{};
+  std::snprintf(name.data(), name.size(), "%s: %s", label.view, label.pass);
+  return name;
+}
+
+/// One pass's row of the GPU table: its share of `frameMs`, and on hover what
+/// the average hides.
+void gpu_time_row(const char *name, const renderer::GpuPassTime &time,
+                  float frameMs) noexcept {
+  char value[64] = {};
+  std::snprintf(value, sizeof(value), "%.3f ms",
+                static_cast<double>(time.averageMs));
+  bar_row(name, (frameMs > 0.0F) ? (time.averageMs / frameMs) : 0.0F, value);
+  show_item_tooltip("%.3f ms in the last frame, %.3f ms at most",
+                    static_cast<double>(time.lastMs),
+                    static_cast<double>(time.peakMs));
+}
+
+/// Memory by subsystem: each tag's name, and its share of the largest as a
+/// bar.
 void draw_memory_table() noexcept {
   std::array<core::MemTagSnapshot, core::kMemTagCount> snaps =
       std::array<core::MemTagSnapshot, core::kMemTagCount>();
@@ -325,34 +386,33 @@ void draw_memory_table() noexcept {
     const float width = ImGui::CalcTextSize(core::mem_tag_name(snaps[i].tag)).x;
     nameWidth = (width > nameWidth) ? width : nameWidth;
   }
-  if (!ImGui::BeginTable("##memory", 2, ImGuiTableFlags_None)) {
+  if (!begin_bar_table("##memory", nameWidth)) {
     return;
   }
-  ImGui::TableSetupColumn("Subsystem", ImGuiTableColumnFlags_WidthFixed,
-                          nameWidth);
-  ImGui::TableSetupColumn("Bytes", ImGuiTableColumnFlags_WidthStretch);
   for (std::size_t i = 0U; i < count; ++i) {
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
-    // A bar is taller than a line of text: the name sits on its middle.
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(core::mem_tag_name(snaps[i].tag));
-    ImGui::TableSetColumnIndex(1);
-    if (!snaps[i].reported) {
-      ImGui::AlignTextToFramePadding();
-      // Nothing reports under this tag: say so rather than draw a zero
-      // that reads as a measurement.
-      ImGui::TextDisabled("not measured");
-      continue;
-    }
     const float bytes = static_cast<float>(
         snaps[i].currentBytes > 0 ? snaps[i].currentBytes : 0);
     char label[64] = {};
     std::snprintf(label, sizeof(label), "%.2f MB",
                   static_cast<double>(bytes / (1024.0F * 1024.0F)));
-    ImGui::ProgressBar(bytes / maxBytes, ImVec2(-1.0F, 0.0F), label);
+    bar_row(core::mem_tag_name(snaps[i].tag), bytes / maxBytes,
+            snaps[i].reported ? label : nullptr);
   }
   ImGui::EndTable();
+}
+
+/// Why the GPU section lists no passes; "" when it lists them.
+const char *no_gpu_passes_reason(renderer::GpuTimesState state) noexcept {
+  switch (state) {
+  case renderer::GpuTimesState::Unsupported:
+    return "This render device times no passes.";
+  case renderer::GpuTimesState::Off:
+  case renderer::GpuTimesState::Waiting:
+    return "Waiting for the first times...";
+  case renderer::GpuTimesState::Measured:
+    break;
+  }
+  return "";
 }
 
 } // namespace
@@ -364,10 +424,35 @@ void register_stats_cvars() noexcept {
       "while the Game view is hidden); the toolbar's Stats toggle"));
 }
 
+void draw_gpu_times(const renderer::GpuTimes &times) noexcept {
+  if (const char *reason = no_gpu_passes_reason(times.state);
+      reason[0] != '\0') {
+    ImGui::TextDisabled("%s", reason);
+    return;
+  }
+  constexpr const char *kFrameName = "Whole frame";
+  float nameWidth = ImGui::CalcTextSize(kFrameName).x;
+  for (const renderer::GpuPassTime &time : times.passes) {
+    const float width =
+        ImGui::CalcTextSize(gpu_pass_name(time.label).data()).x;
+    nameWidth = std::max(nameWidth, width);
+  }
+  if (!begin_bar_table("##gpu", nameWidth)) {
+    return;
+  }
+  gpu_time_row(kFrameName, times.frame, times.frame.averageMs);
+  for (const renderer::GpuPassTime &time : times.passes) {
+    gpu_time_row(gpu_pass_name(time.label).data(), time,
+                 times.frame.averageMs);
+  }
+  ImGui::EndTable();
+}
+
 void draw_profiler_panel(const core::EngineStats &stats) noexcept {
   if (!begin_panel(EditorPanel::Profiler)) {
     return;
   }
+  renderer::gpu_profiler_request_times();
 
   if (section_header("Frames", Symbol::Stats)) {
     draw_frame_graphs();
@@ -377,6 +462,9 @@ void draw_profiler_panel(const core::EngineStats &stats) noexcept {
   }
   if (section_header("CPU", Symbol::Terminal)) {
     draw_profiler_flame_graph();
+  }
+  if (section_header("GPU", Symbol::Mesh)) {
+    draw_gpu_times(renderer::gpu_profiler_times());
   }
   if (section_header("Memory by Subsystem", Symbol::Variable)) {
     draw_memory_table();

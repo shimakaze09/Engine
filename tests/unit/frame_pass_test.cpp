@@ -4,7 +4,8 @@
 // body; two alternative writers (the deferred and forward paths) each
 // satisfy what follows them; adding a pass is one row in a table a test
 // builds, with no backend member, and the table runs its passes in order,
-// each only when its enabled test passes (#1024); a frame resource lives
+// each only when its enabled test passes (#1024), and has the device label
+// what each opens with the row's name; a frame resource lives
 // from the first row that names it to the last, or through the flush for
 // what outlives the passes, and two resources share memory only when no
 // row needs both (#1443).
@@ -163,9 +164,10 @@ void check_lifetimes() noexcept {
                 "the engine's SSAO is read while the G-buffer is");
 }
 
-void check_run_order() noexcept {
+/// A flush of an empty frame, over a backend and lights of its own.
+struct EmptyFlush final {
   engine::renderer::BackendState backend{};
-  const engine::renderer::SceneLightData lights{};
+  engine::renderer::SceneLightData lights{};
   engine::renderer::FrameFlushContext ctx{
       .backend = backend,
       .dev = nullptr,
@@ -189,15 +191,52 @@ void check_run_order() noexcept {
       .totalCount = 0U,
       .opaqueBatchCount = 0U,
       .gbufferDebugMode = 0};
+};
+
+void check_run_order() noexcept {
+  EmptyFlush flush{};
   const std::array<FramePass, 3> table{{
       {"c", 0U, 0U, nullptr, &run_c},
       {"skipped", 0U, 0U, &never, &run_b},
       {"a", 0U, 0U, nullptr, &run_a},
   }};
   g_order.clear();
-  engine::renderer::run_frame_passes(table, ctx);
+  engine::renderer::run_frame_passes(table, flush.ctx);
   g_tests.check(g_order == "ca",
                 "passes run in table order, a disabled one not at all");
+}
+
+/// The label in force on the device the rows below run on.
+engine::renderer::GpuPassLabel g_label{"game", "setup"};
+
+engine::renderer::GpuPassLabel
+put_in_force(const engine::renderer::GpuPassLabel &label) noexcept {
+  const engine::renderer::GpuPassLabel outer = g_label;
+  g_label = {(label.view != nullptr) ? label.view : outer.view,
+             (label.pass != nullptr) ? label.pass : outer.pass};
+  return outer;
+}
+
+void run_reading_label(engine::renderer::FrameFlushContext &) noexcept {
+  g_order += std::string(g_label.view) + ": " + g_label.pass + ". ";
+}
+
+void check_rows_label_the_device() noexcept {
+  engine::renderer::RenderDevice device{};
+  device.label_passes = &put_in_force;
+  EmptyFlush flush{};
+  flush.ctx.dev = &device;
+  const std::array<FramePass, 3> table{{
+      {"shadows", 0U, 0U, nullptr, &run_reading_label},
+      {"skipped", 0U, 0U, &never, &run_reading_label},
+      {"tonemap", 0U, 0U, nullptr, &run_reading_label},
+  }};
+  g_order.clear();
+  engine::renderer::run_frame_passes(table, flush.ctx);
+  g_tests.check(g_order == "game: shadows. game: tonemap. ",
+                "each row runs under its name, in the view being drawn");
+  g_tests.check(std::strcmp(g_label.pass, "setup") == 0,
+                "and the label before the table is put back");
 }
 
 } // namespace
@@ -212,6 +251,7 @@ int main() {
   check_adding_a_pass();
   check_lifetimes();
   check_run_order();
+  check_rows_label_the_device();
   engine::core::log_unregister_sink(&capture, nullptr);
   engine::core::shutdown_logging();
   return g_tests.finish("frame_pass");

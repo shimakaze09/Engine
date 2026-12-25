@@ -1119,7 +1119,17 @@ history or the exposure average: `engine_integration_post_nonfinite_gpu`),
 and last the view's overlay layers, the draws render prep marks with `kPassOverlay` and keeps out of
 every other pass, drawn in their authored colour over whichever target
 holds the finished image, after FXAA and before the present:
-`engine_integration_overlay_layer_gpu`), GPU profiler, GPU memory accounting
+`engine_integration_overlay_layer_gpu`), GPU profiler (the renderer labels what
+it opens on the device with its view and its row of the frame pass table, `game:
+bloom`, which is the bgfx view's name too; bgfx times each view, and `gpu_pass_timeline.h`
+credits every answer to the pass that had the view in the frame it is about and
+counts a frame once all of its answers are in, so the passes' times and what ran
+outside them make the frame's: `engine_unit_gpu_pass_timeline`,
+`engine_unit_render_device_times`, `engine_integration_gpu_pass_times_gpu`; the
+timers run only while `r_gpu_times` is set or the Profiler is open, since bgfx
+ends Vulkan's render pass at every view it times:
+`engine_unit_gpu_profiler_passes`; bgfx has none for Metal's passes, which are
+reported as unsupported), GPU memory accounting
 (the device counts the textures it holds, render targets' included, and the
 bytes bgfx sizes each one's storage at, and the buffers it holds, storage
 buffers' included, and the bytes their GPU storage takes, a vertex buffer's
@@ -1560,8 +1570,9 @@ recording items and the Stats toggle, while its image, the game's, takes no
 editor menu), Record Play and Replay (Edit menu, `demorec`, `demoplay` and
 `demostop`; recordings under the project data directory's `Recordings/`, the
 top bar showing REC or REPLAY), a stats overlay (the Scene view's Stats toggle)
-and a Profiler window (Window > Profiler) graphing the last 300 frames, both
-off by default, the Rendering window (Window > Rendering), each entry of the
+and a Profiler window (Window > Profiler) graphing the last 300 frames, with the
+CPU's scopes and the GPU's passes below (`engine_unit_editor_profiler_panel`),
+both off by default, the Rendering window (Window > Rendering), each entry of the
 renderer's settings table a property row on its section's card, a toggle a
 switch, a slider a track and a value box and a choice a menu, one another
 setting rules out greyed with what would bring it back

@@ -245,6 +245,19 @@ engine_add_test_executable(engine_integration_frame_pass_budget_gpu
 set_tests_properties(engine_integration_frame_pass_budget_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+engine_add_test_executable(engine_integration_gpu_pass_times_gpu
+    SOURCES
+    gpu_pass_times_gpu_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_gpu_pass_times_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_integration_first_frame_shadows_gpu
     SOURCES
     first_frame_shadows_gpu_test.cpp

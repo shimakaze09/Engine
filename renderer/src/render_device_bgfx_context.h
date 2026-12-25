@@ -5,8 +5,8 @@
 // linking, shader parameters, and sampler application;
 // render_device_bgfx_textures.cpp for textures;
 // render_device_bgfx_compute.cpp for compute programs, storage resources
-// and dispatch). Engine code above the backend never includes this
-// header.
+// and dispatch; render_device_bgfx_times.cpp for the passes' labels and
+// GPU times). Engine code above the backend never includes this header.
 
 #pragma once
 
@@ -14,9 +14,11 @@
 #include "engine/core/cvar.h"
 #include "engine/core/fixed_hash_table.h"
 #include "engine/renderer/render_device.h"
+#include "gpu_pass_timeline.h"
 #include "pipeline_cache.h"
 #include "render_device_bgfx_internal.h"
 
+#include <array>
 #include <cstdint>
 
 #include "program_capacity.h"
@@ -293,6 +295,15 @@ struct BgfxDeviceContext final {
   // The pipelines bgfx creates, kept from run to run
   // (render_device_bgfx_pipeline_cache.cpp).
   PipelineCache pipelineCache{};
+  // The label passes open under and the number the timeline keeps it as,
+  // whether more labels were used than it holds, and what bgfx was last
+  // told each view id is called: its label's number plus one, 0 for
+  // nothing yet (render_device_bgfx_times.cpp).
+  GpuPassLabel passLabel{};
+  std::uint8_t passLabelNumber = 0U;
+  bool passLabelsFull = false;
+  std::array<std::uint8_t, kTimedViews> viewNames{};
+  GpuPassTimeline gpuTimeline{};
   // Swapchain reset tracking: the frame hook
   // re-resets bgfx when the drawable size or vsync intent changes.
   std::int32_t backBufferWidth = 0;

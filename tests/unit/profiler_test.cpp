@@ -1,8 +1,12 @@
-// Verifies profiler test behavior for the Engine test suite.
+// Verifies the CPU profiler: a frame's scopes come back in order with their
+// depth, parent and time once the frame ends, one too deep is dropped without
+// closing its parent, and one opened while no profiler runs is refused without
+// a word.
 
 #include <cstdio>
 #include <cstring>
 
+#include "engine/core/logging.h"
 #include "engine/core/profiler.h"
 
 using namespace engine::core;
@@ -288,6 +292,24 @@ bool test_null_out() noexcept {
   return true;
 }
 
+int g_linesLogged = 0;
+void count_lines(LogLevel, const char *, const char *, void *) noexcept {
+  ++g_linesLogged;
+}
+
+/// A program may run profiled code, as presenting a frame is, without having
+/// started the profiler; a warning would blame the thread.
+bool test_scope_without_profiler() noexcept {
+  if (!initialize_logging() || !log_register_sink(&count_lines, nullptr)) {
+    return false;
+  }
+  const bool refused = !profiler_begin_scope("nobody listens");
+  const int lines = g_linesLogged;
+  log_unregister_sink(&count_lines, nullptr);
+  shutdown_logging();
+  return refused && (lines == 0);
+}
+
 } // namespace
 
 /// Runs this executable or test program.
@@ -316,6 +338,7 @@ int main() {
   run("dropped_scope_does_not_pop_parent",
       &test_dropped_scope_does_not_pop_parent);
   run("null_out", &test_null_out);
+  run("scope_without_profiler", &test_scope_without_profiler);
 
   std::printf("--- %d passed, %d failed ---\n", passed, failed);
   return (failed > 0) ? 1 : 0;

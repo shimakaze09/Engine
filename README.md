@@ -366,6 +366,17 @@ all of them behind its black window. The console's `pipeline_warmup`
 says how many kinds are ready and how many still wait; the `r_pipeline_warmup`
 cvar at 0 turns it off.
 
+To see what a frame spends its time on, open Window > Profiler: its CPU
+section breaks the engine's work down, and its GPU section lists the whole
+frame and then each pass of each view (`game: bloom`, `scene: tonemap`), as a
+half-second average (`engine_unit_editor_profiler_panel`). The console's
+`gpu_times` prints the same and returns the frame's milliseconds, for an agent
+or a player with no editor; the passes are timed only while the Profiler is
+open or after `set r_gpu_times true`, because timing them costs a little too.
+Vulkan and Direct3D time every pass
+(`engine_integration_gpu_pass_times_gpu`); a device that cannot, as on Metal,
+says so instead of listing zeros.
+
 An agent harness (Claude Code, Codex, Cursor) drives the player through
 the Model Context Protocol: `engine_player --mcp --headless my_game`
 answers MCP requests on standard input, one JSON-RPC message per line, and
@@ -1103,8 +1114,9 @@ surfaces the deferred path draws forward. A decal covers whatever stands
 in its box, a skinned or moving mesh included, so leave a moving
 surface's layers out of a decal that should not slide across it. The
 `decal_draws` console command reports the decals the last frame drew
-and the time their pass took (`engine_integration_decal_gpu`,
-`engine_unit_decal`, `engine_unit_console_command_specs`).
+and, while `r_gpu_times` is on, the time their pass took
+(`engine_integration_decal_gpu`, `engine_unit_decal`,
+`engine_unit_console_command_specs`).
 
 A **Mesh Scatter** (Add Component, Rendering) scatters copies of one mesh
 through a box around its entity, as Unreal's Procedural Foliage Spawner

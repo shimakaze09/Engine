@@ -85,6 +85,10 @@ void profiler_end_frame() noexcept {
 }
 
 bool profiler_begin_scope(const char *name) noexcept {
+  if (!g_profilerInitialized) {
+    return false;
+  }
+
   // Refused rather than raced: the buffer, the stack and the depth are
   // plain globals, so a second thread writing them corrupts the frame for
   // both. Said once, because a job that profiles would say it every frame.

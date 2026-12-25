@@ -197,9 +197,6 @@ void flush_decal_pass(FrameFlushContext &ctx, DecalPassResources &pass,
     }
   }
   gpu_profiler_end_pass(GpuPassId::Decals);
-  // The profiler answers for the last frame it resolved, as every pass's
-  // timing does.
-  ctx.frameStats.gpuDecalMs = gpu_profiler_pass_ms(GpuPassId::Decals);
   const RenderDevice *dev = ctx.dev;
   dev->bind_texture_slot(kDepthUnit, kInvalidDeviceTexture);
   dev->bind_texture_slot(kLayersUnit, kInvalidDeviceTexture);

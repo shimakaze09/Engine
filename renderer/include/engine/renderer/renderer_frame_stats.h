@@ -9,6 +9,9 @@ namespace engine::renderer {
 struct RendererFrameStats final {
   std::uint32_t drawCalls = 0U;
   std::uint64_t triangleCount = 0U;
+  /// The GPU time of the view's passes in the last frame measured
+  /// (gpu_profiler.h), the scene's being all its opaque surfaces; 0 for one
+  /// that did not run in it, and for all while gpuTimingAvailable is false.
   float gpuSceneMs = 0.0F;
   float gpuTonemapMs = 0.0F;
   float gpuGBufferMs = 0.0F;
@@ -35,8 +38,9 @@ struct RendererFrameStats final {
   /// per set and cascade.
   std::uint32_t instanceSetShadowDraws = 0U;
   float gpuDecalMs = 0.0F;
-  /// False when the device cannot measure pass times, so every gpu*Ms
-  /// above reads 0 without being a measurement.
+  /// False when no pass times are measured, because the device cannot or
+  /// nobody asked for them (r_gpu_times), so every gpu*Ms above reads 0
+  /// without being a measurement.
   bool gpuTimingAvailable = false;
   /// The textures the device held at the end of the frame, render
   /// targets' included, and their bytes by the engine's account

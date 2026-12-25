@@ -6,7 +6,8 @@
 // render_device_bgfx_textures.cpp, render targets in
 // render_device_bgfx_targets.cpp, compute in
 // render_device_bgfx_compute.cpp, the pipelines kept between runs in
-// render_device_bgfx_pipeline_cache.cpp; shared records in
+// render_device_bgfx_pipeline_cache.cpp, the passes' labels and GPU times in
+// render_device_bgfx_times.cpp; shared records in
 // render_device_bgfx_context.h). bgfx runs single-threaded —
 // windowed against the platform's native handles with the renderer from
 // r_bgfx_renderer, headless on Noop. Vertex data stages CPU-side until
@@ -19,6 +20,7 @@
 #include "engine/core/fatal_exit.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
+#include "engine/core/profiler.h"
 #include "engine/core/thread_affinity.h"
 #include "engine/renderer/pipeline_key.h"
 #include "engine/renderer/screenshot.h"
@@ -26,6 +28,7 @@
 #include "render_device_bgfx_context.h"
 #include "render_device_bgfx_pipeline_cache.h"
 #include "render_device_bgfx_swapchain.h"
+#include "render_device_bgfx_times.h"
 #include "render_device_null.h"
 #include "renderer_backend_select.h"
 #include "screenshot_png.h"
@@ -79,6 +82,7 @@ bool claim_sequential_view(bgfx::FrameBufferHandle frameBuffer,
   // or scissor would wipe or clip this pass's input.
   bgfx::setViewClear(view, BGFX_CLEAR_NONE, 0U, 1.0F, 0U);
   begin_pass_view(view, frameBuffer);
+  label_view(view);
   *outView = view;
   return true;
 }
@@ -237,10 +241,19 @@ void reset_views() noexcept {
   bgfx::setViewClear(0U, BGFX_CLEAR_NONE, 0U, 1.0F, 0U);
   record_frame_stats();
   begin_pass_view(0U, BGFX_INVALID_HANDLE);
+  label_view(0U);
   ctx.currentView = 0U;
   ctx.passFormats = TargetFormats{};
   ctx.viewsUsed = 1U;
   leave_compute_pass();
+}
+
+/// Has bgfx submit the frame and returns its number. That hands the frame
+/// to the driver and waits for the display, with vsync, so the CPU profiler
+/// times it apart from the recording.
+std::uint32_t submit_frame() noexcept {
+  PROFILE_SCOPE("submit");
+  return bgfx::frame();
 }
 
 // --- Geometry and draws ---
@@ -652,11 +665,29 @@ void fill_bgfx_render_device(RenderDevice *device) noexcept {
   device->write_timestamp = &bgfx_write_timestamp;
   device->timestamp_ready = &bgfx_timestamp_ready;
   device->timestamp_value = &bgfx_timestamp_value;
+  fill_bgfx_times_entries(device);
   device->native_texture_id = &bgfx_native_texture_id;
   device->debug_stats = &bgfx_debug_stats;
   device->frame_applies_reset = &bgfx_frame_applies_reset;
   device->begin_frame = &bgfx_begin_frame;
   device->back_buffer_size = &bgfx_back_buffer_size;
+}
+
+/// Points bgfx at the platform's window, or at none in a headless run.
+void present_to_native_window(bgfx::PlatformData &data) noexcept {
+  const core::NativeWindow window = core::platform_native_window();
+  if (window.kind == core::NativeWindowKind::None) {
+    return;
+  }
+  // bgfx reads an X11 window id through its pointer-sized handle.
+  data.nwh = (window.kind == core::NativeWindowKind::X11)
+                 ? reinterpret_cast<void *>(
+                       static_cast<std::uintptr_t>(window.x11Window))
+                 : window.window;
+  data.ndt = window.display;
+  data.type = (window.kind == core::NativeWindowKind::Wayland)
+                  ? bgfx::NativeWindowHandleType::Wayland
+                  : bgfx::NativeWindowHandleType::Default;
 }
 
 } // namespace
@@ -701,20 +732,7 @@ bool initialize_render_device() noexcept {
   // can present at all.
   init.type = bgfx_detail::bgfx_renderer_type(select_renderer_backend(
       core::platform_caps(), core::cvar_get_string("r_bgfx_renderer", "auto")));
-  const core::NativeWindow nativeWindow = core::platform_native_window();
-  if (nativeWindow.kind != core::NativeWindowKind::None) {
-    // bgfx reads an X11 window id through its pointer-sized handle.
-    init.platformData.nwh =
-        (nativeWindow.kind == core::NativeWindowKind::X11)
-            ? reinterpret_cast<void *>(
-                  static_cast<std::uintptr_t>(nativeWindow.x11Window))
-            : nativeWindow.window;
-    init.platformData.ndt = nativeWindow.display;
-    init.platformData.type =
-        (nativeWindow.kind == core::NativeWindowKind::Wayland)
-            ? bgfx::NativeWindowHandleType::Wayland
-            : bgfx::NativeWindowHandleType::Default;
-  }
+  present_to_native_window(init.platformData);
 
   int width = 0;
   int height = 0;
@@ -780,6 +798,7 @@ void shutdown_render_device() noexcept {
   release_storage_buffers();
   ctx.stats = DeviceDebugStats{};
   ctx.frameAppliesReset = false;
+  reset_gpu_times();
   ctx.currentState = RenderState{};
   ctx.frontFace = FrontFace::CounterClockwise;
   ctx.currentProgram = 0U;
@@ -906,7 +925,7 @@ void present_render_device() noexcept {
       submit_capture(screenshotPath);
     }
   }
-  bgfx::frame();
+  record_gpu_times(submit_frame());
   // The next frame's begin_frame applies any drawable or vsync change.
   reset_views();
 }
