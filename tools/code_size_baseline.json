@@ -330,8 +330,8 @@
     "parameters": [11]
    },
    "bilateral_advance_ccd": {
-    "cognitive": [84],
-    "lines": [306],
+    "cognitive": [82],
+    "lines": [298],
     "nesting": [5]
    }
   },
@@ -512,13 +512,6 @@
    },
    "sweep_sphere": {
     "parameters": [8]
-   }
-  },
-  "physics/src/physics_step.cpp": {
-   "step_physics_range": {
-    "cognitive": [98],
-    "lines": [172],
-    "nesting": [5]
    }
   },
   "physics/src/tri_mesh.cpp": {

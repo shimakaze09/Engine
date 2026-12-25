@@ -143,6 +143,12 @@ inline bool step_delta_is_valid(float deltaSeconds) noexcept {
 /// contacts wake a sleeper only when the other body exceeds it.
 constexpr float kSleepThreshold = 0.01F;
 
+/// Whether the body is fast enough to sweep ahead of itself over the step
+/// (bilateral_advance_ccd), by the context's physics.ccd_threshold: a slower
+/// one hits nothing the discrete step would miss.
+bool sweeps_ahead(const PhysicsContext &context,
+                  const RigidBody &body) noexcept;
+
 /// Restitution acts only above this approach speed (m/s): slow pushing or
 /// resting contacts absorb fully, shared by discrete and CCD responses.
 constexpr float kRestitutionSpeedThreshold = 1.0F;
