@@ -6,7 +6,7 @@ engine_add_test_executable(engine_integration_ecs
     PRIVATE_DEPS
     engine_runtime
     LABELS
-    gpu;integration
+    integration
 )
 
 engine_add_test_executable(engine_integration_pipeline_camera_prep
@@ -1866,7 +1866,7 @@ engine_add_test_executable(engine_integration_quit_end_play
     engine_runtime
     engine_scripting
     LABELS
-    gpu;integration
+    integration
 )
 
 engine_add_test_executable(engine_integration_ortho_camera_render
@@ -1895,7 +1895,7 @@ engine_add_test_executable(engine_integration_scheduler_stress
     PRIVATE_DEPS
     engine_core
     LABELS
-    gpu;integration
+    integration
 )
 
 engine_add_test_executable(engine_integration_thread_count_determinism

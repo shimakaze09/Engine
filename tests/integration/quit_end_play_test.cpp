@@ -154,7 +154,9 @@ int main() {
   bridge.is_paused = &bridge_is_paused;
   engine::runtime::set_editor_bridge(&bridge);
 
-  if (!engine::bootstrap(engine::EngineConfig{})) {
+  engine::EngineConfig config{};
+  config.core.platform.headless = true;
+  if (!engine::bootstrap(config)) {
     std::fprintf(stderr, "FAIL: bootstrap\n");
     remove_script_file();
     return 2;
