@@ -4,7 +4,6 @@
   "core/src/json.cpp": 1909,
   "physics/src/convex_hull.cpp": 1051,
   "physics/src/narrow_phase.cpp": 1064,
-  "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
   "runtime/include/engine/runtime/world.h": 1272,
   "runtime/src/engine_pipeline.cpp": 1978,
@@ -476,19 +475,6 @@
    "narrow_phase_tri_mesh": {
     "cognitive": [37],
     "lines": [106]
-   }
-  },
-  "physics/src/physics.cpp": {
-   "<lambda>": {
-    "cognitive": [37]
-   },
-   "note_trigger_overlap": {
-    "parameters": [9]
-   },
-   "resolve_collisions": {
-    "cognitive": [244],
-    "lines": [598],
-    "nesting": [5]
    }
   },
   "physics/src/physics_query.cpp": {

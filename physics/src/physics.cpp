@@ -2,220 +2,35 @@
 
 #include "engine/physics/physics.h"
 
-#include <algorithm>
-#include <array>
-#include <cfloat>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <new>
 
-#include "engine/core/cvar.h"
 #include "engine/core/logging.h"
 #include "engine/math/aabb.h"
 #include "engine/math/quat.h"
 #include "engine/math/vec3.h"
-#include "engine/math/vec4.h"
-#include "engine/physics/ccd.h"
 #include "engine/physics/collider.h"
 #include "engine/physics/constraint_solver.h"
-#include "engine/physics/convex_hull.h"
-
 #include "engine/physics/physics_context.h"
+#include "engine/physics/physics_payloads.h"
 #include "engine/physics/physics_world_view.h"
+
 #include "blocked_body_diagnostic.h"
+#include "broad_phase.h"
+#include "collide_pairs.h"
+#include "collision_step.h"
 #include "contact_resolution.h"
-#include "narrow_phase.h"
-#include "physics_internal.h"
 #include "joint_handle.h"
+#include "physics_internal.h"
+#include "trigger_overlaps.h"
 
 namespace engine::physics {
 
 namespace {
 
-constexpr float kStaticInverseMass = 0.0F;
-constexpr float kDefaultCellSize = 4.0F;
-constexpr std::uint32_t kSpatialHashEmpty = 0xFFFFFFFFU;
-
 constexpr std::uint8_t kSleepFramesRequired = 60U;
-
-// The inverse mass a body answers a contact with. A sleeping body is
-// static to every response path -- positional correction, speculative
-// contacts and the impulse solve alike -- unless its partner is fast
-// enough for record_pair_and_wake to wake it in this same response, in
-// which case it answers with its real mass. The relaxation
-// pass zeroes sleepers the same way; without this the primary response
-// pushed a sleeper every step while it stayed marked asleep.
-float effective_inverse_mass(const RigidBody *body,
-                             const RigidBody *partner) noexcept {
-  if (body == nullptr) {
-    return kStaticInverseMass;
-  }
-  if (!body->sleeping) {
-    return simulated_inverse_mass(*body);
-  }
-  const bool wokenByPartner =
-      (partner != nullptr) &&
-      (engine::math::length_sq(partner->velocity) > kSleepThreshold);
-  return wokenByPartner ? simulated_inverse_mass(*body) : kStaticInverseMass;
-}
-
-// Advances a stamp generation, clearing the stamps on wrap so stale marks
-// can never read as current.
-void begin_generation(std::uint32_t *generation, std::uint32_t *stamps,
-                      std::size_t stampCount) noexcept {
-  if ((generation == nullptr) || (stamps == nullptr)) {
-    return;
-  }
-
-  ++(*generation);
-  if (*generation != 0U) {
-    return;
-  }
-
-  for (std::size_t i = 0U; i < stampCount; ++i) {
-    stamps[i] = 0U;
-  }
-  *generation = 1U;
-}
-
-// Linked-list node for the broadphase spatial hash grid.
-
-// Cell-quantization guards: coordinates clamp to +/-1e9 cells (inside
-// int32) before the float-to-int cast so large-but-finite positions
-// cannot invoke UB or unbounded loops, and any collider whose expanded
-// bounds would touch more than kMaxCellsPerCollider cells (or that the
-// node pool cannot hold) is diverted to the brute-force overflow list
-// instead of silently losing grid coverage. 256 cells covers any body's
-// travel -- kMaxLinearSpeed expansion is ~8.3 m per side against a 4 m
-// cell, about 6 cells per axis -- and a collider over ~64 m across, such
-// as a large ground box, overflows by design: it is tested against every
-// collider, each pair costing one bounds comparison before any narrow
-// phase.
-constexpr float kMaxCellCoordMagnitude = 1.0e9F;
-constexpr std::int32_t kMinCellCoord = -1000000000;
-constexpr std::int32_t kMaxCellCoord = 1000000000;
-constexpr std::int64_t kMaxCellsPerCollider = 256;
-
-/// True when a body can move at all: dynamic (awake or asleep) or
-/// kinematic. A collider with no body, or a static body, cannot.
-bool body_can_move(const RigidBody *body) noexcept {
-  return (body != nullptr) && (body_type(*body) != BodyType::Static);
-}
-
-/// Records one overlapping trigger pair for this step. Two triggers never
-/// report each other (Box2D's sensors do not detect sensors), and neither
-/// does a pair where nothing can move (Unity requires a Rigidbody, Jolt a
-/// non-static body): only motion can change whether it overlaps, and level
-/// geometry inside a volume would otherwise fill the set. Unlike a contact,
-/// a sleeping body still counts, so it stays inside rather than leaving.
-void note_trigger_overlap(ResolveScratch &scratch, Entity entityA,
-                          const Collider &colliderA, const RigidBody *bodyA,
-                          const ColliderWorldGeometry &geometryA,
-                          Entity entityB, const Collider &colliderB,
-                          const RigidBody *bodyB,
-                          const ColliderWorldGeometry &geometryB) noexcept {
-  if ((colliderA.isTrigger && colliderB.isTrigger) ||
-      (!body_can_move(bodyA) && !body_can_move(bodyB)) ||
-      !collider_geometries_overlap(geometryA, geometryB)) {
-    return;
-  }
-  if (scratch.stepTriggerOverlapCount >= kMaxTriggerOverlaps) {
-    scratch.stepTriggerOverflow = true;
-    return;
-  }
-  TriggerOverlap &overlap =
-      scratch.stepTriggerOverlaps[scratch.stepTriggerOverlapCount];
-  overlap.trigger = colliderA.isTrigger ? entityA : entityB;
-  overlap.other = colliderA.isTrigger ? entityB : entityA;
-  ++scratch.stepTriggerOverlapCount;
-}
-
-/// Orders overlaps by entity identity: trigger first, then other, each by
-/// index and then generation.
-bool trigger_overlap_less(const TriggerOverlap &a,
-                          const TriggerOverlap &b) noexcept {
-  if (a.trigger.index != b.trigger.index) {
-    return a.trigger.index < b.trigger.index;
-  }
-  if (a.trigger.generation != b.trigger.generation) {
-    return a.trigger.generation < b.trigger.generation;
-  }
-  if (a.other.index != b.other.index) {
-    return a.other.index < b.other.index;
-  }
-  return a.other.generation < b.other.generation;
-}
-
-/// Appends one begin or end event to the rendered frame's buffer. The
-/// buffer holds every event the pipeline's step cap can produce; a caller
-/// that steps without ever draining is told once.
-void append_trigger_event(PhysicsContext &context, PhysicsShapeStore &store,
-                          const TriggerOverlap &overlap,
-                          bool entered) noexcept {
-  if (store.frameTriggerEventCount >= kMaxTriggerFrameEvents) {
-    if (!context.triggerEventBufferFullReported) {
-      context.triggerEventBufferFullReported = true;
-      core::log_message(core::LogLevel::Warning, "physics",
-                        "trigger event buffer full: events were stepped "
-                        "past without a dispatch draining them, and the "
-                        "newest are dropped");
-    }
-    return;
-  }
-  const std::size_t slot = store.frameTriggerEventCount;
-  store.frameTriggerEventPairs[slot * 2U] = overlap.trigger;
-  store.frameTriggerEventPairs[(slot * 2U) + 1U] = overlap.other;
-  store.frameTriggerEventEntered[slot] = entered ? 1U : 0U;
-  ++store.frameTriggerEventCount;
-}
-
-/// Turns this step's overlaps into the persistent set, appending an end
-/// event for each pair that left it, then a begin event for each that
-/// joined, each in set order. A step that found more overlaps than the set
-/// holds changes nothing and reports nothing, so a pair is never reported
-/// as leaving only because it did not fit; the next step that fits
-/// reports what changed.
-void commit_trigger_overlaps(PhysicsContext &context,
-                             ResolveScratch &scratch) noexcept {
-  PhysicsShapeStore *const store = context.shapeStore.get();
-  if (store == nullptr) {
-    return;
-  }
-  if (scratch.stepTriggerOverflow) {
-    if (!context.triggerOverlapOverflowActive) {
-      context.triggerOverlapOverflowActive = true;
-      ++context.triggerOverlapOverflowEpisodes;
-      core::log_message(core::LogLevel::Warning, "physics",
-                        "more trigger overlaps than kMaxTriggerOverlaps; "
-                        "trigger events wait until the count falls");
-    }
-    return;
-  }
-  context.triggerOverlapOverflowActive = false;
-
-  TriggerOverlap *const current = scratch.stepTriggerOverlaps.data();
-  const std::size_t currentCount = scratch.stepTriggerOverlapCount;
-  std::sort(current, current + currentCount, &trigger_overlap_less);
-  const TriggerOverlap *const previous = store->triggerOverlaps.data();
-  const std::size_t previousCount = store->triggerOverlapCount;
-
-  for (std::size_t i = 0U; i < previousCount; ++i) {
-    if (!std::binary_search(current, current + currentCount, previous[i],
-                            &trigger_overlap_less)) {
-      append_trigger_event(context, *store, previous[i], false);
-    }
-  }
-  for (std::size_t i = 0U; i < currentCount; ++i) {
-    if (!std::binary_search(previous, previous + previousCount, current[i],
-                            &trigger_overlap_less)) {
-      append_trigger_event(context, *store, current[i], true);
-    }
-  }
-  std::copy(current, current + currentCount, store->triggerOverlaps.begin());
-  store->triggerOverlapCount = currentCount;
-}
 
 } // namespace
 
@@ -270,618 +85,278 @@ void prime_ccd_snapshot(PhysicsWorldView &world) noexcept {
   physicsCtx.ccdSnapshotDirty = false;
 }
 
-/// Broadphase + narrow phase + constraint solve + sleep for one step:
-/// collider world geometry is built serially in dense order (the only
-/// simulation stage allowed to compose child transforms from the write
-/// buffer), the CCD ownership/bounds snapshot is published (including the
-/// entity-index -> slot map that keeps next-step lookups identity-based
-/// across sparse-set reorders), colliders hash into a spatial grid with
-/// AABBs expanded by velocity*dt so approaching pairs surface for
-/// speculative contacts — the SAME expansion applies to both the insert
-/// and the scan passes, so pair discovery cannot depend on which side of
-/// the pair holds the smaller dense index — cell coordinates quantize
-/// through a clamped int32 conversion, colliders whose cell span or node
-/// budget overflows divert to a lossless brute-force overflow list (one
-/// warning per episode), shape-pair testers run per unique pair, then
-/// joints solve and bodies below the energy threshold long enough are put
-/// to sleep.
+namespace {
+
+/// Starts the step's counts over, and the generation its pairs are recorded
+/// under.
+void reset_step_counts(PhysicsContext &context) noexcept {
+  context.collisionPairCount = 0U;
+  context.collisionPairDropCount = 0U;
+  context.narrowPhasePairTests = 0U;
+  context.immovablePairsSkipped = 0U;
+  ++context.solverFrameNumber;
+  begin_generation(&context.pairHashGeneration, context.pairHashStamps.data(),
+                   context.pairHashStamps.size());
+}
+
+/// The workspace is context-owned -- allocated once per physics
+/// context on its first resolve (never per step, never per thread) and
+/// freed with the World. Null, and logged, when there is no memory for it.
+ResolveScratch *step_scratch(PhysicsContext &context) noexcept {
+  if (context.resolveScratch == nullptr) {
+    context.resolveScratch.reset(new (std::nothrow) ResolveScratch());
+  }
+  ResolveScratch *const scratch = context.resolveScratch.get();
+  if (scratch == nullptr) {
+    core::log_message(core::LogLevel::Error, "physics",
+                      "resolve_collisions scratch allocation failed");
+    return nullptr;
+  }
+  scratch->stepTriggerOverlapCount = 0U;
+  scratch->stepTriggerOverflow = false;
+  return scratch;
+}
+
+/// Writes collider `i`'s world geometry and the body it moves with to the
+/// step's workspace; geometryValid says whether it has one.
+void place_collider(CollisionStep &step, std::size_t i) noexcept {
+  ResolveScratch &scratch = step.scratch;
+  const Entity entity = step.entities[i];
+  scratch.bodyOwners[i] = kInvalidEntity;
+  scratch.bodyCenters[i] = engine::math::Vec3(0.0F, 0.0F, 0.0F);
+  scratch.bodyRotations[i] = engine::math::Quat();
+  PhysicsTransform entityTransform{};
+  scratch.geometryValid[i] =
+      step.world.get_simulation_physics_transform(entity, step.simToken,
+                                                  &entityTransform) &&
+      make_installed_collider_geometry(step.context, entity, step.colliders[i],
+                                       entityTransform.matrix,
+                                       &scratch.geometries[i]);
+  if (!scratch.geometryValid[i]) {
+    return;
+  }
+  const Entity owner = step.world.rigid_body_owner(entity, step.simToken);
+  if (owner == kInvalidEntity) {
+    scratch.bodyCenters[i] = scratch.geometries[i].center;
+    return;
+  }
+  PhysicsTransform bodyTransform{};
+  if (!step.world.get_simulation_physics_transform(owner, step.simToken,
+                                                   &bodyTransform)) {
+    scratch.geometryValid[i] = false;
+    return;
+  }
+  scratch.bodyOwners[i] = owner;
+  scratch.bodyCenters[i] = bodyTransform.position;
+  scratch.bodyRotations[i] = engine::math::normalize(bodyTransform.rotation);
+}
+
+/// Publishes the placed colliders to the next step's CCD: whose they are,
+/// their bounds, and the slot each entity's is in, which keeps its lookups
+/// identity-based across sparse-set reorders.
+void publish_ccd_colliders(const CollisionStep &step) noexcept {
+  PhysicsContext &context = step.context;
+  context.ccdColliderCount = 0U;
+  context.ccdHasCompoundColliders = false;
+  if (context.shapeStore == nullptr) {
+    return;
+  }
+  PhysicsShapeStore &store = *context.shapeStore;
+  const ResolveScratch &scratch = step.scratch;
+  context.ccdColliderCount = step.colliderCount;
+  for (std::size_t i = 0U; i < step.colliderCount; ++i) {
+    const Entity entity = step.entities[i];
+    const Entity owner = scratch.bodyOwners[i];
+    store.ccdColliderEntities[i] = entity;
+    store.ccdColliderOwners[i] = owner;
+    // An invalid geometry's slot holds whatever an earlier step left there,
+    // which must not be published.
+    store.ccdColliderAabbs[i] = scratch.geometryValid[i]
+                                    ? scratch.geometries[i].worldAabb
+                                    : math::AABB{};
+    if (entity.index < store.ccdSlotByEntityIndex.size()) {
+      store.ccdSlotByEntityIndex[entity.index] = static_cast<std::uint32_t>(i);
+    }
+    if ((owner != kInvalidEntity) && (owner != entity)) {
+      context.ccdHasCompoundColliders = true;
+    }
+  }
+}
+
+/// Finds and answers the step's contacts; true when some colliders did not
+/// fit the broad phase's grid. Without a shape store there is nothing to
+/// tell a pair's second discovery by, so no pair is tested (as the CCD
+/// snapshot is not published then).
+bool find_contacts(CollisionStep &step) noexcept {
+  if ((step.colliderCount < 2U) || (step.context.shapeStore == nullptr)) {
+    return false;
+  }
+  const BroadPhase broadPhase =
+      build_broad_phase(step, *step.context.shapeStore);
+  collide_pairs(step, broadPhase);
+  return broadPhase.overflowCount > 0U;
+}
+
+/// Says once an episode that colliders overflowed the broad phase's grid.
+void report_broad_phase_overflow(PhysicsContext &context,
+                                 bool overflowed) noexcept {
+  if (overflowed && !context.broadphaseOverflowActive) {
+    ++context.broadphaseOverflowEpisodes;
+    core::log_message(core::LogLevel::Warning, "physics",
+                      "broad-phase cell budget exceeded; overflowed "
+                      "colliders fall back to exhaustive pair tests");
+  }
+  context.broadphaseOverflowActive = overflowed;
+}
+
+/// Appends this step's kept pairs to the frame buffer in step order.
+void append_frame_pairs(PhysicsContext &context) noexcept {
+  std::uint32_t droppedHere = 0U;
+  for (std::size_t i = 0U; i < context.collisionPairCount; ++i) {
+    if (context.frameCollisionPairCount >=
+        (kMaxCollisionPairs * kMaxCollisionFrameSteps)) {
+      ++droppedHere;
+      continue;
+    }
+    const std::size_t dst = context.frameCollisionPairCount * 2U;
+    context.frameCollisionPairData[dst] = context.collisionPairData[i * 2U];
+    context.frameCollisionPairData[dst + 1U] =
+        context.collisionPairData[(i * 2U) + 1U];
+    ++context.frameCollisionPairCount;
+  }
+  context.frameCollisionPairDropCount +=
+      context.collisionPairDropCount + droppedHere;
+
+  const bool overflowed =
+      (context.collisionPairDropCount > 0U) || (droppedHere > 0U);
+  if (overflowed && !context.collisionPairOverflowActive) {
+    ++context.collisionPairOverflowEpisodes;
+    core::log_message(core::LogLevel::Warning, "physics",
+                      "collision pair buffer full; contacts past "
+                      "kMaxCollisionPairs report no callbacks this episode");
+  }
+  context.collisionPairOverflowActive = overflowed;
+}
+
+/// Counts a frame of rest for an awake body, or starts the count over;
+/// enough of them in a row put it to sleep.
+void settle_body(RigidBody &body) noexcept {
+  const float energy = engine::math::length_sq(body.velocity) +
+                       engine::math::length_sq(body.angularVelocity);
+  if (!(energy < kSleepThreshold)) {
+    body.sleepFrameCount = 0U;
+    return;
+  }
+  if (body.sleepFrameCount < kSleepFramesRequired) {
+    ++body.sleepFrameCount;
+    return;
+  }
+  body.sleeping = true;
+  body.velocity = engine::math::Vec3(0.0F, 0.0F, 0.0F);
+  body.angularVelocity = engine::math::Vec3(0.0F, 0.0F, 0.0F);
+}
+
+/// Puts the bodies at rest to sleep and counts the sleepers; false when the
+/// World does not give its bodies out.
+bool settle_bodies(PhysicsWorldView &world, PhysicsContext &context) noexcept {
+  const std::size_t bodyCount = world.rigid_body_count();
+  const Entity *entities = nullptr;
+  RigidBody *bodies = nullptr;
+  if ((bodyCount > 0U) &&
+      !world.get_rigid_body_range(0U, bodyCount, &entities, &bodies)) {
+    return false;
+  }
+  std::size_t sleepingCount = 0U;
+  for (std::size_t i = 0U; i < bodyCount; ++i) {
+    RigidBody &body = bodies[i];
+    if (!body.sleeping && (simulated_inverse_mass(body) > 0.0F)) {
+      settle_body(body);
+    }
+    sleepingCount += body.sleeping ? 1U : 0U;
+  }
+  context.sleepingBodyCount = sleepingCount;
+  return true;
+}
+
+/// Captures owner velocities into the CCD snapshot, LAST: the next step's CCD
+/// consumes them instead of live RigidBody reads (which race with parallel
+/// chunk integration), so they must include this step's solver impulses.
+void publish_ccd_velocities(CollisionStep &step) noexcept {
+  if (step.context.shapeStore == nullptr) {
+    return;
+  }
+  PhysicsShapeStore &store = *step.context.shapeStore;
+  for (std::size_t i = 0U; i < step.colliderCount; ++i) {
+    const Entity owner = step.scratch.bodyOwners[i];
+    const RigidBody *const body = (owner != kInvalidEntity)
+                                      ? step.world.get_rigid_body_ptr(owner)
+                                      : nullptr;
+    store.ccdColliderVelocities[i] =
+        (body != nullptr) ? body->velocity : math::Vec3(0.0F, 0.0F, 0.0F);
+  }
+  step.context.ccdSnapshotDirty = false;
+}
+
+} // namespace
+
+/// The stages of one step, in order: every collider is placed in the world,
+/// serially and in dense order (the only simulation stage allowed to
+/// compose child transforms from the write buffer), and published for the
+/// next step's CCD; the broad phase finds the pairs that may touch, and the
+/// narrow phase answers each; trigger overlaps and contact pairs become the
+/// events scripts hear of; the contacts are relaxed and the joints solved;
+/// and bodies below the energy threshold long enough are put to sleep.
 bool resolve_collisions(PhysicsWorldView &world, float deltaSeconds) noexcept {
   const auto simToken = world.simulation_access_token();
-  PhysicsContext &physicsCtx = world.physics_context();
+  PhysicsContext &context = world.physics_context();
   if (!step_delta_is_valid(deltaSeconds)) {
     core::log_message(core::LogLevel::Error, "physics",
                       "resolve_collisions rejected a non-finite or "
                       "non-positive delta; bodies and contacts are unchanged");
     return false;
   }
-
-  physicsCtx.collisionPairCount = 0U;
-  physicsCtx.collisionPairDropCount = 0U;
-  physicsCtx.narrowPhasePairTests = 0U;
-  physicsCtx.immovablePairsSkipped = 0U;
-  ++physicsCtx.solverFrameNumber;
-  begin_generation(&physicsCtx.pairHashGeneration,
-                   physicsCtx.pairHashStamps.data(),
-                   physicsCtx.pairHashStamps.size());
+  reset_step_counts(context);
 
   const std::size_t colliderCount = world.collider_count();
-
   const Entity *entities = nullptr;
   const Collider *colliders = nullptr;
   if ((colliderCount > 0U) &&
       !world.get_collider_range(0U, colliderCount, &entities, &colliders)) {
     return false;
   }
-
-  // Broadphase dedupe stamps live in the heap-backed shape store; fetched
-  // once so the per-collider loop below never re-derefs the unique_ptr.
-  PhysicsShapeStore *const shapeStorePtr = physicsCtx.shapeStore.get();
-
-  // The workspace is context-owned — allocated once per physics
-  // context on its first resolve (never per step, never per thread) and
-  // freed with the World.
-  if (physicsCtx.resolveScratch == nullptr) {
-    physicsCtx.resolveScratch.reset(new (std::nothrow) ResolveScratch());
-  }
-  ResolveScratch *const resolveScratch = physicsCtx.resolveScratch.get();
-  if (resolveScratch == nullptr) {
-    core::log_message(core::LogLevel::Error, "physics",
-                      "resolve_collisions scratch allocation failed");
+  ResolveScratch *const scratch = step_scratch(context);
+  if (scratch == nullptr) {
     return false;
   }
-
-  resolveScratch->stepTriggerOverlapCount = 0U;
-  resolveScratch->stepTriggerOverflow = false;
-
   capture_blocked_body_commands(world);
 
-  auto &geometries = resolveScratch->geometries;
-  auto &bodyOwners = resolveScratch->bodyOwners;
-  auto &bodyCenters = resolveScratch->bodyCenters;
-  auto &bodyRotations = resolveScratch->bodyRotations;
-  auto &geometryValid = resolveScratch->geometryValid;
-  auto &posX = resolveScratch->posX;
-  auto &posY = resolveScratch->posY;
-  auto &posZ = resolveScratch->posZ;
-
+  CollisionStep step{world,    simToken,  context,       *scratch,
+                     entities, colliders, colliderCount, deltaSeconds};
   for (std::size_t i = 0U; i < colliderCount; ++i) {
-    PhysicsTransform entityTransform{};
-    geometryValid[i] =
-        world.get_simulation_physics_transform(entities[i], simToken,
-                                               &entityTransform) &&
-        make_installed_collider_geometry(physicsCtx, entities[i], colliders[i],
-                                         entityTransform.matrix,
-                                         &geometries[i]);
-    bodyOwners[i] = kInvalidEntity;
-    bodyCenters[i] = engine::math::Vec3(0.0F, 0.0F, 0.0F);
-    bodyRotations[i] = engine::math::Quat();
-    posX[i] = 0.0F;
-    posY[i] = 0.0F;
-    posZ[i] = 0.0F;
-    if (!geometryValid[i]) {
-      continue;
-    }
-
-    posX[i] = geometries[i].center.x;
-    posY[i] = geometries[i].center.y;
-    posZ[i] = geometries[i].center.z;
-    bodyOwners[i] = world.rigid_body_owner(entities[i], simToken);
-    if (bodyOwners[i] == kInvalidEntity) {
-      bodyCenters[i] = geometries[i].center;
-      continue;
-    }
-
-    PhysicsTransform bodyTransform{};
-    if (!world.get_simulation_physics_transform(bodyOwners[i], simToken,
-                                                &bodyTransform)) {
-      geometryValid[i] = false;
-      bodyOwners[i] = kInvalidEntity;
-      continue;
-    }
-    bodyCenters[i] = bodyTransform.position;
-    bodyRotations[i] = engine::math::normalize(bodyTransform.rotation);
+    place_collider(step, i);
   }
-
-  physicsCtx.ccdColliderCount = 0U;
-  physicsCtx.ccdHasCompoundColliders = false;
-  if (shapeStorePtr != nullptr) {
-    PhysicsShapeStore &store = *shapeStorePtr;
-    physicsCtx.ccdColliderCount = colliderCount;
-    for (std::size_t i = 0U; i < colliderCount; ++i) {
-      store.ccdColliderEntities[i] = entities[i];
-      store.ccdColliderOwners[i] = bodyOwners[i];
-      // Publish a zeroed AABB for invalid geometry: geometries[i] is
-      // per-thread scratch, so its stale content would vary with whichever
-      // worker ran the previous resolve.
-      store.ccdColliderAabbs[i] =
-          geometryValid[i] ? geometries[i].worldAabb : math::AABB{};
-      if (entities[i].index < store.ccdSlotByEntityIndex.size()) {
-        store.ccdSlotByEntityIndex[entities[i].index] =
-            static_cast<std::uint32_t>(i);
-      }
-      if ((bodyOwners[i] != kInvalidEntity) &&
-          (bodyOwners[i] != entities[i])) {
-        physicsCtx.ccdHasCompoundColliders = true;
-      }
-    }
-  }
-
-  bool stepHadOverflow = false;
-  // The dedupe stamp array is shapeStore-backed; without a store, pair
-  // discovery cannot dedupe neighbors so broadphase is skipped this step
-  // (mirrors the CCD-snapshot degrade above under the same OOM condition).
-  if ((colliderCount >= 2U) && (shapeStorePtr != nullptr)) {
-    std::uint32_t *const testedStamps = shapeStorePtr->testedStamps.data();
-    const std::size_t testedStampsSize = shapeStorePtr->testedStamps.size();
-
-    // A fixed cell: sized from the largest collider, one big ground box
-    // put every collider in one cell and made pair testing quadratic. A
-    // collider too big for its share of cells goes to the overflow list
-    // below, which is lossless.
-    const float invCellSize = 1.0F / kDefaultCellSize;
-
-    auto &buckets = resolveScratch->buckets;
-    auto &nodes = resolveScratch->nodes;
-    auto &expandX = resolveScratch->expandX;
-    auto &expandY = resolveScratch->expandY;
-    auto &expandZ = resolveScratch->expandZ;
-    auto &overflowList = resolveScratch->overflowList;
-    auto &isOverflow = resolveScratch->isOverflow;
-    std::size_t nodeCount = 0U;
-    std::size_t overflowCount = 0U;
-
-    for (std::size_t b = 0U; b < kSpatialHashBuckets; ++b) {
-      buckets[b] = kSpatialHashEmpty;
-    }
-
-    auto cell_coord = [invCellSize](float v) noexcept -> std::int32_t {
-      const float scaled = std::floor(v * invCellSize);
-      if (!(scaled >= -kMaxCellCoordMagnitude)) {
-        return kMinCellCoord;
-      }
-      if (scaled > kMaxCellCoordMagnitude) {
-        return kMaxCellCoord;
-      }
-      return static_cast<std::int32_t>(scaled);
-    };
-
-    auto hash_cell = [](std::int32_t cx, std::int32_t cy,
-                        std::int32_t cz) noexcept -> std::uint32_t {
-      auto u = static_cast<std::uint32_t>(cx) * 73856093U ^
-               static_cast<std::uint32_t>(cy) * 19349663U ^
-               static_cast<std::uint32_t>(cz) * 83492791U;
-      return u % static_cast<std::uint32_t>(kSpatialHashBuckets);
-    };
-
-    auto insert_node = [&](std::uint32_t bucket,
-                           std::uint32_t colIdx) noexcept -> bool {
-      if (nodeCount >= kMaxNodes) {
-        return false;
-      }
-      nodes[nodeCount] = {colIdx, buckets[bucket]};
-      buckets[bucket] = static_cast<std::uint32_t>(nodeCount);
-      ++nodeCount;
-      return true;
-    };
-
-    const float speculativeDt = deltaSeconds;
-    for (std::size_t i = 0U; i < colliderCount; ++i) {
-      expandX[i] = 0.0F;
-      expandY[i] = 0.0F;
-      expandZ[i] = 0.0F;
-      isOverflow[i] = false;
-      if (!geometryValid[i]) {
-        continue;
-      }
-
-      const Entity bodyOwner = bodyOwners[i];
-      const RigidBody *bodyI = (bodyOwner != kInvalidEntity)
-                                   ? world.get_rigid_body_ptr(bodyOwner)
-                                   : nullptr;
-      if ((bodyI != nullptr) && body_moves(*bodyI)) {
-        const engine::math::Vec3 centerOffset =
-            engine::math::sub(geometries[i].center, bodyCenters[i]);
-        const engine::math::Vec3 pointVelocity = engine::math::add(
-            bodyI->velocity,
-            engine::math::cross(bodyI->angularVelocity, centerOffset));
-        expandX[i] = std::fabs(pointVelocity.x) * speculativeDt;
-        expandY[i] = std::fabs(pointVelocity.y) * speculativeDt;
-        expandZ[i] = std::fabs(pointVelocity.z) * speculativeDt;
-      }
-
-      const engine::math::AABB &bounds = geometries[i].worldAabb;
-      const std::int32_t minCX = cell_coord(bounds.min.x - expandX[i]);
-      const std::int32_t maxCX = cell_coord(bounds.max.x + expandX[i]);
-      const std::int32_t minCY = cell_coord(bounds.min.y - expandY[i]);
-      const std::int32_t maxCY = cell_coord(bounds.max.y + expandY[i]);
-      const std::int32_t minCZ = cell_coord(bounds.min.z - expandZ[i]);
-      const std::int32_t maxCZ = cell_coord(bounds.max.z + expandZ[i]);
-      const std::int64_t cellTotal =
-          (static_cast<std::int64_t>(maxCX) - minCX + 1) *
-          (static_cast<std::int64_t>(maxCY) - minCY + 1) *
-          (static_cast<std::int64_t>(maxCZ) - minCZ + 1);
-
-      bool inserted = (cellTotal >= 1) && (cellTotal <= kMaxCellsPerCollider);
-      if (inserted) {
-        for (std::int32_t cx = minCX; inserted && (cx <= maxCX); ++cx) {
-          for (std::int32_t cy = minCY; inserted && (cy <= maxCY); ++cy) {
-            for (std::int32_t cz = minCZ; inserted && (cz <= maxCZ); ++cz) {
-              inserted = insert_node(hash_cell(cx, cy, cz),
-                                     static_cast<std::uint32_t>(i));
-            }
-          }
-        }
-      }
-      if (!inserted) {
-        isOverflow[i] = true;
-        overflowList[overflowCount] = static_cast<std::uint32_t>(i);
-        ++overflowCount;
-      }
-    }
-    stepHadOverflow = overflowCount > 0U;
-
-    for (std::size_t i = 0U; i < colliderCount; ++i) {
-      if (!geometryValid[i]) {
-        continue;
-      }
-      const Entity entityA = entities[i];
-
-      const float ax = posX[i];
-      const float ay = posY[i];
-      const float az = posZ[i];
-
-      begin_generation(&physicsCtx.testedGeneration, testedStamps,
-                       testedStampsSize);
-      testedStamps[i] = physicsCtx.testedGeneration;
-
-      auto test_pair = [&](std::uint32_t jIndex) noexcept {
-        const std::size_t j = jIndex;
-        if (testedStamps[j] == physicsCtx.testedGeneration) {
-          return;
-        }
-        testedStamps[j] = physicsCtx.testedGeneration;
-
-        if (j <= i) {
-          return;
-        }
-
-        const Entity entityB = entities[j];
-        if (!geometryValid[j]) {
-          return;
-        }
-
-        // Only a pair whose bounds, each grown by its body's travel over
-        // the step, overlap can touch within it; anything else would reach
-        // a narrow phase only because the grid put it in the same cell.
-        const engine::math::AABB &boundsI = geometries[i].worldAabb;
-        const engine::math::AABB &boundsJ = geometries[j].worldAabb;
-        if (((boundsI.max.x + expandX[i]) < (boundsJ.min.x - expandX[j])) ||
-            ((boundsJ.max.x + expandX[j]) < (boundsI.min.x - expandX[i])) ||
-            ((boundsI.max.y + expandY[i]) < (boundsJ.min.y - expandY[j])) ||
-            ((boundsJ.max.y + expandY[j]) < (boundsI.min.y - expandY[i])) ||
-            ((boundsI.max.z + expandZ[i]) < (boundsJ.min.z - expandZ[j])) ||
-            ((boundsJ.max.z + expandZ[j]) < (boundsI.min.z - expandZ[i]))) {
-          return;
-        }
-        if ((bodyOwners[i] != kInvalidEntity) &&
-            (bodyOwners[i] == bodyOwners[j])) {
-          return;
-        }
-
-        const float bx = posX[j];
-        const float by = posY[j];
-        const float bz = posZ[j];
-
-        const Collider &colliderA = colliders[i];
-        const Collider &colliderB = colliders[j];
-
-        if (!colliders_may_collide(colliderA, colliderB,
-                                   physicsCtx.collisionMatrix)) {
-          return;
-        }
-
-        const Entity bodyEntityA = bodyOwners[i];
-        const Entity bodyEntityB = bodyOwners[j];
-        RigidBody *bodyA = (bodyEntityA != kInvalidEntity)
-                               ? world.get_rigid_body_ptr(bodyEntityA)
-                               : nullptr;
-        RigidBody *bodyB = (bodyEntityB != kInvalidEntity)
-                               ? world.get_rigid_body_ptr(bodyEntityB)
-                               : nullptr;
-        // A trigger pair overlaps or not; it never reaches a contact
-        // response, a collision event or the manifold cache.
-        if (colliderA.isTrigger || colliderB.isTrigger) {
-          note_trigger_overlap(*resolveScratch, entityA, colliderA, bodyA,
-                               geometries[i], entityB, colliderB, bodyB,
-                               geometries[j]);
-          return;
-        }
-        const float invMassA = effective_inverse_mass(bodyA, bodyB);
-        const float invMassB = effective_inverse_mass(bodyB, bodyA);
-        const float invMassSum = invMassA + invMassB;
-        // Neither side can move this step (static, kinematic, or asleep and
-        // not disturbed by its partner), so no response exists and no event
-        // is reported: Unity, Jolt and Box2D generate none between two
-        // immovable colliders. Overlapping level geometry would otherwise be
-        // re-recorded every step, spending the pair cap and the Lua budget
-        // on events nothing can act on. A sleeper is woken only by a partner
-        // fast enough to give it mass here, so skipping loses no wake.
-        if (invMassSum <= 0.0F) {
-          ++physicsCtx.immovablePairsSkipped;
-          return;
-        }
-
-        const auto shapeA = colliderA.shape;
-        const auto shapeB = colliderB.shape;
-        const bool aIsAABB = (shapeA == ColliderShape::AABB);
-        const bool bIsAABB = (shapeB == ColliderShape::AABB);
-        const bool aIsCapsule = (shapeA == ColliderShape::Capsule);
-        const bool bIsCapsule = (shapeB == ColliderShape::Capsule);
-        const bool aIsSphere = (shapeA == ColliderShape::Sphere);
-        const bool bIsSphere = (shapeB == ColliderShape::Sphere);
-        const bool aIsConvex = (shapeA == ColliderShape::ConvexHull);
-        const bool bIsConvex = (shapeB == ColliderShape::ConvexHull);
-        const bool aIsHeightfield = (shapeA == ColliderShape::Heightfield);
-        const bool bIsHeightfield = (shapeB == ColliderShape::Heightfield);
-
-        const bool compoundA =
-            (bodyEntityA != kInvalidEntity) && (bodyEntityA != entityA);
-        const bool compoundB =
-            (bodyEntityB != kInvalidEntity) && (bodyEntityB != entityB);
-        const bool offsetBodyA =
-            (bodyEntityA != kInvalidEntity) &&
-            (engine::math::length_sq(engine::math::sub(
-                 geometries[i].center, bodyCenters[i])) > 1.0e-12F);
-        const bool offsetBodyB =
-            (bodyEntityB != kInvalidEntity) &&
-            (engine::math::length_sq(engine::math::sub(
-                 geometries[j].center, bodyCenters[j])) > 1.0e-12F);
-        const bool requiresAffineNarrowPhase =
-            compoundA || compoundB || offsetBodyA || offsetBodyB ||
-            has_non_identity_linear_transform(geometries[i]) ||
-            has_non_identity_linear_transform(geometries[j]);
-
-        ++physicsCtx.narrowPhasePairTests;
-        const PairContext pair{world,
-                               simToken,
-                               physicsCtx,
-                               entityA,
-                               entityB,
-                               bodyEntityA,
-                               bodyEntityB,
-                               colliderA,
-                               colliderB,
-                               geometries[i],
-                               geometries[j],
-                               bodyA,
-                               bodyB,
-                               invMassA,
-                               invMassB,
-                               invMassSum,
-                               engine::math::Vec3(ax, ay, az),
-                               engine::math::Vec3(bx, by, bz),
-                               bodyCenters[i],
-                               bodyCenters[j],
-                               bodyRotations[i],
-                               bodyRotations[j],
-                               requiresAffineNarrowPhase,
-                               speculativeDt};
-
-        if ((shapeA == ColliderShape::TriMesh) ||
-            (shapeB == ColliderShape::TriMesh)) {
-          narrow_phase_tri_mesh(pair);
-          return;
-        }
-        if (aIsHeightfield || bIsHeightfield) {
-          narrow_phase_heightfield(pair);
-          return;
-        }
-        if (requiresAffineNarrowPhase || aIsConvex || bIsConvex) {
-          narrow_phase_convex_gjk(pair);
-          return;
-        }
-
-        if (aIsCapsule && bIsCapsule) {
-          narrow_phase_capsule_capsule(pair);
-          return;
-        }
-
-        if ((aIsCapsule && bIsSphere) || (aIsSphere && bIsCapsule)) {
-          narrow_phase_capsule_sphere(pair);
-          return;
-        }
-
-        if ((aIsCapsule && bIsAABB) || (aIsAABB && bIsCapsule)) {
-          narrow_phase_capsule_aabb(pair);
-          return;
-        }
-
-        if (aIsSphere && bIsSphere) {
-          narrow_phase_sphere_sphere(pair);
-          return;
-        }
-
-        if (aIsAABB != bIsAABB) {
-          narrow_phase_aabb_sphere(pair);
-          return;
-        }
-
-        narrow_phase_aabb_aabb(pair);
-      };
-
-      if (isOverflow[i]) {
-        for (std::size_t j = i + 1U; j < colliderCount; ++j) {
-          test_pair(static_cast<std::uint32_t>(j));
-        }
-        continue;
-      }
-
-      // Candidates are gathered first and tested in index order, so the
-      // order pairs resolve in -- which the result depends on -- follows
-      // the colliders, not the grid's bucket layout.
-      auto &candidates = resolveScratch->candidates;
-      std::size_t candidateCount = 0U;
-      const auto gather = [&](std::uint32_t j) noexcept {
-        if ((j > i) && (testedStamps[j] != physicsCtx.testedGeneration)) {
-          testedStamps[j] = physicsCtx.testedGeneration;
-          candidates[candidateCount] = j;
-          ++candidateCount;
-        }
-      };
-
-      const engine::math::AABB &boundsA = geometries[i].worldAabb;
-      const std::int32_t minCX = cell_coord(boundsA.min.x - expandX[i]);
-      const std::int32_t maxCX = cell_coord(boundsA.max.x + expandX[i]);
-      const std::int32_t minCY = cell_coord(boundsA.min.y - expandY[i]);
-      const std::int32_t maxCY = cell_coord(boundsA.max.y + expandY[i]);
-      const std::int32_t minCZ = cell_coord(boundsA.min.z - expandZ[i]);
-      const std::int32_t maxCZ = cell_coord(boundsA.max.z + expandZ[i]);
-
-      for (std::int32_t cx = minCX; cx <= maxCX; ++cx) {
-        for (std::int32_t cy = minCY; cy <= maxCY; ++cy) {
-          for (std::int32_t cz = minCZ; cz <= maxCZ; ++cz) {
-            const std::uint32_t bucket = hash_cell(cx, cy, cz);
-            std::uint32_t nodeIdx = buckets[bucket];
-            while (nodeIdx != kSpatialHashEmpty) {
-              const std::uint32_t j = nodes[nodeIdx].colliderIdx;
-              nodeIdx = nodes[nodeIdx].next;
-              gather(j);
-            }
-          }
-        }
-      }
-
-      for (std::size_t o = 0U; o < overflowCount; ++o) {
-        gather(overflowList[o]);
-      }
-
-      std::sort(candidates.begin(),
-                candidates.begin() +
-                    static_cast<std::ptrdiff_t>(candidateCount));
-      // test_pair dedupes on the same stamps gather set; a fresh
-      // generation lets it take each candidate exactly once.
-      begin_generation(&physicsCtx.testedGeneration, testedStamps,
-                       testedStampsSize);
-      testedStamps[i] = physicsCtx.testedGeneration;
-      for (std::size_t c = 0U; c < candidateCount; ++c) {
-        test_pair(candidates[c]);
-      }
-    }
-  }
-
-  if (stepHadOverflow) {
-    if (!physicsCtx.broadphaseOverflowActive) {
-      physicsCtx.broadphaseOverflowActive = true;
-      ++physicsCtx.broadphaseOverflowEpisodes;
-      core::log_message(core::LogLevel::Warning, "physics",
-                        "broad-phase cell budget exceeded; overflowed "
-                        "colliders fall back to exhaustive pair tests");
-    }
-  } else {
-    physicsCtx.broadphaseOverflowActive = false;
-  }
-
-  commit_trigger_overlaps(physicsCtx, *resolveScratch);
-
-  // Append this step's kept pairs to the frame buffer in step order.
-  std::uint32_t frameAppendDropCount = 0U;
-  for (std::size_t i = 0U; i < physicsCtx.collisionPairCount; ++i) {
-    if (physicsCtx.frameCollisionPairCount >=
-        (kMaxCollisionPairs * kMaxCollisionFrameSteps)) {
-      ++frameAppendDropCount;
-      continue;
-    }
-    const std::size_t dst = physicsCtx.frameCollisionPairCount * 2U;
-    physicsCtx.frameCollisionPairData[dst] =
-        physicsCtx.collisionPairData[i * 2U];
-    physicsCtx.frameCollisionPairData[dst + 1U] =
-        physicsCtx.collisionPairData[(i * 2U) + 1U];
-    ++physicsCtx.frameCollisionPairCount;
-  }
-  physicsCtx.frameCollisionPairDropCount +=
-      physicsCtx.collisionPairDropCount + frameAppendDropCount;
-
-  if ((physicsCtx.collisionPairDropCount > 0U) ||
-      (frameAppendDropCount > 0U)) {
-    if (!physicsCtx.collisionPairOverflowActive) {
-      physicsCtx.collisionPairOverflowActive = true;
-      ++physicsCtx.collisionPairOverflowEpisodes;
-      core::log_message(core::LogLevel::Warning, "physics",
-                        "collision pair buffer full; contacts past "
-                        "kMaxCollisionPairs report no callbacks this episode");
-    }
-  } else {
-    physicsCtx.collisionPairOverflowActive = false;
-  }
+  publish_ccd_colliders(step);
+  report_broad_phase_overflow(context, find_contacts(step));
+  commit_trigger_overlaps(context, *scratch);
+  append_frame_pairs(context);
 
   // Extra outer passes over this frame's cached contacts:
   // propagates corrections through contact chains (stacks) within this step
   // instead of leaving convergence to accumulate one frame at a time via
   // warm start alone. Runs before joints solve, mirroring the primary
   // resolve's contacts-then-joints order.
-  relax_cached_contacts(world, simToken, physicsCtx);
-
+  relax_cached_contacts(world, simToken, context);
   solve_constraints(world, deltaSeconds);
 
-  const std::size_t rigidBodyCount = world.rigid_body_count();
-  const Entity *rigidBodyEntities = nullptr;
-  RigidBody *rigidBodies = nullptr;
-  if ((rigidBodyCount > 0U) &&
-      !world.get_rigid_body_range(0U, rigidBodyCount, &rigidBodyEntities,
-                                  &rigidBodies)) {
+  if (!settle_bodies(world, context)) {
     return false;
   }
-  (void)rigidBodyEntities;
-  std::size_t sleepingCount = 0U;
-  for (std::size_t i = 0U; i < rigidBodyCount; ++i) {
-    RigidBody *body = &rigidBodies[i];
-    if (body->sleeping) {
-      ++sleepingCount;
-    }
-    if (!(simulated_inverse_mass(*body) > 0.0F) || body->sleeping) {
-      continue;
-    }
-    const float energy = engine::math::length_sq(body->velocity) +
-                         engine::math::length_sq(body->angularVelocity);
-    if (energy < kSleepThreshold) {
-      if (body->sleepFrameCount >= kSleepFramesRequired) {
-        body->sleeping = true;
-        ++sleepingCount;
-        body->velocity = engine::math::Vec3(0.0F, 0.0F, 0.0F);
-        body->angularVelocity = engine::math::Vec3(0.0F, 0.0F, 0.0F);
-      } else {
-        ++body->sleepFrameCount;
-      }
-    } else {
-      body->sleepFrameCount = 0U;
-    }
-  }
-
-  physicsCtx.sleepingBodyCount = sleepingCount;
-
-  // Capture owner velocities into the CCD snapshot LAST: the next step's CCD
-  // consumes them instead of live RigidBody reads (which race with parallel
-  // chunk integration), so they must include this step's solver impulses.
-  if (physicsCtx.shapeStore != nullptr) {
-    PhysicsShapeStore &store = *physicsCtx.shapeStore;
-    for (std::size_t i = 0U; i < colliderCount; ++i) {
-      const RigidBody *ownerBody =
-          (bodyOwners[i] != kInvalidEntity)
-              ? world.get_rigid_body_ptr(bodyOwners[i])
-              : nullptr;
-      store.ccdColliderVelocities[i] = (ownerBody != nullptr)
-                                           ? ownerBody->velocity
-                                           : math::Vec3(0.0F, 0.0F, 0.0F);
-    }
-    physicsCtx.ccdSnapshotDirty = false;
-  }
+  publish_ccd_velocities(step);
 
   // Manifolds no pair touched this resolve hold contacts that no longer
   // exist; drop them so warm starts never replay a vanished contact.
-  manifold_evict_stale(physicsCtx, physicsCtx.solverFrameNumber);
-
+  manifold_evict_stale(context, context.solverFrameNumber);
   report_blocked_bodies(world, deltaSeconds);
-
   return true;
 }
 

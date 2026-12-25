@@ -12,6 +12,8 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 
 namespace engine::physics {
 
@@ -35,8 +37,25 @@ inline bool colliders_may_collide(const Collider &a, const Collider &b,
   return (reach & b.collisionLayer) != 0U;
 }
 
+/// Advances a stamp generation, clearing the stamps on wrap so stale marks
+/// can never read as current.
+inline void begin_generation(std::uint32_t *generation, std::uint32_t *stamps,
+                             std::size_t stampCount) noexcept {
+  if ((generation == nullptr) || (stamps == nullptr)) {
+    return;
+  }
+
+  ++(*generation);
+  if (*generation != 0U) {
+    return;
+  }
+
+  std::fill_n(stamps, stampCount, 0U);
+  *generation = 1U;
+}
+
 // Broadphase spatial-hash shape shared by the resolve scratch below and
-// physics.cpp's grid passes.
+// the broad phase that fills it.
 constexpr std::size_t kSpatialHashBuckets = 4096U;
 
 // Linked-list node for the broadphase spatial hash grid.
@@ -66,9 +85,6 @@ struct ResolveScratch final {
   std::array<engine::math::Quat, kMaxColliders> bodyRotations =
       std::array<engine::math::Quat, kMaxColliders>();
   std::array<bool, kMaxColliders> geometryValid{};
-  std::array<float, kMaxColliders> posX{};
-  std::array<float, kMaxColliders> posY{};
-  std::array<float, kMaxColliders> posZ{};
   std::array<std::uint32_t, kSpatialHashBuckets> buckets{};
   std::array<SpatialNode, kMaxNodes> nodes =
       std::array<SpatialNode, kMaxNodes>();
