@@ -448,6 +448,12 @@ std::uint64_t render_view_frame_count(RenderViewId view) noexcept {
   return (index < kMaxRenderViews) ? backend_state().views[index].renderedFrames
                                    : 0U;
 }
+
+bool render_view_follows_last_image(RenderViewId view) noexcept {
+  const std::size_t index = render_view_index(view);
+  return (index < kMaxRenderViews) &&
+         backend_state().views[index].followsLastImage;
+}
 #endif
 
 } // namespace engine::renderer

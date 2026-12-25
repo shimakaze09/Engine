@@ -1240,7 +1240,10 @@ Max do. A pixel's motion is a moved mesh's own, from the velocity pass,
 or else the camera's; a moving object smears over what is behind it, and
 what is behind shows through its smear, while a frame with nothing moving
 is left exactly as it was (`engine_integration_motion_blur_gpu`,
-`engine_unit_post_profile`).
+`engine_unit_post_profile`). The first picture after a cut to another
+camera, of a scene just loaded, or of a Game view shown again is sharp too,
+and so is the Game view while the editor is stopped: the way from one view
+to another is no movement (`engine_integration_pipeline_view_continuity`).
 
 Edges are anti-aliased by FXAA by default (`r_fxaa`). `r_taa` turns on
 temporal anti-aliasing in its place, as Unreal's TAA and Unity's TAA are:

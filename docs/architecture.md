@@ -1109,12 +1109,17 @@ what is in focus in front of it and near blur spread over what is behind:
 `engine_integration_dof_gpu`; then the view's motion blur, each pixel smeared
 along its motion over the shutter's share of the frame, a moved mesh's motion
 from the velocity target or else the camera's from its depth, by McGuire et
-al.'s reconstruction filter over sixteen-pixel tiles:
-`engine_integration_motion_blur_gpu`; then bloom, the bright part of the image
-blurred down a chain of levels and back up it, the chain's last level 16 rows
-tall at every drawable size and each level above it twice the one below, so the
-glow is the same share of the view from 800 x 600 to 8K and at every render
-scale: `engine_integration_bloom_extent_gpu`, `engine_unit_bloom_chain_layout`;
+al.'s reconstruction filter over sixteen-pixel tiles, unless the image does
+not follow on from the view's last one: after a cut, which the frame pipeline
+hears from the camera manager and hands on in `RenderViewDesc::cut`, a frame
+the view drew no scene in, or a change of the projection's kind:
+`engine_integration_motion_blur_gpu`,
+`engine_integration_pipeline_view_continuity`; then bloom, the bright part of
+the image blurred down a chain of levels and back up it, the chain's last
+level 16 rows tall at every drawable size and each level above it twice the
+one below, so the glow is the same share of the view from 800 x 600 to 8K and
+at every render scale: `engine_integration_bloom_extent_gpu`,
+`engine_unit_bloom_chain_layout`;
 then auto exposure, then each
 view's finishing: its exposure, its display transform -- Reinhard, ACES,
 Uncharted 2 or Khronos PBR Neutral -- and an optional LUT-strip colour grade,

@@ -13,6 +13,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <utility>
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -417,18 +418,18 @@ struct EnginePipeline::Impl final {
   // Starts due so the first editor frame polls, then one poll per interval.
   double hotReloadDueSeconds = kHotReloadPollIntervalSeconds;
   std::uint32_t frameHotReloadPolls = 0U;
-  // Fixed-step camera history for render interpolation: the camera as
-  // evaluated for the last fixed step and for the one before it, exactly
-  // one step apart, because render prep blends them by the same one-step
-  // fraction it blends entity poses by. Both samples were read from one
-  // World's content, identified by cameraSampleEpoch: a scene replacement
-  // discards that World, so the history is retired at the next camera
-  // stage instead of blending the replacement's first frame from a view
-  // no World owns any more.
+  // The camera after the last fixed step and after the one before it, which
+  // render interpolation blends by the same share of a step as it blends
+  // the entities' poses. cameraSampleEpoch names the World content both
+  // come from: once a scene has replaced it they are dropped, so that its
+  // first frame is not blended from a view of the scene before.
   renderer::CameraState previousCameraSample{};
   renderer::CameraState currentCameraSample{};
   bool cameraSampleValid = false;
   std::uint32_t cameraSampleEpoch = 0U;
+  /// Whether the view cut to another camera or another scene since the
+  /// Game view's last image.
+  bool gameViewCut = false;
   /// Whether the last camera evaluation found a Camera to render the game
   /// through; without one the Game view draws nothing.
   bool gameCameraPresent = false;
@@ -1324,8 +1325,10 @@ void EnginePipeline::Impl::evaluate_cameras_for_step(
   // A cut has no view to come from: frames drawn before the next step would
   // stand on the way from the one camera to the other.
   const renderer::CameraState seen = renderer::get_active_camera();
-  const bool carries = cameraSampleValid && !world->camera_manager().view_cut();
-  previousCameraSample = carries ? currentCameraSample : seen;
+  const bool cut = world->camera_manager().view_cut();
+  gameViewCut = gameViewCut || cut;
+  previousCameraSample =
+      (cameraSampleValid && !cut) ? currentCameraSample : seen;
   currentCameraSample = seen;
   cameraSampleValid = true;
 }
@@ -1333,10 +1336,9 @@ void EnginePipeline::Impl::evaluate_cameras_for_step(
 void EnginePipeline::Impl::stage_camera() noexcept {
   world->begin_transform_phase();
 
-  // Stopped, an editor with its own Scene view leaves the Game view to
-  // the scene's cameras: each frame shows them at rest, as play will start
-  // from them, whatever an edit has just changed. Without one the editor
-  // owns the only view and nothing is evaluated.
+  // Stopped, an editor with a Scene view leaves the Game view to the scene's
+  // cameras, which each frame shows at rest, as play will start from them.
+  // Without one the editor owns the only view and nothing is evaluated.
   if (!isPlaying && !isPaused) {
     // Every stopped frame, whether or not a camera is published yet: only
     // this evaluation publishes a freshly loaded scene's.
@@ -1347,19 +1349,17 @@ void EnginePipeline::Impl::stage_camera() noexcept {
     return;
   }
 
-  // The World's content epoch changes only when a scene commit replaced
-  // its content (script load_scene/new_scene through the pending scene op,
-  // or a direct load); a failed load leaves it, and the history, intact.
+  // The content epoch changes only when a scene replaced the World's
+  // content; a failed load leaves it, and the history, as they were.
   const std::uint32_t contentEpoch = world->content_epoch();
   const bool contentReplaced =
       cameraSampleValid && (cameraSampleEpoch != contentEpoch);
   if (contentReplaced) {
     cameraSampleValid = false;
     if (world->camera_manager().camera_count() == 0U) {
-      // A replacement scene that publishes no camera of its own presents
-      // the renderer's default view; the outgoing scene's last camera is
-      // not a state this World ever established, and the audio listener
-      // follows whatever camera is active here.
+      // A scene without a camera of its own presents the renderer's
+      // default view, which the audio listener follows too, and not the
+      // last camera of the scene before.
       renderer::set_active_camera(renderer::CameraState{});
     }
   }
@@ -1706,10 +1706,10 @@ void EnginePipeline::Impl::stage_render() noexcept {
                                           frameProbeRequestCount);
 
   // The Game view goes first: it owns the back buffer and the frame's
-  // once-only work. A Scene view, when the editor shows one, draws the
-  // debug overlays (gizmos, script lines); without one the Game view does.
+  // once-only work. A Scene view, when one is shown, has the debug lines.
   renderer::RenderViewDesc gameView{}; // RenderViewId::Game
   gameView.camera = renderer::get_active_camera();
+  gameView.cut = std::exchange(gameViewCut, false);
   // Only a Camera renders the game (Unity's "No cameras rendering"). An
   // editor showing no view of the world only clears: the hub's frames.
   const bool gameShown = (bridge == nullptr) ||

@@ -47,6 +47,17 @@ engine_add_test_executable(engine_integration_pipeline_camera_cut
     integration
 )
 
+engine_add_test_executable(engine_integration_pipeline_view_continuity
+    SOURCES
+    pipeline_view_continuity_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    LABELS
+    integration
+)
+set_tests_properties(engine_integration_pipeline_view_continuity PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_integration_pipeline_paused_edit
     SOURCES
     pipeline_paused_edit_test.cpp

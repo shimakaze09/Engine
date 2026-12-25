@@ -139,6 +139,10 @@ struct RenderViewResources final {
   /// Whether the last flush drew the scene into this view's targets; when
   /// it did not, they hold an older frame.
   bool hasImage = false;
+  /// Whether this image follows on from the view's last one, so that what
+  /// it shows elsewhere moved there: not after a cut, a flush that drew no
+  /// scene, or a change of the projection's kind.
+  bool followsLastImage = false;
 
   /// Whether this view's image ended in sceneColor (the FXAA pass ran)
   /// rather than finalColor.
