@@ -20,7 +20,7 @@ namespace {
 
 /// The line an arm lies along, in world space.
 struct ArmLine final {
-  math::Vec3 pivot;     ///< The point the arm turns about, which it looks at.
+  math::Vec3 pivot;     ///< The point the arm turns about.
   math::Vec3 direction; ///< Unit vector from the pivot towards the camera.
 };
 
@@ -82,6 +82,20 @@ float length_after(const SpringArmComponent &arm, float resting,
   return (blocked && (resting < eased)) ? resting : eased;
 }
 
+/// How near ahead a camera's target may be. A direction taken between two
+/// places closer than this would magnify their rounding.
+constexpr float kNearestTarget = 1.0F;
+
+/// What a camera at `eye`, `length` along `line`, looks at: the pivot or,
+/// with the pivot less than a metre ahead, the point a metre ahead. That lies
+/// the same way and stays clear of the eye when the arm has no length left.
+math::Vec3 target_of(const ArmLine &line, const math::Vec3 &eye,
+                     float length) noexcept {
+  const bool pressedIn = (length >= 0.0F) && (length < kNearestTarget);
+  return pressedIn ? math::sub(eye, math::mul(line.direction, kNearestTarget))
+                   : line.pivot;
+}
+
 } // namespace
 
 /// The arm places the active CameraComponent on the same entity, which
@@ -111,9 +125,10 @@ void update_spring_arm_cameras(World &world, float dt) noexcept {
         length_after(*arm, resting_length(world, entity, *arm, line), dt);
     const math::Vec3 eye =
         math::add(line.pivot, math::mul(line.direction, arm->currentLength));
+    const math::Vec3 target = target_of(line, eye, arm->currentLength);
     cameras.push_camera(
         entity,
-        camera_entry_of(*camera, eye, line.pivot, math::Vec3(0.0F, 1.0F, 0.0F)),
+        camera_entry_of(*camera, eye, target, math::Vec3(0.0F, 1.0F, 0.0F)),
         camera->priority);
   });
 }

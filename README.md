@@ -1007,10 +1007,13 @@ entity's transform; with none, they show black, and the editor's Game
 view says so and offers **Create Camera** (also Entity > Camera and the
 Entities panel's right-click menu). A camera only renders. Following a
 character is a script moving the camera's entity, e.g.
-`engine.set_position(cam, x, y, z)` then `engine.look_at(cam, px, py, pz)`,
-and `engine.add_spring_arm` works only on an entity with a Camera. No
-script reaches the editor's Scene view camera, and there is no hidden
-script camera (`engine_integration_game_camera_gpu`,
+`engine.set_position(cam, x, y, z)` then `engine.look_at(cam, px, py, pz)`.
+A Spring Arm (`engine.add_spring_arm`) works only on an entity with a
+Camera: it holds the Camera behind the entity, closer in before a collider
+in the way, and looking along the arm even with no room left
+(`engine_unit_spring_arm_view`). No script reaches the editor's Scene view
+camera, and there is no hidden script camera
+(`engine_integration_game_camera_gpu`,
 `engine_integration_camera_producer_removal`,
 `engine_unit_editor_entity_menus`). While the editor is not playing, the
 Game view shows the camera Play would start from, as each edit leaves it: the
