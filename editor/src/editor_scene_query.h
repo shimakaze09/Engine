@@ -112,10 +112,10 @@ struct SceneIconMetrics final {
 SceneIconMetrics scene_icon_metrics(float uiScale, float iconScale) noexcept;
 
 /// The icons of every light and camera in front of the eye and within the
-/// view under `viewProjection`, in entity order, at most `capacity`. A
-/// light sits where runtime::light_world_pose puts it, a camera at its
-/// entity's world position.
-std::size_t scene_icons(const runtime::World &world,
+/// view under `viewProjection`, in entity order, at most `capacity`, each
+/// where its entity's mesh is drawn `alpha` of the way through the last fixed
+/// step (runtime::interpolated_world_position).
+std::size_t scene_icons(const runtime::World &world, float alpha,
                         const math::Mat4 &viewProjection, SceneIcon *out,
                         std::size_t capacity) noexcept;
 
@@ -147,9 +147,9 @@ using BoxSelectVisit = void (*)(void *context, runtime::Entity entity) noexcept;
 /// sub-rectangle frustum): a mesh by its world bounds, a collider by its
 /// world bounds, tested conservatively, so a box outside only past a
 /// frustum corner may be taken, and a light or camera by its icon's
-/// position. Returns how many were visited.
+/// position at `alpha` (scene_icons). Returns how many were visited.
 std::size_t scene_box_select(runtime::World &world,
-                             const math::Frustum &frustum,
+                             const math::Frustum &frustum, float alpha,
                              MeshBoundsFn meshBounds, BoxSelectVisit visit,
                              void *context) noexcept;
 

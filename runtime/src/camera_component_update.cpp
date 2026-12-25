@@ -3,10 +3,12 @@
 
 #include "engine/runtime/camera_component_update.h"
 
+#include "engine/math/mat4.h"
 #include "engine/math/quat.h"
 #include "engine/math/transform.h"
 #include "engine/math/vec3.h"
 #include "engine/runtime/camera_manager.h"
+#include "engine/runtime/interpolated_transform.h"
 #include "engine/runtime/world.h"
 
 namespace engine::runtime {
@@ -113,7 +115,7 @@ core::Entity find_authored_active_camera(const World &world,
   return best;
 }
 
-bool camera_component_pose(const World &world, core::Entity entity,
+bool camera_component_pose(const World &world, core::Entity entity, float alpha,
                            renderer::CameraState *outState) noexcept {
   if (outState == nullptr) {
     return false;
@@ -127,6 +129,16 @@ bool camera_component_pose(const World &world, core::Entity entity,
   math::Quat rotation{};
   if (!derive_pose_from_transform(world, entity, &position, &rotation)) {
     return false;
+  }
+  const WorldTransform *step = world.get_world_transform_read_ptr(entity);
+  if ((step != nullptr) && (alpha < 1.0F)) {
+    // Turned back as the matrix is, not taken from it, which below a
+    // stretched parent would give the camera another pitch.
+    const math::Mat4 drawn =
+        interpolated_world_matrix(world, entity, *step, alpha);
+    const math::Vec4 &place = drawn.columns[3];
+    position = math::Vec3(place.x, place.y, place.z);
+    rotation = math::mul(math::turn_between(step->matrix, drawn), rotation);
   }
 
   renderer::CameraState state{};

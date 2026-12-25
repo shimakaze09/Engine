@@ -16,8 +16,10 @@ namespace engine::editor {
 bool initialize_editor(void *sdlWindow) noexcept;
 /// Shuts down the owning system for editor.
 void shutdown_editor() noexcept;
-/// Starts an ImGui frame (call before any panel draws).
-void editor_new_frame() noexcept;
+/// Queues the marks of the Scene view this frame draws, which shows the World
+/// `interpolationAlpha` of the way through the last fixed step, and starts an
+/// ImGui frame (call before the frame's views and any panel draw).
+void editor_new_frame(float interpolationAlpha) noexcept;
 /// Draws all editor panels and renders the ImGui frame.
 void editor_render(float frameMs, float utilizationPct) noexcept;
 /// Feeds one platform event to ImGui (and gizmo) input.

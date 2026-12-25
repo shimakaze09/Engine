@@ -45,10 +45,12 @@ bool world_has_active_camera(const World &world) noexcept;
 /// entity's CameraComponent would publish -- the same -Z-forward/+Y-up
 /// convention update_persistent_cameras uses -- without touching
 /// CameraManager. Editor authoring helpers (the selected-camera frustum
-/// gizmo) use this so the convention lives in exactly one place. False when
-/// the entity has no CameraComponent or is not alive; *outState is
-/// untouched on failure.
-bool camera_component_pose(const World &world, core::Entity entity,
+/// gizmo) use this so the convention lives in exactly one place. `alpha` is
+/// how far through the last fixed step: at 1 the pose is the published one,
+/// before that it lies back with the matrix the entity's mesh is drawn with
+/// by then (interpolated_world_matrix). False when the entity has no
+/// CameraComponent or is not alive; *outState is untouched on failure.
+bool camera_component_pose(const World &world, core::Entity entity, float alpha,
                            renderer::CameraState *outState) noexcept;
 
 /// The CameraManager entry of `camera` posed at `position`, looking at

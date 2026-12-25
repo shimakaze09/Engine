@@ -1697,7 +1697,7 @@ void EnginePipeline::Impl::stage_render() noexcept {
 
   place_audio_listener();
   if ((bridge != nullptr) && (bridge->new_frame != nullptr)) {
-    bridge->new_frame();
+    bridge->new_frame(static_cast<float>(clock.renderAlpha));
   }
 
   renderer::set_scene_capture_requests(frameCaptureRequests.data(),

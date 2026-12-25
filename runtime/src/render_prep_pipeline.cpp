@@ -17,8 +17,8 @@
 #include "engine/math/vec4.h"
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/shadow_map.h"
+#include "engine/runtime/interpolated_transform.h"
 #include "engine/runtime/mesh_scatter.h"
-#include "interpolated_transform.h"
 #include "scene_instance_sets.h"
 
 namespace engine::runtime {

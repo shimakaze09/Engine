@@ -2,8 +2,7 @@
 // Unity, Unreal and Godot editors draw them: a point light's range as a
 // wire sphere, a spot light's outer and inner cones out to its range, and
 // a directional light's aim as an arrow. Each is placed and aimed through
-// runtime::light_world_pose: where the last fixed step left the light, and
-// the way the renderer shines it.
+// runtime::light_world_pose, the pose the renderer lights with.
 
 #pragma once
 
@@ -48,8 +47,9 @@ std::size_t build_arrow_lines(const math::Vec3 &origin,
                               GizmoLine *out, std::size_t capacity) noexcept;
 
 /// Queues, as this frame's debug lines, the gizmo of every light
-/// component on `entity`.
-void draw_light_gizmos(const runtime::World &world,
-                       runtime::Entity entity) noexcept;
+/// component on `entity`, where it lights from `alpha` of the way through the
+/// last fixed step.
+void draw_light_gizmos(const runtime::World &world, runtime::Entity entity,
+                       float alpha) noexcept;
 
 } // namespace engine::editor

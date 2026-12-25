@@ -133,8 +133,8 @@ void check_mirrored_pose(engine::tests::TestContext &t,
   world.begin_transform_phase();
   world.end_frame_phase();
   // By itself it would aim down -x.
-  const engine::runtime::LightPose pose =
-      engine::runtime::light_world_pose(world, lamp, Vec3(0.0F, 0.0F, -1.0F));
+  const engine::runtime::LightPose pose = engine::runtime::light_world_pose(
+      world, lamp, Vec3(0.0F, 0.0F, -1.0F), 1.0F);
   t.check(near(pose.position, Vec3(-4.0F, 5.0F, 6.0F)) &&
               near(pose.direction, Vec3(1.0F, 0.0F, 0.0F)),
           "a lamp below a mirrored parent aims as its mirror image");
@@ -150,12 +150,12 @@ void check_pose_and_draw(engine::tests::TestContext &t,
   const engine::runtime::Entity spotEntity =
       world.create_scene_object(transform);
   const engine::runtime::LightPose pose = engine::runtime::light_world_pose(
-      world, spotEntity, Vec3(0.0F, 0.0F, -1.0F));
+      world, spotEntity, Vec3(0.0F, 0.0F, -1.0F), 1.0F);
   t.check(near(pose.position, Vec3(4.0F, 5.0F, 6.0F)) &&
               near(pose.direction, Vec3(-1.0F, 0.0F, 0.0F)),
           "the pose is the entity's position and its turned aim");
   const engine::runtime::LightPose bare = engine::runtime::light_world_pose(
-      world, engine::runtime::Entity{}, Vec3(0.0F, -1.0F, 0.0F));
+      world, engine::runtime::Entity{}, Vec3(0.0F, -1.0F, 0.0F), 1.0F);
   t.check(near(bare.position, Vec3()) &&
               near(bare.direction, Vec3(0.0F, -1.0F, 0.0F)),
           "no transform lights from the origin along the authored aim");
@@ -176,11 +176,11 @@ void check_pose_and_draw(engine::tests::TestContext &t,
   std::array<engine::core::DebugSphere, 4> spheres{};
   const std::size_t linesBefore =
       engine::core::debug_draw_get_lines(queued.data(), queued.size());
-  engine::editor::draw_light_gizmos(world, spotEntity);
+  engine::editor::draw_light_gizmos(world, spotEntity, 1.0F);
   t.check(engine::core::debug_draw_get_lines(queued.data(), queued.size()) ==
               linesBefore + (2U * engine::editor::kConeLineCount),
           "a spot light queues its outer and inner cones");
-  engine::editor::draw_light_gizmos(world, pointEntity);
+  engine::editor::draw_light_gizmos(world, pointEntity, 1.0F);
   const std::size_t sphereCount =
       engine::core::debug_draw_get_spheres(spheres.data(), spheres.size());
   t.check((sphereCount == 1U) && (spheres[0].radius == 7.0F),

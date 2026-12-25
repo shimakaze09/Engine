@@ -1311,7 +1311,10 @@ keeps its shape: `engine_integration_render_prep_between_steps`; lights, foliage
 patches, scene captures and particle emitters stand at that blend too, so a
 lamp lights the scene from where its model is drawn, and each particle is drawn
 between its own last two places: `engine_integration_carried_between_steps`,
-`engine_integration_carried_particles`, `engine_integration_between_steps_gpu`),
+`engine_integration_carried_particles`, `engine_integration_between_steps_gpu`;
+the editor's frame begins with how far through the step that is, before the
+views are drawn, so what it marks in them lies on what they show:
+`engine_integration_editor_scene_marks`),
 save slots (named per-project files, each a header with its format version,
 save time, payload length and checksum before the payload, so damage reads as
 corrupt; a slot that did not load is held from saves until discarded, which
@@ -1541,8 +1544,11 @@ moves, as Unity's tools do, so rotating a child of a non-uniformly scaled
 parent never rewrites its scale (`engine_unit_editor_gizmo_step`), its handles
 always along their positive axes, never flipped and hatched when the view turns
 past one (`editor_transform_gizmo.h`: `engine_unit_editor_transform_gizmo`),
-light gizmos, an Audio Source's attenuation spheres
-(`engine_unit_editor_audio_gizmo`), light and camera icons sized by the UI
+the selection's marks (`editor_scene_marks.h`: its collider's outline, its
+lights' ranges and cones, an Audio Source's attenuation spheres,
+`engine_unit_editor_audio_gizmo`, and its camera's frustum, each on the object
+in the frame it is drawn in, as it flies during Play and as it is dragged:
+`engine_integration_editor_scene_marks`), light and camera icons sized by the UI
 scale and an Icon Size preference and picked within what they draw, each the
 Facet symbol its Entities row shows (`editor_symbols.h`: the editor's own icon
 set as vector paths drawn through ImGui at any scale, and

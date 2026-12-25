@@ -12,7 +12,7 @@
 #include "engine/math/mat4.h"
 #include "engine/physics/collider.h"
 #include "engine/runtime/camera_component_update.h"
-#include "engine/runtime/light_pose.h"
+#include "engine/runtime/interpolated_transform.h"
 #include "engine/runtime/physics_bridge.h"
 
 namespace engine::editor {
@@ -177,9 +177,11 @@ runtime::Entity choose_pick(const PickHit *hits, std::size_t count,
 
 namespace {
 
-/// Where `entity`'s icon stands in the world; false without an icon.
+/// Where `entity`'s icon stands in the world `alpha` of the way through the
+/// last fixed step; false without an icon.
 bool icon_position(const runtime::World &world, runtime::Entity entity,
-                   SceneIconKind *outKind, math::Vec3 *outPosition) noexcept {
+                   float alpha, SceneIconKind *outKind,
+                   math::Vec3 *outPosition) noexcept {
   const bool light = world.has_light_component(entity) ||
                      world.has_point_light_component(entity) ||
                      world.has_spot_light_component(entity);
@@ -187,15 +189,7 @@ bool icon_position(const runtime::World &world, runtime::Entity entity,
     return false;
   }
   *outKind = light ? SceneIconKind::Light : SceneIconKind::Camera;
-  if (light) {
-    *outPosition =
-        runtime::light_world_pose(world, entity, math::Vec3()).position;
-  } else {
-    const runtime::WorldTransform *worldTransform =
-        world.get_world_transform_read_ptr(entity);
-    *outPosition =
-        (worldTransform != nullptr) ? worldTransform->position : math::Vec3();
-  }
+  *outPosition = runtime::interpolated_world_position(world, entity, alpha);
   return true;
 }
 
@@ -253,7 +247,7 @@ SceneIconMetrics scene_icon_metrics(float uiScale, float iconScale) noexcept {
   return metrics;
 }
 
-std::size_t scene_icons(const runtime::World &world,
+std::size_t scene_icons(const runtime::World &world, float alpha,
                         const math::Mat4 &viewProjection, SceneIcon *out,
                         std::size_t capacity) noexcept {
   if (out == nullptr) {
@@ -264,7 +258,7 @@ std::size_t scene_icons(const runtime::World &world,
     SceneIcon icon{};
     math::Vec3 position{};
     if ((count >= capacity) ||
-        !icon_position(world, entity, &icon.kind, &position) ||
+        !icon_position(world, entity, alpha, &icon.kind, &position) ||
         !math::project_to_ndc(viewProjection, position, &icon.ndc) ||
         (std::fabs(icon.ndc.x) > 1.0F) || (std::fabs(icon.ndc.y) > 1.0F)) {
       return;
@@ -302,7 +296,7 @@ runtime::Entity pick_icon(const SceneIcon *icons, std::size_t count, float ndcX,
 }
 
 std::size_t scene_box_select(runtime::World &world,
-                             const math::Frustum &frustum,
+                             const math::Frustum &frustum, float alpha,
                              MeshBoundsFn meshBounds, BoxSelectVisit visit,
                              void *context) noexcept {
   std::size_t count = 0U;
@@ -316,7 +310,7 @@ std::size_t scene_box_select(runtime::World &world,
          !math::frustum_excludes_box(frustum, center, half)) ||
         (entity_collider_world_box(world, entity, &center, &half) &&
          !math::frustum_excludes_box(frustum, center, half)) ||
-        (icon_position(world, entity, &kind, &iconPosition) &&
+        (icon_position(world, entity, alpha, &kind, &iconPosition) &&
          !math::frustum_excludes_sphere(frustum, iconPosition, 0.0F));
     if (inside) {
       ++count;

@@ -106,13 +106,13 @@ std::size_t build_arrow_lines(const math::Vec3 &origin,
   return kArrowLineCount;
 }
 
-void draw_light_gizmos(const runtime::World &world,
-                       runtime::Entity entity) noexcept {
+void draw_light_gizmos(const runtime::World &world, runtime::Entity entity,
+                       float alpha) noexcept {
   std::array<GizmoLine, kConeLineCount> lines{};
   runtime::LightComponent light{};
   if (world.get_light_component(entity, &light)) {
     const runtime::LightPose pose =
-        runtime::light_world_pose(world, entity, light.direction);
+        runtime::light_world_pose(world, entity, light.direction, alpha);
     if (light.type == runtime::LightType::Directional) {
       emit(lines.data(),
            build_arrow_lines(pose.position, pose.direction,
@@ -127,13 +127,13 @@ void draw_light_gizmos(const runtime::World &world,
   runtime::PointLightComponent point{};
   if (world.get_point_light_component(entity, &point)) {
     const runtime::LightPose pose =
-        runtime::light_world_pose(world, entity, math::Vec3());
+        runtime::light_world_pose(world, entity, math::Vec3(), alpha);
     core::debug_draw_sphere(to_debug(pose.position), point.radius, kLightColor);
   }
   runtime::SpotLightComponent spot{};
   if (world.get_spot_light_component(entity, &spot)) {
     const runtime::LightPose pose =
-        runtime::light_world_pose(world, entity, spot.direction);
+        runtime::light_world_pose(world, entity, spot.direction, alpha);
     emit(lines.data(),
          build_cone_lines(pose.position, pose.direction, spot.radius,
                           spot.outerConeAngle, lines.data(), lines.size()),

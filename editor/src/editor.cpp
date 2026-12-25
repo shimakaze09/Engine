@@ -92,6 +92,7 @@
 #include "editor_project_settings.h"
 #include "editor_recovery.h"
 #include "editor_scene_document.h"
+#include "editor_scene_marks.h"
 #include "editor_screenshot.h"
 #include "editor_script_properties.h"
 #include "editor_session.h"
@@ -363,10 +364,13 @@ void present_loading_screen(runtime::LoadingStage stage) noexcept {
 
 } // namespace
 
-void editor_new_frame() noexcept {
+void editor_new_frame(float interpolationAlpha) noexcept {
   if (!editor_session().initialized) {
     return;
   }
+  // First, while the World is still the one this frame's views show.
+  editor_session().sceneViewAlpha = interpolationAlpha;
+  queue_scene_marks(interpolationAlpha);
   end_splash_when_loaded();
 
   // Applies any native file-dialog result queued since the last frame and

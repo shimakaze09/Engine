@@ -1,20 +1,16 @@
-// Implements the editor's Scene and Game view panels, the Scene view's
-// gizmos and overlays, and the bridge hooks that hand both views to the
-// pipeline.
+// Implements the editor's Scene and Game view panels, what the Scene view
+// draws over its image (the transform gizmo, icons and overlays), and the
+// bridge hooks that hand both views to the pipeline.
 
 #include "editor_panels_viewport.h"
 
 #include "editor_asset_place.h"
-#include "editor_audio_gizmo.h"
-#include "editor_collider_gizmo.h"
 #include "editor_commands.h"
 #include "editor_entity_creations.h"
 #include "editor_entity_menus.h"
 #include "editor_entity_symbol.h"
 #include "editor_facet_menus.h"
 #include "editor_facet_tooltip.h"
-#include "editor_grid.h"
-#include "editor_light_gizmos.h"
 #include "editor_panel_windows.h"
 #include "editor_panels_diagnostics.h"
 #include "editor_play_recording.h"
@@ -59,7 +55,6 @@
 #include "engine/physics/collider.h"
 #include "engine/renderer/camera.h"
 #include "engine/renderer/command_buffer.h"
-#include "engine/runtime/camera_component_update.h"
 #include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/physics_bridge.h"
@@ -67,35 +62,11 @@
 
 #include "ImGuizmo.h"
 
-#include "engine/editor/camera_frustum_overlay.h"
 #include "engine/editor/command_history.h"
 
 namespace engine::editor {
 
 namespace {
-
-// Shows the selected entity's authored CameraComponent as a frustum
-// wireframe: derives the same pose/lens update_persistent_
-// cameras would publish (runtime::camera_component_pose keeps the -Z-
-// forward/+Y-up convention in one place) and reuses the existing frozen-
-// game-camera frustum drawer, so the gizmo always matches what the entity
-// would actually render if it became the active game camera. Uses the
-// viewport's own aspect ratio, which may differ slightly from the game's
-// presented aspect -- the frustum shape stays representative either way.
-void draw_selected_camera_frustum_overlay(const runtime::Entity selectedEntity,
-                                          float aspectRatio) noexcept {
-  if ((editor_session().world == nullptr) ||
-      (selectedEntity == runtime::kInvalidEntity) || (aspectRatio <= 0.0F)) {
-    return;
-  }
-
-  renderer::CameraState pose{};
-  if (!runtime::camera_component_pose(*editor_session().world, selectedEntity,
-                                      &pose)) {
-    return;
-  }
-  draw_camera_frustum_wireframe(pose, aspectRatio);
-}
 
 /// Icons one Scene view draws; lights and cameras beyond this many in
 /// view go undrawn.
@@ -141,7 +112,7 @@ std::size_t collect_scene_icons(const ImVec2 &imageSize, SceneIcon *out,
     return 0U;
   }
   const SceneMatrices matrices = scene_view_matrices(imageSize);
-  return scene_icons(*session.world,
+  return scene_icons(*session.world, session.sceneViewAlpha,
                      math::mul(matrices.projection, matrices.view), out,
                      capacity);
 }
@@ -375,9 +346,9 @@ void box_select_in_scene_view(const ImVec2 &from, const ImVec2 &to,
                                           maxY),
                 matrices.view),
       renderer::device_depth_zero_one());
-  static_cast<void>(scene_box_select(*session.world, marquee,
-                                     &runtime::editor_mesh_local_bounds,
-                                     &add_to_selection, nullptr));
+  static_cast<void>(scene_box_select(
+      *session.world, marquee, session.sceneViewAlpha,
+      &runtime::editor_mesh_local_bounds, &add_to_selection, nullptr));
 }
 
 /// Where an asset dropped at the mouse lands: on the nearest object under
@@ -552,23 +523,6 @@ void draw_scene_viewport_panel() noexcept {
                             (editor_session().world != nullptr) &&
                             (editor_session().world->get_transform_read_ptr(
                                  selectedEntity) != nullptr);
-
-  if (editor_session().showGrid) {
-    const EditorCamera &orbit = editor_session().editorCamera;
-    emit_reference_grid(orbit.target, orbit.distance,
-                        orbit.view2D ? GridPlane::Front : GridPlane::Ground);
-  }
-  if (selectedEntity != runtime::kInvalidEntity) {
-    if (editor_session().world != nullptr) {
-      draw_collider_gizmo(*editor_session().world, selectedEntity);
-      draw_light_gizmos(*editor_session().world, selectedEntity);
-      draw_audio_source_gizmo(*editor_session().world, selectedEntity);
-    }
-    if (regionSize.y > 0.0F) {
-      draw_selected_camera_frustum_overlay(selectedEntity,
-                                           regionSize.x / regionSize.y);
-    }
-  }
 
   bool gizmoDrawn = false;
   if (editable && hasTransform && (regionSize.x > 0.0F) &&

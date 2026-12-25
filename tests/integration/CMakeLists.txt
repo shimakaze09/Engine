@@ -3180,6 +3180,24 @@ target_link_libraries(engine_integration_project_loading_screen PRIVATE
 set_tests_properties(engine_integration_project_loading_screen PROPERTIES
     ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 
+# #1693: the Scene view's marks lie on what they mark in the frame they
+# are drawn in, during Play and as an object is moved by hand.
+engine_add_test_executable(engine_integration_editor_scene_marks
+    SOURCES
+    editor_scene_marks_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    PRIVATE_DEPS
+    engine_runtime
+    LABELS
+    integration
+)
+target_link_libraries(engine_integration_editor_scene_marks PRIVATE
+    $<LINK_LIBRARY:WHOLE_ARCHIVE,engine_editor>
+)
+set_tests_properties(engine_integration_editor_scene_marks PROPERTIES
+    ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+
 # The project hub draws no world: its Game view never renders. A gpu test,
 # though the hub itself needs no device: its control, a project rendering
 # its world, needs the cooked shaders and a device that runs them.
@@ -3737,7 +3755,6 @@ engine_add_test_executable(engine_integration_carried_particles
     SOURCES
     carried_particles_test.cpp
     PRIVATE_INCLUDE_DIRS
-    ${CMAKE_SOURCE_DIR}/runtime/src
     ${CMAKE_SOURCE_DIR}/scripting/src
     PRIVATE_DEPS
     engine_runtime

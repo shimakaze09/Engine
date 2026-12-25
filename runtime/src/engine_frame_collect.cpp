@@ -4,8 +4,6 @@
 
 #include "engine_frame_collect.h"
 
-#include "interpolated_transform.h"
-
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -17,6 +15,7 @@
 #include "engine/math/quat.h"
 #include "engine/math/transform.h"
 #include "engine/math/vec3.h"
+#include "engine/runtime/interpolated_transform.h"
 #include "engine/runtime/light_pose.h"
 #include "engine/runtime/world.h"
 
@@ -87,22 +86,6 @@ count_mesh_asset_states(const renderer::AssetDatabase *assets) noexcept {
 
 namespace {
 
-/// The pose `entity`'s light, pointing along `direction`, shines from at
-/// `alpha` of the way through the fixed step.
-runtime::LightPose drawn_light_pose(const runtime::World &world,
-                                    runtime::Entity entity,
-                                    const math::Vec3 &direction,
-                                    float alpha) noexcept {
-  const runtime::WorldTransform *transform =
-      world.get_world_transform_read_ptr(entity);
-  if (transform == nullptr) {
-    return runtime::light_world_pose(world, entity, direction);
-  }
-  return runtime::light_pose(
-      runtime::interpolated_world_matrix(world, entity, *transform, alpha),
-      transform->rotation, direction);
-}
-
 /// Appends the directional and point LightComponents, in storage order,
 /// while the renderer's fixed arrays have room.
 void collect_light_components(const runtime::World &world, float alpha,
@@ -113,7 +96,7 @@ void collect_light_components(const runtime::World &world, float alpha,
     if (lc == nullptr) {
       continue;
     }
-    const runtime::LightPose pose = drawn_light_pose(
+    const runtime::LightPose pose = runtime::light_world_pose(
         world, world.light_entity_at(li), lc->direction, alpha);
     if ((lc->type == runtime::LightType::Directional) &&
         (sceneLights.directionalLightCount < renderer::kMaxDirectionalLights)) {
@@ -149,7 +132,8 @@ renderer::SceneLightData collect_scene_lights(const runtime::World &world,
         }
         auto &pl = sceneLights.pointLights[sceneLights.pointLightCount++];
         pl.position =
-            drawn_light_pose(world, entity, math::Vec3(), alpha).position;
+            runtime::light_world_pose(world, entity, math::Vec3(), alpha)
+                .position;
         pl.color = plc.color;
         pl.intensity = plc.intensity;
         pl.radius = plc.radius;
@@ -163,7 +147,7 @@ renderer::SceneLightData collect_scene_lights(const runtime::World &world,
         }
         auto &sl = sceneLights.spotLights[sceneLights.spotLightCount++];
         const runtime::LightPose pose =
-            drawn_light_pose(world, entity, slc.direction, alpha);
+            runtime::light_world_pose(world, entity, slc.direction, alpha);
         sl.position = pose.position;
         sl.direction = pose.direction;
         sl.color = slc.color;
