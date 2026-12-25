@@ -1454,9 +1454,9 @@ bool same_local(const engine::runtime::Transform &a,
 
 /// Reparenting by drag keeps the child where it is in the world, as
 /// Unity's SetParent, Godot's reparent and Unreal's attach do: under a
-/// translated, rotated and scaled parent and back to the root the child's
-/// world matrix holds, and undo and redo restore the exact local
-/// transforms. A parent whose non-uniform scale shears the child keeps
+/// translated, rotated and scaled parent, mirrored or not, and back to the
+/// root the child's world matrix holds, and undo and redo restore the exact
+/// local transforms. A parent whose non-uniform scale shears the child keeps
 /// the child's position and warns; a zero-scale parent is refused.
 int check_reparent_keeps_world_pose() noexcept {
   using engine::math::Vec3;
@@ -1534,6 +1534,27 @@ int check_reparent_keeps_world_pose() noexcept {
   }
   if (g_reparentWarnings != 0) {
     return finish(206); // a uniform parent needs no warning
+  }
+
+  // Nor does one that is as large along each axis but mirrored (#1690).
+  for (unsigned axes = 1U; axes < 8U; ++axes) {
+    Transform mirrored = parentLocal;
+    mirrored.scale = Vec3(((axes & 1U) != 0U) ? -2.0F : 2.0F,
+                          ((axes & 2U) != 0U) ? -2.0F : 2.0F,
+                          ((axes & 4U) != 0U) ? -2.0F : 2.0F);
+    engine::physics::PhysicsTransform inside{};
+    engine::physics::PhysicsTransform outside{};
+    if (!world->add_transform(parent, mirrored) ||
+        !engine::editor::execute_reparent(child, parent) ||
+        !world->get_physics_transform(child, &inside) ||
+        !engine::editor::execute_reparent(child,
+                                          engine::runtime::kInvalidEntity) ||
+        !world->get_physics_transform(child, &outside) ||
+        (matrix_deviation(before.matrix, inside.matrix) > kTolerance) ||
+        (matrix_deviation(before.matrix, outside.matrix) > kTolerance) ||
+        (g_reparentWarnings != 0)) {
+      return finish(219);
+    }
   }
 
   // A rotated parent with a non-uniform scale shears a rotated child.

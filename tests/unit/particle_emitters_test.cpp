@@ -3,6 +3,7 @@
 //
 // - an enabled emitter that plays on start emits at its entity, and one
 //   that does not waits for Play;
+// - below a mirrored parent it emits the way its model points;
 // - disabling it, removing it or destroying its entity frees its pool;
 // - an asset that names nothing catalogued leaves the emitter empty;
 // - Stop lets particles live out their lives and Clear removes them;
@@ -16,6 +17,10 @@
 
 #include "engine/content/asset_catalog.h"
 #include "engine/core/vfs.h"
+#include "engine/math/mat4.h"
+#include "engine/math/quat.h"
+#include "engine/math/transform.h"
+#include "engine/math/vec3.h"
 #include "engine/runtime/particle_emitters.h"
 
 #include <cstring>
@@ -235,6 +240,74 @@ void check_determinism(const engine::content::AssetCatalog *catalog) {
                 "two Worlds stepped alike give the same particles");
 }
 
+/// Whether every particle of `entity` lies ahead of `from` along `way`, a unit
+/// vector, and there is one at all.
+bool strewn_along(const ParticleEmitters &emitters, Entity entity,
+                  const engine::math::Vec3 &from,
+                  const engine::math::Vec3 &way) {
+  // Some units in the last place of coordinates below 32.
+  constexpr float kRounding = 2.0e-5F;
+  const rt::ParticlePool *pool = emitters.pool_of(entity);
+  const rt::ParticleSystemDesc *desc = emitters.system_of(entity);
+  if ((pool == nullptr) || (desc == nullptr) || (pool->alive_count() == 0U)) {
+    return false;
+  }
+  const rt::ParticleEmitterPlacement placement = emitters.placement_of(entity);
+  bool along = true;
+  bool left = false;
+  for (std::uint32_t i = 0U; i < pool->alive_count(); ++i) {
+    const engine::math::Vec3 gone =
+        engine::math::sub(pool->look(*desc, placement, i).position, from);
+    const float far = engine::math::dot(gone, way);
+    along = along && (far >= 0.0F) &&
+            (engine::math::length(engine::math::sub(
+                 gone, engine::math::mul(way, far))) <= kRounding);
+    left = left || (far > 0.5F);
+  }
+  return along && left;
+}
+
+/// EXPECTATION (#1690): a turned emitter below a parent mirrored along any of
+/// its axes sends its sparks, which leave along +y, where the +y axis of a
+/// model in its place points.
+void check_mirrored(World &world,
+                    const engine::content::AssetCatalog *catalog) {
+  using engine::math::Vec3;
+  rt::Transform mirror{};
+  mirror.position = Vec3(1.0F, 2.0F, 3.0F);
+  mirror.rotation = engine::math::from_axis_angle(Vec3(0.0F, 0.6F, 0.8F), 0.7F);
+  const Entity parent = world.create_scene_object(mirror);
+  for (unsigned axes = 0U; axes < 8U; ++axes) {
+    mirror.scale = Vec3(((axes & 1U) != 0U) ? -2.0F : 2.0F,
+                        ((axes & 2U) != 0U) ? -2.0F : 2.0F,
+                        ((axes & 4U) != 0U) ? -2.0F : 2.0F);
+    const Entity entity = make_emitter(world, kSparkRef, true);
+    rt::Transform seat{};
+    seat.position = Vec3(0.5F, 1.0F, -1.0F);
+    seat.rotation = engine::math::from_axis_angle(Vec3(0.6F, 0.0F, 0.8F), 1.1F);
+    seat.parentId = world.persistent_id(parent);
+    const bool seated = world.add_transform(parent, mirror) &&
+                        world.add_transform(entity, seat);
+    world.begin_transform_phase();
+    world.end_frame_phase();
+    ParticleEmitters emitters{};
+    step(emitters, world, catalog, 64);
+    const engine::math::Mat4 model = engine::math::mul(
+        engine::math::compose_trs(mirror.position, mirror.rotation,
+                                  mirror.scale),
+        engine::math::compose_trs(seat.position, seat.rotation, seat.scale));
+    g_tests.check(
+        seated &&
+            strewn_along(emitters, entity,
+                         engine::math::transform_point(model, Vec3()),
+                         engine::math::normalize(engine::math::transform_vector(
+                             model, Vec3(0.0F, 1.0F, 0.0F)))),
+        "sparks leave where the emitter's model points");
+    static_cast<void>(world.destroy_entity(entity));
+  }
+  static_cast<void>(world.destroy_entity(parent));
+}
+
 /// The batch drawn for the emitter at `height`, or null.
 const engine::renderer::ParticleBatch *
 batch_at(const engine::renderer::ParticleDrawList &list, float height) {
@@ -357,6 +430,7 @@ int main() {
   check_commands(*world, catalog.get());
   check_content_replaced(catalog.get());
   check_determinism(catalog.get());
+  check_mirrored(*world, catalog.get());
   check_draw_list(*world, catalog.get());
   engine::core::shutdown_vfs();
   fs::remove_all(scratch, ec);

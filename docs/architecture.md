@@ -113,7 +113,11 @@ assumption stands.
 - User-facing objects are created through `create_scene_object` and always
   own a non-removable Transform; `create_entity` is the internal bare-ECS
   escape hatch. Spatial components and children consume the composed world
-  matrix.
+  matrix. The world position, rotation and scale beside it make it up again,
+  below a mirrored parent too and except where a stretched one shears its
+  child, so a camera, a spring arm and a particle emitter, which go by the
+  rotation, point the way a model in their place does
+  (`engine_integration_mirrored_carrier`, `engine_unit_particle_emitters`).
 - Dynamic rigid bodies must be hierarchy roots; descendant colliders form
   one compound body owned by their nearest rigid-body ancestor. Collision
   and queries consume the composed world pose.
@@ -721,7 +725,8 @@ Header-only vectors, matrices, quaternions, transforms, bounding volumes, TRS
 decomposition that refuses a sheared, singular or non-finite basis and returns
 a unit rotation, shared by the editor and the skeleton importer
 (`engine_unit_math`), the blend between an object's model matrices at two
-moments, sheared and mirrored ones included (`engine_unit_transform_blend`),
+moments, sheared and mirrored ones included, and the rotation of a child below
+a mirrored parent (`engine_unit_transform_blend`),
 the view frustum every system culls and picks with
 (`frustum.h`: planes under either clip depth convention, box, swept-box and
 sphere tests, sub-rectangle projections, projection to and from clip space),

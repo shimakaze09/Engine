@@ -4,6 +4,7 @@
 #include "engine/runtime/camera_component_update.h"
 
 #include "engine/math/quat.h"
+#include "engine/math/transform.h"
 #include "engine/math/vec3.h"
 #include "engine/runtime/camera_manager.h"
 #include "engine/runtime/world.h"
@@ -15,8 +16,10 @@ namespace {
 /// Shared -Z-forward/+Y-up pose derivation (matches SceneCaptureComponent's
 /// convention -- see engine_frame_collect.cpp's collect_scene_captures) used
 /// by both update_persistent_cameras and the editor's camera_component_pose
-/// query, so the convention lives in exactly one place. False when the
-/// entity carries neither a WorldTransform nor a local Transform.
+/// query, so the convention lives in exactly one place. The rotation is the
+/// one a view goes by (math::facing_rotation), so a camera on a mirrored
+/// object looks the way its model points. False when the entity carries
+/// neither a WorldTransform nor a local Transform.
 bool derive_pose_from_transform(const World &world, core::Entity entity,
                                 math::Vec3 *outPosition,
                                 math::Quat *outRotation) noexcept {
@@ -24,7 +27,8 @@ bool derive_pose_from_transform(const World &world, core::Entity entity,
       world.get_world_transform_read_ptr(entity);
   if (worldTransform != nullptr) {
     *outPosition = worldTransform->position;
-    *outRotation = worldTransform->rotation;
+    *outRotation =
+        math::facing_rotation(worldTransform->rotation, worldTransform->scale);
     return true;
   }
 
@@ -33,7 +37,7 @@ bool derive_pose_from_transform(const World &world, core::Entity entity,
     return false;
   }
   *outPosition = local.position;
-  *outRotation = local.rotation;
+  *outRotation = math::facing_rotation(local.rotation, local.scale);
   return true;
 }
 

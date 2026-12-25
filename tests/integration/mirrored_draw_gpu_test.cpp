@@ -1,13 +1,14 @@
 // Verifies on the real render device that a mirrored object is drawn the
 // right way out and casts the shadow its plain twin casts (#1686), a turned
-// one under a mirrored parent while the game plays too (#1687).
+// one under a mirrored parent while the game plays too (#1687), and that a
+// lamp and the camera itself, hung on it, are mirrored with it (#1690).
 //
 // Everything a scene is about hangs under one entity. With that entity's
 // scale at -1 along x the scene is its own mirror image, and as the camera and
-// the lights stand in the plane it is mirrored in, so is the picture: it has
-// to be the plain scene's, read from right to left. A pass that draws a
-// mirrored mesh's wrong sides loses the leaves, which have only one, with
-// their shadows, and shows the insides of the boxes.
+// the lights stand in the plane it is mirrored in, or hang under the entity
+// too, so is the picture: it has to be the plain scene's, read from right to
+// left. A pass that draws a mirrored mesh's wrong sides loses the leaves, which
+// have only one, with their shadows, and shows the insides of the boxes.
 //
 // One of the boxes is mirrored by itself, so every scene draws both kinds of
 // one mesh in one material together. The plain picture is held to show its
@@ -191,6 +192,44 @@ bool build_spotlit(World &world, Entity root) noexcept {
          look(world, kEye, kTarget);
 }
 
+/// Lit by a lamp that hangs to one side and is turned to shine across.
+bool build_lamplit(World &world, Entity root) noexcept {
+  const Vec3 down(0.0F, -1.0F, 0.0F);
+  Transform at{};
+  at.position = Vec3(-1.6F, 3.4F, 2.2F);
+  at.rotation = engine::math::from_to(
+      down, engine::math::sub(Vec3(0.4F, 0.0F, 0.2F), at.position));
+  engine::runtime::SpotLightComponent light{};
+  light.direction = down;
+  light.intensity = 12.0F;
+  light.radius = 30.0F;
+  light.innerConeAngle = 0.45F;
+  light.outerConeAngle = 0.5F;
+  light.castShadow = true;
+  const Entity lamp = world.create_scene_object(under(world, root, at));
+  return add_things(world, root) && add_sun(world, 0.0F) &&
+         (lamp != kInvalidEntity) &&
+         world.add_spot_light_component(lamp, light) &&
+         look(world, kEye, kTarget);
+}
+
+/// Seen by a camera that hangs to one side and looks across.
+bool build_filmed(World &world, Entity root) noexcept {
+  if (!add_things(world, root) || !add_spot(world) ||
+      !look(world, Vec3(1.5F, 2.4F, 4.6F), kTarget)) {
+    return false;
+  }
+  Entity camera = kInvalidEntity;
+  world.for_each<engine::runtime::CameraComponent>(
+      [&camera](Entity entity,
+                const engine::runtime::CameraComponent &) noexcept {
+        camera = entity;
+      });
+  Transform at{};
+  return world.get_transform(camera, &at) &&
+         world.add_transform(camera, under(world, root, at));
+}
+
 bool build_bulblit(World &world, Entity root) noexcept {
   return add_things(world, root) && add_bulb(world) &&
          look(world, kEye, kTarget);
@@ -265,12 +304,14 @@ struct Scene final {
   std::size_t red; // the pixels its leaves or its decal cover, less a tenth
   const char *off = nullptr; // a console variable to draw it without
 };
-constexpr std::array<Scene, 8> kScenes = {{
+constexpr std::array<Scene, 10> kScenes = {{
     {"sun", "mirrored_sun", &build_sunlit, Shadow::Sun, 22000U},
     {"sun, forward path", "mirrored_forward", &build_sunlit, Shadow::Sun,
      22000U, "r_deferred"},
     {"spot light", "mirrored_spot", &build_spotlit, Shadow::Lamp, 22000U},
     {"point light", "mirrored_point", &build_bulblit, Shadow::Lamp, 22000U},
+    {"carried lamp", "mirrored_lamp", &build_lamplit, Shadow::None, 22000U},
+    {"carried camera", "mirrored_camera", &build_filmed, Shadow::None, 26000U},
     {"scene capture", "mirrored_capture", &build_captured, Shadow::None,
      12000U},
     {"scatter as a set", "mirrored_set", &build_scattered, Shadow::None,

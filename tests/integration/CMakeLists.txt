@@ -3733,6 +3733,17 @@ engine_add_test_executable(engine_integration_carried_between_steps
     integration
 )
 
+engine_add_test_executable(engine_integration_mirrored_carrier
+    SOURCES
+    mirrored_carrier_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_runtime
+    LABELS
+    integration
+)
+
 engine_add_test_executable(engine_integration_draw_order_thread_count
     SOURCES
     draw_order_thread_count_test.cpp

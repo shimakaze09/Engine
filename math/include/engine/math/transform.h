@@ -58,6 +58,55 @@ inline Vec3 turned_direction(const Mat4 &model, const Quat &rotation,
                                        : rotate_vector(direction, rotation);
 }
 
+/// The rotation that turns a thing already mirrored as `rotation` turns it
+/// before the mirror, which is the negative axes of `scale`. A turn about one
+/// axis carries the other two into each other, so it goes the other way where
+/// just one of those is mirrored. `rotation` to the bit where no axis is
+/// mirrored, or all three are.
+constexpr Quat mirrored_rotation(const Vec3 &scale,
+                                 const Quat &rotation) noexcept {
+  const float x = (scale.x < 0.0F) ? -1.0F : 1.0F;
+  const float y = (scale.y < 0.0F) ? -1.0F : 1.0F;
+  const float z = (scale.z < 0.0F) ? -1.0F : 1.0F;
+  return Quat(y * z * rotation.x, x * z * rotation.y, x * y * rotation.z,
+              rotation.w);
+}
+
+/// The world rotation of a child turned by `local` below a parent of this
+/// world rotation and scale. With the product of the scales, axis by axis, it
+/// makes up the child's matrix, mirrored or not, except where a parent
+/// stretched along one axis shears what is turned against it.
+inline Quat child_rotation(const Quat &parentRotation, const Vec3 &parentScale,
+                           const Quat &local) noexcept {
+  return normalize(mul(parentRotation, mirrored_rotation(parentScale, local)));
+}
+
+/// The local rotation whose child_rotation below that parent is `world`.
+inline Quat local_rotation(const Quat &parentRotation, const Vec3 &parentScale,
+                           const Quat &world) noexcept {
+  return normalize(
+      mirrored_rotation(parentScale, relative(parentRotation, world)));
+}
+
+/// The rotation that points -Z and +Y where they point on the mesh of an
+/// object with this world rotation and scale. It is what a view or a spray of
+/// particles goes by, which has a way ahead and a way up but no mirror image
+/// of its own: a mirror along either axis turns that one round, and one along
+/// X changes nothing.
+constexpr Quat facing_rotation(const Quat &rotation,
+                               const Vec3 &scale) noexcept {
+  const bool over = scale.y < 0.0F;
+  const bool about = scale.z < 0.0F;
+  if (!over && !about) {
+    return rotation;
+  }
+  // Half a turn about the axis that leaves the right one of the two alone.
+  const Quat half = (over && about) ? Quat(1.0F, 0.0F, 0.0F, 0.0F)
+                    : about         ? Quat(0.0F, 1.0F, 0.0F, 0.0F)
+                                    : Quat(0.0F, 0.0F, 1.0F, 0.0F);
+  return mul(rotation, half);
+}
+
 /// Largest |cosine| allowed between two basis axes of a matrix taken as
 /// TRS, and largest change of one between two matrices taken to shear alike:
 /// 1e-3 is about 0.06 degrees off square, far above the float round-off of

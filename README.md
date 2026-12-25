@@ -1054,7 +1054,12 @@ Mask menus list the layers by them (`engine_unit_project_document`,
 An object whose Scale is negative on one axis, or on all three, is drawn
 as its mirror image, its shadow with it, and so is what stands under it
 in the Entities panel: a mesh, a Mesh Scatter, a Decal
-(`engine_integration_mirrored_draw_gpu`).
+(`engine_integration_mirrored_draw_gpu`). A light, a Scene Capture, a
+Camera, a Spring Arm and a Particle Emitter under it point the way its
+mirrored model does, while the picture a camera takes stays unmirrored
+(`engine_integration_mirrored_carrier`, `engine_unit_particle_emitters`),
+and an object dragged under it or out from under it keeps its place in the
+world (`engine_unit_command_history`).
 
 A camera's **Overlay Layers**, none by default, are drawn over its
 finished image instead of into the scene, after exposure, the display

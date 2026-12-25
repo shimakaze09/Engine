@@ -10,6 +10,7 @@
 
 #include "engine/core/hash.h"
 #include "engine/core/logging.h"
+#include "engine/math/transform.h"
 
 namespace engine::runtime {
 
@@ -24,8 +25,9 @@ void report_empty(Entity entity, const char *why) noexcept {
   core::log_message(core::LogLevel::Warning, "particles", message);
 }
 
-/// Where the emitter is: its entity's composed world position and
-/// rotation.
+/// Where the emitter is: its entity's composed world position, and the
+/// rotation that points its +Y axis, along which its shapes open, the way the
+/// entity's model has it, mirrored or not.
 ParticleEmitterPlacement placement_of_entity(
     const World &world, Entity entity,
     const ParticleEmitterComponent &emitter) noexcept {
@@ -34,7 +36,8 @@ ParticleEmitterPlacement placement_of_entity(
   const WorldTransform *transform = world.get_world_transform_read_ptr(entity);
   if (transform != nullptr) {
     placement.position = transform->position;
-    placement.rotation = transform->rotation;
+    placement.rotation =
+        math::facing_rotation(transform->rotation, transform->scale);
   }
   return placement;
 }
