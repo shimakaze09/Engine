@@ -627,8 +627,8 @@ The suite includes targets such as:
 
 Some tests are labeled `gpu`: they open a device and draw. CI runs them on
 the Linux Release lane, on Mesa's software Vulkan (lavapipe) under Xvfb, and
-on the Windows Release lane, on WARP (Microsoft's software rasterizer)
-through D3D11 and again through D3D12; every other lane excludes the label. The
+on Windows lanes of their own, on WARP (Microsoft's software rasterizer)
+through D3D11 and through D3D12; every other lane excludes the label. The
 `r_bgfx_software_adapter` cvar (set it with
 `ENGINE_CVAR_r_bgfx_software_adapter=1`) asks for that software adapter on
 any machine.
@@ -643,7 +643,7 @@ Release lane runs them under Xvfb with the `gpu` suites.
 ## Continuous integration
 
 GitHub Actions configuration lives in `.github/workflows/ci.yml` and currently
-runs eleven jobs. Every job except the cross-platform determinism comparison
+runs twelve jobs. Every job except the cross-platform determinism comparison
 and the web lane starts at once; engine targets build with warnings as
 errors on every lane, and CTest runs four tests at a time. Each native lane
 restores its built dependencies from a cache that only pushes to `main`
@@ -652,8 +652,9 @@ save, one entry per OS and configuration:
 - Windows, Linux, and macOS builds in Debug and Release on the canonical
   toolchains (`clang-cl` via Ninja, `clang++-19`, AppleClang),
   with headless-safe CTest filtering; the Linux Release lane also runs the
-  `gpu`-labelled suites on lavapipe (software Vulkan) under Xvfb, and the
-  Windows Release lane runs them on WARP through D3D11 and D3D12
+  `gpu`-labelled suites on lavapipe (software Vulkan) under Xvfb
+- The `gpu`-labelled suites on Windows, on WARP: through D3D11 and through
+  D3D12, each on two runners that take half of the suites
 - MSVC (Windows) and GCC (Linux) Release compatibility lanes (build + test)
 - A web lane: Emscripten builds the shipped page and the lifecycle harness
   in `tests/web/` against the Linux Release lane's shader cook, then
