@@ -249,8 +249,8 @@ void register_render_device_cvars() noexcept {
       "bgfx backend only: route bgfx trace output into the engine log"));
   static_cast<void>(core::cvar_register_bool(
       "r_bgfx_debug", false,
-      "bgfx backend only: init with bgfx debug checks (read once at "
-      "device initialization)"));
+      "bgfx backend only: init with bgfx debug checks, and with RenderDoc "
+      "where it is installed (read once at device initialization)"));
   static_cast<void>(core::cvar_register_bool(
       "r_pipeline_cache", true,
       "Keep compiled pipelines for the next run (vulkan and d3d12); read "

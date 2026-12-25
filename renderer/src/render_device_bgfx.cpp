@@ -690,36 +690,16 @@ void present_to_native_window(bgfx::PlatformData &data) noexcept {
                   : bgfx::NativeWindowHandleType::Default;
 }
 
-} // namespace
-
-/// Initializes the owning system for render device.
-bool initialize_render_device() noexcept {
-  BgfxDeviceContext &ctx = device_context();
-  if (ctx.initialized) {
-    return true;
-  }
-
-  // The null backend stays selectable so headless pipeline
-  // tests behave identically on either compiled backend.
-  if (core::cvar_get_bool("r_null_device", false)) {
-    fill_null_render_device(&ctx.device);
-    ctx.mode = BgfxBackendMode::Null;
-    ctx.initialized = true;
-    core::log_message(core::LogLevel::Trace, "renderer",
-                      "render device: null backend (r_null_device)");
-    return true;
-  }
-
-  // Calling renderFrame before init keeps bgfx single-threaded, matching
-  // the engine's main-thread flush model. Emscripten builds compile bgfx
-  // single-threaded already and assert on the call.
-#if !defined(__EMSCRIPTEN__)
-  bgfx::renderFrame();
-#endif
+/// What bgfx starts with: the settings read once at device initialization, and
+/// the main window with its drawable size, which `ctx` keeps.
+bgfx::Init start_settings(BgfxDeviceContext &ctx) noexcept {
   static BgfxCallback callback{};
   bgfx::Init init{};
   init.callback = &callback;
+  // bgfx would load an installed RenderDoc into every run, since its passes
+  // are named in every configuration; only a debug run asks for that.
   init.debug = core::cvar_get_bool("r_bgfx_debug", false);
+  init.profile = init.debug;
   // A software adapter (WARP on Direct3D, a CPU device such as lavapipe
   // on Vulkan) lets a machine with no GPU draw real frames: CI runs the
   // gpu-labelled suites this way.
@@ -748,28 +728,60 @@ bool initialize_render_device() noexcept {
   // acquire, which reads as unstable pacing (and >refresh FPS spikes)
   // even when presentation is locked to vsync.
   init.resolution.maxFrameLatency = 1U;
+  return init;
+}
+
+/// The backend's own fullscreen triangle for the engine's draws that have no
+/// attributes: bgfx submits nothing without a vertex stream, so the three
+/// vertices live here rather than being made in the shader.
+void create_fullscreen_triangle(BgfxDeviceContext &ctx) noexcept {
+  bgfx::VertexLayout layout{};
+  layout.begin(bgfx::RendererType::Noop)
+      .add(bgfx::Attrib::Position, 3U, bgfx::AttribType::Float)
+      .end();
+  ctx.fullscreenLayout = bgfx::createVertexLayout(layout);
+  ctx.fullscreenVertex =
+      bgfx::createDynamicVertexBuffer(3U, layout, BGFX_BUFFER_NONE);
+  const float triangle[9] = {-1.0f, -1.0f, 0.0f, 3.0f, -1.0f,
+                             0.0f,  -1.0f, 3.0f, 0.0f};
+  bgfx::update(ctx.fullscreenVertex, 0U,
+               bgfx::copy(triangle, sizeof(triangle)));
+}
+
+} // namespace
+
+/// Initializes the owning system for render device.
+bool initialize_render_device() noexcept {
+  BgfxDeviceContext &ctx = device_context();
+  if (ctx.initialized) {
+    return true;
+  }
+
+  // The null backend stays selectable so headless pipeline
+  // tests behave identically on either compiled backend.
+  if (core::cvar_get_bool("r_null_device", false)) {
+    fill_null_render_device(&ctx.device);
+    ctx.mode = BgfxBackendMode::Null;
+    ctx.initialized = true;
+    core::log_message(core::LogLevel::Trace, "renderer",
+                      "render device: null backend (r_null_device)");
+    return true;
+  }
+
+  // Calling renderFrame before init keeps bgfx single-threaded, matching
+  // the engine's main-thread flush model. Emscripten builds compile bgfx
+  // single-threaded already and assert on the call.
+#if !defined(__EMSCRIPTEN__)
+  bgfx::renderFrame();
+#endif
+  const bgfx::Init init = start_settings(ctx);
   if (!bgfx::init(init)) {
     core::log_message(core::LogLevel::Error, "renderer",
                       "bgfx initialization failed");
     return false;
   }
   open_pipeline_cache();
-  // Backend-owned fullscreen triangle for attribute-less engine draws:
-  // bgfx submits nothing without a vertex stream, so the three vertices
-  // live here rather than being synthesized in the shader.
-  {
-    bgfx::VertexLayout layout{};
-    layout.begin(bgfx::RendererType::Noop)
-        .add(bgfx::Attrib::Position, 3U, bgfx::AttribType::Float)
-        .end();
-    ctx.fullscreenLayout = bgfx::createVertexLayout(layout);
-    ctx.fullscreenVertex =
-        bgfx::createDynamicVertexBuffer(3U, layout, BGFX_BUFFER_NONE);
-    const float triangle[9] = {-1.0f, -1.0f, 0.0f, 3.0f, -1.0f,
-                               0.0f,  -1.0f, 3.0f, 0.0f};
-    bgfx::update(ctx.fullscreenVertex, 0U,
-                 bgfx::copy(triangle, sizeof(triangle)));
-  }
+  create_fullscreen_triangle(ctx);
   fill_bgfx_render_device(&ctx.device);
   reset_views();
   ctx.mode = BgfxBackendMode::Bgfx;

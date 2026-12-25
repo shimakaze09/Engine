@@ -249,6 +249,12 @@ include(FetchContent)
     # its targets anew, as a resize does, needs the old and the new.
     set(BGFX_CONFIG_MAX_FRAME_BUFFERS 512 CACHE STRING
         "bgfx frame buffer count (two per render target)" FORCE)
+    # The markers a graphics debugger groups a capture by: with them it reads
+    # as the engine's named passes in a release build too, not only a debug
+    # one. They cost a call or two a pass, which goes nowhere without a
+    # debugger listening.
+    set(BGFX_CONFIG_DEBUG_ANNOTATION ON CACHE BOOL
+        "bgfx pass names in graphics debuggers, in every configuration" FORCE)
     # shaderc's toolchain (glslang/spirv-*) dominates a cold bgfx build;
     # lanes that never consume cooked binaries (sanitizers, analysis,
     # benchmarks) turn it off — the cooked test sections skip

@@ -1123,7 +1123,8 @@ every other pass, drawn in their authored colour over whichever target
 holds the finished image, after FXAA and before the present:
 `engine_integration_overlay_layer_gpu`), GPU profiler (the renderer labels what
 it opens on the device with its view and its row of the frame pass table, `game:
-bloom`, which is the bgfx view's name too; bgfx times each view, and `gpu_pass_timeline.h`
+bloom`, which is the bgfx view's name in a graphics debugger's capture too, in
+every build configuration; bgfx times each view, and `gpu_pass_timeline.h`
 credits every answer to the pass that had the view in the frame it is about and
 counts a frame once all of its answers are in, so the passes' times and what ran
 outside them make the frame's: `engine_unit_gpu_pass_timeline`,

@@ -625,9 +625,6 @@
    }
   },
   "renderer/src/render_device_bgfx.cpp": {
-   "initialize_render_device": {
-    "lines": [86]
-   },
    "screenShot": {
     "parameters": [8]
    }
