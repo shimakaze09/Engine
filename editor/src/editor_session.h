@@ -29,6 +29,7 @@
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/world.h"
 
+#include "editor_action.h"
 #include "editor_asset_imports.h"
 #include "editor_asset_index.h"
 #include "editor_asset_move_prompt.h"
@@ -358,6 +359,11 @@ struct EditorSession final {
   /// which panel Copy, Paste, Duplicate or Delete act in. Scene until one
   /// is focused.
   EditorPanel lastFocusedPanel = EditorPanel::Scene;
+  /// The action waiting for a field to hand over what was typed in it
+  /// (run_after_typing); Count for none.
+  EditorAction actionAfterTyping = EditorAction::Count;
+  /// Whether that field has been left, so the action runs next frame.
+  bool typingEnded = false;
   char lastAppliedWindowTitle[640] = {};
   /// The open project's name, as its document gives it (or its file's
   /// stem when the document cannot be read); empty without a project. Read
@@ -561,9 +567,13 @@ bool world_can_load_scene() noexcept;
 /// Whether the game has the keyboard: in play, with the Game view focused
 /// and no text field taking typing. Editor shortcuts stay off meanwhile.
 bool game_owns_keyboard() noexcept;
-/// The quit guard a window close runs: stops play, then true when the
-/// editor may quit now, or false when the unsaved-changes prompt was armed
-/// and the quit waits on it.
+/// The quit guard File > Exit runs: stops play, then true when the editor
+/// may quit now, or false when the unsaved-changes prompt was armed and the
+/// quit waits on it.
+bool editor_may_quit() noexcept;
+/// The guard a window close runs, which can come while a field is being
+/// typed in: then false, and Exit follows once the field has handed over
+/// what was typed; otherwise as editor_may_quit.
 bool editor_handle_quit_request() noexcept;
 
 /// Draws the ids of entities authored in `world` from a stream seeded with

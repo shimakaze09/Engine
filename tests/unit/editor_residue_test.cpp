@@ -1,9 +1,10 @@
 // Pins that reset_editor_session_residue, which shutdown_editor runs,
 // returns every piece of editor state that outlives a world to its
 // defaults: the content-browser asset index is dropped, the layout's
-// refusal latch clears so the next session judges its own load, and the
-// picker, console and inspector view state start over. Headless: none of
-// it needs a window or an ImGui backend.
+// refusal latch clears so the next session judges its own load, an action
+// that waited for a field is dropped, and the picker, console and inspector
+// view state start over. Headless: none of it needs a window or an ImGui
+// backend.
 
 #include <cstdio>
 #include <cstring>
@@ -73,6 +74,8 @@ int main() {
   std::snprintf(editor_session().inspector.addComponentFilter,
                 sizeof(editor_session().inspector.addComponentFilter), "%s",
                 "light");
+  editor_session().actionAfterTyping = EditorAction::SaveScene;
+  editor_session().typingEnded = true;
 
   // --- Layout refusal latch ---
   std::error_code ec{};
@@ -117,6 +120,10 @@ int main() {
             "console view state starts over");
   ctx.check(editor_session().inspector.addComponentFilter[0] == '\0',
             "inspector search text starts over");
+  ctx.check((editor_session().actionAfterTyping == EditorAction::Count) &&
+                !editor_session().typingEnded,
+            "an action that waited for a field does not reach the next "
+            "session");
   ctx.check(editor_layout_save(), "the next session's save is judged afresh");
   ctx.check(std::filesystem::exists(layoutPath, ec) && !ec,
             "the fresh save reached the profile");

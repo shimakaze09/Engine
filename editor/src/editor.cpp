@@ -332,6 +332,8 @@ void reset_editor_session_residue() noexcept {
   editor_session().layoutResetRequested = false;
   editor_session().layoutScale = LayoutScaleState{};
   editor_session().lastFocusedPanel = EditorPanel::Scene;
+  editor_session().actionAfterTyping = EditorAction::Count;
+  editor_session().typingEnded = false;
   project_hub_reset();
 }
 
@@ -489,23 +491,34 @@ bool editor_consume_step_request() noexcept {
   return true;
 }
 
-/// Runtime quit-request bridge hook: true lets the runtime
-/// quit immediately (document was clean); false means the unsaved-change
-/// prompt was armed instead, and the runtime must not quit until it
-/// resolves PendingSceneAction::Quit (Discard, or a successful Save).
-bool editor_handle_quit_request() noexcept {
+bool editor_may_quit() noexcept {
   if (!editor_session().initialized) {
     return true; // no editor session bound: nothing to protect
   }
-  // Window-close during play routes through the Stop flow first, so
-  // on_end_play dispatch and the authored-world restore behave exactly
-  // like the Stop button. The pipeline drains that Stop this same frame,
-  // before any UI pass, so a Save chosen from the unsaved-change prompt
-  // armed below always writes the restored authored world.
+  // Quitting during play routes through the Stop flow first, so on_end_play
+  // dispatch and the authored-world restore behave exactly like the Stop
+  // button. The pipeline drains that Stop before the next UI pass, the first
+  // that can answer the unsaved-change prompt armed below, so a Save chosen
+  // there always writes the restored authored world.
   if (editor_session().playState != PlayState::Stopped) {
     stop_play_mode();
   }
   return request_scene_quit();
+}
+
+/// Runtime quit-request bridge hook: true lets the runtime
+/// quit immediately (document was clean); false means the unsaved-change
+/// prompt was armed instead, and the runtime must not quit until it
+/// resolves PendingSceneAction::Quit (Discard, or a successful Save), or
+/// that Exit runs once a field has handed over what is typed in it.
+bool editor_handle_quit_request() noexcept {
+  // What is being typed belongs to the document the guard asks about. The
+  // hub has no document, and dispatches no action that waits.
+  if (editor_session().initialized && has_open_project() &&
+      run_after_typing(EditorAction::Exit)) {
+    return false;
+  }
+  return editor_may_quit();
 }
 
 namespace {

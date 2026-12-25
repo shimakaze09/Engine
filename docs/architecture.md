@@ -1339,7 +1339,10 @@ enabled test; chords match exactly, only undo/redo repeat, the entity edits act
 only while the Scene view or the Entities panel was the panel last focused and
 no asset's editor is in use since, Save writes the asset being edited while its
 editor is in use and has unsaved changes, and otherwise the scene
-(`engine_unit_editor_asset_editors`), and
+(`engine_unit_editor_asset_editors`), a field being typed in keeps the keys that
+type or edit its text, the entity edits do nothing until it is left, and any
+other command, like closing the window, ends the typing first and so acts on
+what was typed (`engine_unit_editor_typed_commands`), and
 the Keyboard page of Edit > Preferences rebinds them, saved with the layout;
 Preferences, on Ctrl+, by default, lists its pages, Appearance with the theme as
 picture cards, Scene and Keyboard, down its left side, as macOS's System
