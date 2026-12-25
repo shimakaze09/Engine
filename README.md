@@ -659,8 +659,9 @@ save, one entry per OS and configuration:
   configuration, through the production pipeline
 - `cppcheck` static analysis plus the audit gates (source comments, comment
   quality, module dependencies, dependency pins, content attributes, test
-  timing, error handling, portable fopen, duplicate primitives, asset
-  metadata paths, asset identity, shader variants, document references, array value-initialization)
+  timing, error handling, portable fopen, duplicate primitives, VFS bypasses,
+  asset metadata paths, asset identity, shader variants, document references,
+  array value-initialization)
 - `clang-tidy` with warnings-as-errors
 - ASAN/UBSAN and TSAN sanitizer lanes, which build and run the unit suites
   (`cmake --build build --target engine_unit_tests`)

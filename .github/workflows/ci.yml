@@ -555,6 +555,9 @@ jobs:
       - name: Audit product reach
         run: python3 tools/check_product_reach.py
 
+      - name: Audit VFS bypasses
+        run: python3 tools/check_vfs_bypass.py
+
       - name: Audit file size
         run: python3 tools/check_code_size.py files
 

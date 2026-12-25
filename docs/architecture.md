@@ -635,6 +635,12 @@ absent from the sandbox and `load` accepts text only.
   failure model has one implementation: see the `consolidate-primitive`
   skill before writing a second handle table, hash, string copy, ring,
   file reader or path check.
+- Code outside `core` reads a file by its virtual path, through
+  `core/include/engine/core/vfs.h`. Asking for the OS path behind it works
+  only while every asset is a loose file, never from a package.
+  `tools/check_vfs_bypass.py` refuses a new call that does, and its baseline
+  counts the older ones: the editor's, which writes and moves a project's
+  loose files, and the loaders that still have to change.
 
 ## Modules
 

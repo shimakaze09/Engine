@@ -6,8 +6,8 @@
 # dependencies, dependency pins, shader variants, content attributes,
 # test timing, comment quality, error handling, portable fopen,
 # duplicate primitives, document references, array value-init,
-# component cycles, product reach and code size. Run from ctest as
-# engine_integration_tool_gates.
+# component cycles, product reach, VFS bypasses and code size. Run from
+# ctest as engine_integration_tool_gates.
 
 import importlib.util
 import json
@@ -16,6 +16,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from source_roots import ENGINE_SOURCE_ROOTS
 
 TOOLS = Path(__file__).resolve().parent
 REPO = TOOLS.parent
@@ -2535,6 +2537,95 @@ def test_product_reach_gate():
     check_checkout([gate], "product reach: this checkout passes the gate")
 
 
+def test_vfs_bypass_gate():
+    """Code outside core reads its files through the VFS. A call for the OS
+    path behind a virtual one is refused, a wrapper's call among them, and
+    one in core, a comment and a literal are none; and the baseline of older
+    calls only shrinks, following one that moves inside its module."""
+    gate = str(TOOLS / "check_vfs_bypass.py")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        held = root / "held.json"
+
+        def write(path, text):
+            target = root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+
+        def record(calls):
+            held.write_text(json.dumps({"calls": calls}), encoding="utf-8")
+
+        def recorded():
+            return json.loads(held.read_text(encoding="utf-8"))["calls"]
+
+        def audit(*options):
+            return run_captured([gate, "--root", tmp, "--baseline", str(held),
+                                 *options])
+
+        def loader(*body, path="renderer/src/loader.cpp"):
+            write(path, "bool load(const char *path) {\n  char os[64] = {};\n" +
+                  "".join(body) + "  return true;\n}\n")
+
+        resolve = "  core::vfs_resolve_os_path(path, os, sizeof(os));\n"
+        write("core/src/vfs.cpp",
+              "bool vfs_resolve_os_path(const char *path, char *out);\n"
+              "bool open(const char *path, char *out) {\n"
+              "  return vfs_resolve_os_path(path, out);\n}\n")
+        record({})
+        loader()
+        check(audit()[0] == 0, "vfs bypass: core resolves its own paths")
+        loader(resolve)
+        code, out = audit()
+        check(code == 1 and "renderer/src/loader.cpp: 1 more" in out and
+              "line(s) 3:" in out,
+              "vfs bypass: a new call is refused, with its line")
+        loader("  // core::vfs_resolve_os_path(path, os, 64);\n",
+               '  log("vfs_resolve_os_path(");\n')
+        check(audit()[0] == 0,
+              "vfs bypass: a comment and a literal are no call")
+        loader("  resolve_document_path(path, os, sizeof(os));\n")
+        check(audit()[0] == 1, "vfs bypass: a wrapper's call is refused")
+        write("renderer/src/loader.cpp",
+              "bool resolve_document_path(const char *path, char *out);\n")
+        check(audit()[0] == 0,
+              "vfs bypass: a wrapper's own declaration is no call")
+
+        # The baseline: it lets the calls it counts through, and not one
+        # more; it reports one that is gone, and records no new one.
+        record({"renderer/src/loader.cpp": 1})
+        loader(resolve)
+        check(audit()[0] == 0, "vfs bypass: a recorded call passes")
+        loader(resolve, resolve)
+        check(audit()[0] == 1 and audit("--update-baseline")[0] == 1 and
+              recorded() == {"renderer/src/loader.cpp": 1},
+              "vfs bypass: one more in the same file is refused, not recorded")
+        loader()
+        loader(resolve, path="renderer/src/reader.cpp")
+        code, out = audit()
+        check(code == 1 and "more call(s)" not in out,
+              "vfs bypass: a call that moved in its module is no new one")
+        check(audit("--update-baseline")[0] == 0 and
+              recorded() == {"renderer/src/reader.cpp": 1},
+              "vfs bypass: it is recorded where it went")
+        loader(path="renderer/src/reader.cpp")
+        loader(resolve, path="audio/src/loader.cpp")
+        check(audit("--update-baseline")[0] == 1,
+              "vfs bypass: a call in another module is a new one")
+        loader(path="audio/src/loader.cpp")
+        check(audit()[0] == 1 and audit("--update-baseline")[0] == 0 and
+              recorded() == {},
+              "vfs bypass: a call that is gone leaves the baseline")
+    spec = importlib.util.spec_from_file_location("check_vfs_bypass", gate)
+    bypass = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bypass)
+    headers = "".join(path.read_text(encoding="utf-8-sig")
+                      for path in bypass.sources(REPO, ENGINE_SOURCE_ROOTS)
+                      if path.suffix == ".h")
+    check(all(f"{name}(" in headers for name in bypass.RESOLVERS),
+          "vfs bypass: every resolver it counts still exists")
+    check_checkout([gate], "vfs bypass: this checkout passes the gate")
+
+
 def main():
     test_coverage_gate()
     test_perf_gate_evaluate()
@@ -2556,6 +2647,7 @@ def main():
     test_code_size_functions()
     test_component_cycle_gate()
     test_product_reach_gate()
+    test_vfs_bypass_gate()
     if failures:
         print(f"\nFAILED ({len(failures)} failure(s))")
         return 1
