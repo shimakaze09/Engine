@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "engine/math/camera_lens.h"
 #include "engine/runtime/collision_layers.h"
 
 #if defined(ENGINE_TEST_HOOKS)
@@ -294,7 +295,8 @@ constexpr FieldMetadata kFieldMetadataTable[] = {
      "Where the pivot is from the object's origin, in the object's own axes.",
      0.02F, 0.0F, 0.0F, InspectorWidget::Drag, false, false},
     {"engine::runtime::SpringArmComponent", "lagSpeed", "Lag Speed", "Arm",
-     "How quickly the arm stretches back to its length: higher is quicker.",
+     "How quickly the arm stretches back to its length: higher is quicker, "
+     "and 0 is at once.",
      0.1F, 0.0F, 1000.0F, InspectorWidget::Drag, false, false},
     {"engine::runtime::SpringArmComponent", "collisionEnabled", "Collision",
      "Arm",
@@ -348,14 +350,15 @@ constexpr FieldMetadata kFieldMetadataTable[] = {
     {"engine::runtime::SceneCaptureComponent", "height", "Height", "Capture",
      "The height of the texture it renders into, in pixels."},
     {"engine::runtime::SceneCaptureComponent", "fovRadians", "Field of View",
-     "Capture", "How much it sees from top to bottom, in degrees.", 1.0F, 1.0F,
-     179.0F, InspectorWidget::AngleDegrees, false, false},
+     "Capture", "How much it sees from top to bottom, in degrees.", 1.0F,
+     math::kNarrowestViewDegrees, math::kWidestViewDegrees,
+     InspectorWidget::AngleDegrees, false, false},
     {"engine::runtime::SceneCaptureComponent", "nearPlane", "Near Plane",
-     "Capture", "Nothing nearer than this is drawn, in meters.", 0.01F, 0.001F,
-     0.0F, InspectorWidget::Drag, false, false},
+     "Capture", "Nothing nearer than this is drawn, in meters.", 0.01F,
+     math::kNearestPlane, kNoMaximum, InspectorWidget::Drag, false, false},
     {"engine::runtime::SceneCaptureComponent", "farPlane", "Far Plane",
-     "Capture", "Nothing farther than this is drawn, in meters.", 0.5F, 0.001F,
-     0.0F, InspectorWidget::Drag, false, false},
+     "Capture", "Nothing farther than this is drawn, in meters.", 0.5F,
+     math::kNearestPlane, kNoMaximum, InspectorWidget::Drag, false, false},
 
     {"engine::runtime::PostVolumeComponent", "global", "Global", "Volume",
      "Covers the whole scene instead of the box."},
@@ -385,13 +388,14 @@ constexpr FieldMetadata kFieldMetadataTable[] = {
      kCameraProjectionLabels, 2U},
     {"engine::runtime::CameraComponent", "fovRadians", "Field of View",
      "Camera", "How much the camera sees from top to bottom, in degrees.", 1.0F,
-     1.0F, 179.0F, InspectorWidget::AngleDegrees, false, false, nullptr, 0U,
-     false, "projection", kPerspective},
+     math::kNarrowestViewDegrees, math::kWidestViewDegrees,
+     InspectorWidget::AngleDegrees, false, false, nullptr, 0U, false,
+     "projection", kPerspective},
     {"engine::runtime::CameraComponent", "orthographicSize",
      "Orthographic Size", "Camera",
-     "Half the height of what the camera sees, in meters.", 0.1F, 0.01F, 0.0F,
-     InspectorWidget::Drag, false, false, nullptr, 0U, false, "projection",
-     kOrthographic},
+     "Half the height of what the camera sees, in meters.", 0.1F,
+     math::kSmallestViewSize, kNoMaximum, InspectorWidget::Drag, false, false,
+     nullptr, 0U, false, "projection", kOrthographic},
     {"engine::runtime::CharacterControllerComponent", "slopeLimit",
      "Slope Limit", "Character",
      "The steepest slope walked on; a steeper one is a wall.", 0.5F, 0.0F,
@@ -463,19 +467,19 @@ constexpr FieldMetadata kFieldMetadataTable[] = {
      "the capsule's height when the origin is the capsule's center.",
      0.01F, -10.0F, 10.0F, InspectorWidget::Drag, false, false},
     {"engine::runtime::CameraComponent", "nearPlane", "Near Plane", "Camera",
-     "Nothing nearer than this is drawn, in meters.", 0.01F, 0.001F, 0.0F,
-     InspectorWidget::Drag, false, false},
+     "Nothing nearer than this is drawn, in meters.", 0.01F,
+     math::kNearestPlane, kNoMaximum, InspectorWidget::Drag, false, false},
     {"engine::runtime::CameraComponent", "farPlane", "Far Plane", "Camera",
-     "Nothing farther than this is drawn, in meters.", 0.5F, 0.001F, 0.0F,
-     InspectorWidget::Drag, false, false},
+     "Nothing farther than this is drawn, in meters.", 0.5F,
+     math::kNearestPlane, kNoMaximum, InspectorWidget::Drag, false, false},
     {"engine::runtime::CameraComponent", "priority", "Priority", "Camera",
      "The game shows the active camera with the highest priority; of equal "
      "ones, the first in the scene.",
      0.1F, 0.0F, 0.0F, InspectorWidget::Drag, false, false},
     {"engine::runtime::CameraComponent", "blendSpeed", "Blend Speed", "Camera",
      "How fast the view moves over to this camera when the game starts to "
-     "show it: 1 takes a second, 5 a fifth of one.",
-     0.1F, 0.0F, 0.0F, InspectorWidget::Drag, false, false},
+     "show it: 1 takes a second, 5 a fifth of one, and 0 cuts to it at once.",
+     0.1F, 0.0F, kNoMaximum, InspectorWidget::Drag, false, false},
 };
 
 constexpr ComponentMetadata kComponentMetadataTable[] = {

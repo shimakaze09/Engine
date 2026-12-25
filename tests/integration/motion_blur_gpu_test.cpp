@@ -12,6 +12,8 @@
 //    while its top and bottom edges, along the motion, stay sharp.
 // 4. The camera panning so the still square crosses the screen at the
 //    same speed (the camera's motion, from each pixel's depth): the same.
+// 5. A cut to a second camera with the same profile, standing elsewhere
+//    (#1705): its first frame is the one it settles to, pixel for pixel.
 //
 // Every frame runs one fixed step, so each draws the scene exactly where
 // that frame put it.
@@ -328,6 +330,58 @@ int check_camera_motion(engine::EnginePipeline &pipeline, World &world,
   return 0;
 }
 
+/// Prefers a second camera with the first one's profile and no blend, half
+/// a metre to its side.
+bool cut_to_second(World &world, const Scene &scene) noexcept {
+  engine::runtime::Transform place{};
+  engine::runtime::CameraComponent lens{};
+  if (!world.get_transform(scene.camera, &place) ||
+      !world.get_camera_component(scene.camera, &lens)) {
+    return false;
+  }
+  place.position.x += 0.5F;
+  lens.priority += 1.0F;
+  lens.blendSpeed = 0.0F;
+  const Entity second = world.create_scene_object(place);
+  return (second != kInvalidEntity) && world.add_camera_component(second, lens);
+}
+
+int check_cut(engine::EnginePipeline &pipeline, World &world,
+              const Scene &scene) noexcept {
+  CapturedFrame before{};
+  CapturedFrame first{};
+  CapturedFrame settled{};
+  const auto cut = [&](int frame) {
+    return (frame > 0) || cut_to_second(world, scene);
+  };
+  if (!engine::tests::settle_frames(pipeline, 4) ||
+      !engine::tests::capture_presented_frame(pipeline, "motion_blur.tga",
+                                              &before) ||
+      !capture_moving(pipeline, 0, cut, &first) ||
+      !engine::tests::settle_frames(pipeline, 4) ||
+      !engine::tests::capture_presented_frame(pipeline, "motion_blur.tga",
+                                              &settled)) {
+    return 50;
+  }
+  const auto change = [&settled](const CapturedFrame &frame) {
+    return engine::tests::mean_abs_difference(frame, settled, 0U, 0U,
+                                              frame.width, frame.height);
+  };
+  std::printf("motion_blur_gpu_test: the cut changes the frame by %.4f, the "
+              "first one after it is %.4f from the settled one\n",
+              change(before), change(first));
+  if (change(before) < 1.0) {
+    std::fprintf(stderr, "FAIL: the second camera shows the same picture\n");
+    return 51;
+  }
+  if (change(first) != 0.0) {
+    std::fprintf(stderr, "FAIL: the way between two cameras was smeared as "
+                         "a movement\n");
+    return 52;
+  }
+  return 0;
+}
+
 int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   using engine::tests::checked;
   checked(engine::core::cvar_set_bool("r_deferred", false), "r_deferred");
@@ -365,6 +419,9 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   int result = check_object_motion(pipeline, world, scene, white, metres);
   if (result == 0) {
     result = check_camera_motion(pipeline, world, scene, white, metres);
+  }
+  if (result == 0) {
+    result = check_cut(pipeline, world, scene);
   }
   pipeline.clear_frame_delta_override();
   return result;

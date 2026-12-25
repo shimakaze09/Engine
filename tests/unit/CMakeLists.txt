@@ -179,6 +179,13 @@ engine_add_test_executable(engine_unit_math
     engine_math
 )
 
+engine_add_test_executable(engine_unit_camera_lens
+    SOURCES
+    camera_lens_test.cpp
+    PRIVATE_DEPS
+    engine_math
+)
+
 engine_add_test_executable(engine_unit_transform_blend
     SOURCES
     transform_blend_test.cpp
@@ -2007,6 +2014,19 @@ engine_add_test_executable(engine_unit_editor_inspector_text_entry
     SDL_MAIN_HANDLED
 )
 
+engine_add_test_executable(engine_unit_editor_view_values
+    SOURCES
+    editor_view_values_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
 engine_add_test_executable(engine_unit_editor_quit_play
     SOURCES
     editor_quit_play_test.cpp
@@ -2437,6 +2457,13 @@ engine_add_test_executable(engine_unit_camera_post_profiles
 engine_add_test_executable(engine_unit_spring_arm_view
     SOURCES
     spring_arm_view_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+)
+
+engine_add_test_executable(engine_unit_world_views
+    SOURCES
+    world_views_test.cpp
     PRIVATE_DEPS
     engine_runtime
 )

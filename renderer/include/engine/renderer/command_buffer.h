@@ -45,6 +45,10 @@ std::size_t skin_palette_count() noexcept;
 struct RenderViewDesc final {
   RenderViewId id = RenderViewId::Game;
   CameraState camera{};
+  /// Whether the view cut to `camera` since its last image, from another
+  /// camera or another scene. Nothing moved between two such images, so
+  /// motion blur leaves this one sharp.
+  bool cut = false;
   /// Pixels before the render scale; 0 uses game_view_size.
   int width = 0;
   int height = 0;

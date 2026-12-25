@@ -2,8 +2,9 @@
 // degrees<->quaternion round-trip helpers (issue #156): field/component
 // metadata lookups hit for annotated rows and miss safely for unknown
 // ones, every metadata row resolves against the runtime reflection schema
-// (#177 item 4) and says what its value is for, and the Euler round trip is
-// exact away from the pitch = +-90 deg gimbal pole and stays a valid
+// (#177 item 4), says what its value is for and gives no least without a
+// most, which ImGui takes for no range at all (#1703), and the Euler round
+// trip is exact away from the pitch = +-90 deg gimbal pole and stays a valid
 // (renormalized) rotation at the pole. Collision layer labels follow the
 // project's names, falling back to "Layer N", and a mask summary names its
 // layers in bit order, says "Nothing" and "Everything", and counts what does
@@ -324,6 +325,22 @@ int check_every_row_has_help() noexcept {
   return rows.empty() ? 2 : result;
 }
 
+/// A row's range is either open at both ends or runs from its least up to a
+/// greater most: a least alone holds nothing.
+int check_every_range_holds() noexcept {
+  int result = 0;
+  for (const FieldMetadata &row : engine::editor::field_metadata_rows()) {
+    const bool open = (row.min == 0.0F) && (row.max == 0.0F);
+    if (!open && !(row.max > row.min)) {
+      std::fprintf(stderr, "row %s.%s runs from %g to %g\n", row.typeName,
+                   row.fieldName, static_cast<double>(row.min),
+                   static_cast<double>(row.max));
+      result = 1;
+    }
+  }
+  return result;
+}
+
 /// Layer names cover the full advertised slot count and reject out-of-
 /// range indices instead of reading past the table.
 int check_layer_names_bounded() noexcept {
@@ -417,6 +434,7 @@ int main() {
        check_euler_round_trip_at_pole_preserves_rotation},
       {"euler_identity", check_euler_identity},
       {"euler_yaw_only", check_euler_yaw_only},
+      {"every_range_holds", check_every_range_holds},
       {"layer_names_bounded", check_layer_names_bounded},
       {"layer_names_follow_project", check_layer_names_follow_project},
       {"layer_mask_summary", check_layer_mask_summary},

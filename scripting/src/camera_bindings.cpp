@@ -19,7 +19,6 @@ extern "C" {
 #include "lualib.h"
 }
 
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -152,27 +151,17 @@ int lua_engine_get_spring_arm(lua_State *state) noexcept {
 // scripts can enable/disable/select/blend authored cameras by stable entity
 // reference. fovRadians is in radians, as the component stores it.
 
-// Engine.add_camera_component(entityIndex, fovRadians, nearPlane, farPlane,
-// priority [, blendSpeed] [, active]) -> bool
-/// The values a camera can render with, as the camera manager accepts
-/// them: finite, a near plane in front and a far one beyond it, no
-/// negative blend speed, a positive size when orthographic. A script's
-/// camera is refused here, at the setter, so a bad value never reaches the
-/// frame that would drop it.
-bool camera_component_valid(const runtime::CameraComponent &camera) noexcept {
-  if (!std::isfinite(camera.fovRadians) || !std::isfinite(camera.nearPlane) ||
-      !std::isfinite(camera.farPlane) ||
-      !std::isfinite(camera.orthographicSize) ||
-      !std::isfinite(camera.blendSpeed) || !std::isfinite(camera.priority)) {
-    return false;
-  }
-  return (camera.nearPlane > 0.0F) && (camera.farPlane > camera.nearPlane) &&
-         (camera.blendSpeed >= 0.0F) &&
-         math::camera_projection_known(camera.projection) &&
-         (!math::projection_is_orthographic(camera.projection) ||
-          (camera.orthographicSize > 0.0F));
+/// Gives `entity` a script's `camera`, now or when the step's changes land.
+/// One the game could not show is refused, so the script reads it in the
+/// answer: the World would keep it with the nearest values that work.
+bool store_camera(runtime::Entity entity,
+                  const runtime::CameraComponent &camera) noexcept {
+  return math::camera_is_valid(camera) &&
+         apply_or_queue_component(entity, camera);
 }
 
+// Engine.add_camera_component(entityIndex, fovRadians, nearPlane, farPlane,
+// priority [, blendSpeed] [, active]) -> bool
 int lua_engine_add_camera_component(lua_State *state) noexcept {
   if (!runtime_bound()) {
     lua_pushboolean(state, 0);
@@ -209,9 +198,7 @@ int lua_engine_add_camera_component(lua_State *state) noexcept {
   if (lua_isnumber(state, 9)) {
     camera.orthographicSize = static_cast<float>(lua_tonumber(state, 9));
   }
-  const bool ok = camera_component_valid(camera) &&
-                  apply_or_queue_component(entity, camera);
-  lua_pushboolean(state, ok ? 1 : 0);
+  lua_pushboolean(state, store_camera(entity, camera) ? 1 : 0);
   return 1;
 }
 
@@ -278,8 +265,7 @@ bool set_camera_component_field(runtime::Entity entity,
     return false;
   }
   apply(camera);
-  return camera_component_valid(camera) &&
-         apply_or_queue_component(entity, camera);
+  return store_camera(entity, camera);
 }
 
 // Engine.set_camera_component_active(entityIndex, active) -> bool

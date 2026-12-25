@@ -1,10 +1,10 @@
 // Regression for issue #393's production Lua ingress: NaN/Infinity and
 // out-of-range camera and shake parameters supplied by a script are
-// refused — the Lua calls return false, no bad value reaches the camera
-// or a shake, a valid Camera still renders afterward, and the evaluated
-// camera stays finite. A script reaches a camera only through an entity
-// with a Camera component (#796): its lens and priority setters and
-// look_at are the ingress.
+// refused, an angle no perspective has among them (#1703) — the Lua
+// calls return false, no bad value reaches the camera or a shake, a valid
+// Camera still renders afterward, and the evaluated camera stays finite.
+// A script reaches a camera only through an entity with a Camera component
+// (#796): its lens and priority setters and look_at are the ingress.
 
 #include <cmath>
 #include <cstdio>
@@ -77,6 +77,16 @@ int main() {
       "    local ok = engine.add_camera_component(e, 1.0, 0.1, 100, 1.0)\n"
       "    if engine.add_camera_component(engine.spawn_entity(), nan, 0.1,\n"
       "        100, 1.0) ~= false then\n"
+      "        ok = false\n"
+      "    end\n"
+      "    for _, lens in ipairs({{0, 0.1, 100}, {-1, 0.1, 100},\n"
+      "        {3.5, 0.1, 100}, {1, 0, 100}, {1, 2, 1}}) do\n"
+      "        if engine.add_camera_component(e, lens[1], lens[2], lens[3],\n"
+      "            1.0) ~= false then\n"
+      "            ok = false\n"
+      "        end\n"
+      "    end\n"
+      "    if engine.get_camera_component(e) ~= 1.0 then\n"
       "        ok = false\n"
       "    end\n"
       "    if engine.set_camera_component_priority(e, nan) ~= false then\n"

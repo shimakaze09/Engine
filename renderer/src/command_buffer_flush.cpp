@@ -455,11 +455,13 @@ void draw_no_scene(BackendState &backend, const RenderDevice *dev,
   }
 }
 
-/// Starts the next image of a view that draws its scene from `camera`; its
-/// targets hold that image from here on.
+/// Starts the next image of `view`, whose scene is drawn as `desc` says;
+/// its targets hold that image from here on.
 void begin_view_image(RenderViewResources &view,
-                      const CameraState &camera) noexcept {
-  view.camera = camera;
+                      const RenderViewDesc &desc) noexcept {
+  view.followsLastImage = view.hasImage && !desc.cut &&
+                          (view.camera.projection == desc.camera.projection);
+  view.camera = desc.camera;
   ++view.renderedFrames;
   view.hasImage = true;
 }
@@ -566,7 +568,7 @@ void flush_renderer_view(const RenderViewDesc &view,
     draw_no_scene(backend, dev, gameView);
     return;
   }
-  begin_view_image(backend.view(), view.camera);
+  begin_view_image(backend.view(), view);
   const IblSelection viewIbl =
       select_view_environment(backend, camera.position, skyIbl);
   record_view_environment(backend.view(), viewIbl);

@@ -54,8 +54,10 @@ bool motion_blur_active(const MotionBlurPassResources &pass,
 /// the frame's motion (ctx.motion), drawing through `pass` into the view's
 /// `targets`, and returns the result for the post chain to read; returns
 /// `input` itself when the pass is not active for the view, its motion is
-/// not measured yet, or its targets cannot be created. Render thread;
-/// allocates device targets only when the drawable size changes.
+/// not measured yet, this image does not follow on from the view's last
+/// one (RenderViewResources::followsLastImage), or its targets cannot be
+/// created. Render thread; allocates device targets only when the drawable
+/// size changes.
 DeviceTextureHandle flush_motion_blur_pass(FrameFlushContext &ctx,
                                            const MotionBlurPassResources &pass,
                                            MotionBlurViewTargets &targets,

@@ -6,6 +6,7 @@
 
 #include "editor_commands.h"
 #include "editor_session.h"
+#include "engine/core/logging.h"
 #include "engine/runtime/animation.h"
 #include "engine/runtime/world.h"
 
@@ -300,6 +301,14 @@ int check_animation_speed_edit_keeps_binding() noexcept {
   return 0;
 }
 
+/// Adds what the engine warns of to the int `count` points at.
+void count_warnings(engine::core::LogLevel level, const char *, const char *,
+                    void *count) noexcept {
+  if (level == engine::core::LogLevel::Warning) {
+    ++*static_cast<int *>(count);
+  }
+}
+
 /// An edited rotation must reach the world renormalized; a zeroed-out
 /// rotation falls back to the pre-edit value instead of poisoning the
 /// transform.
@@ -324,9 +333,25 @@ int check_transform_rotation_renormalized() noexcept {
   ComponentEditSnapshot scaledRotation = before;
   scaledRotation.transform.rotation =
       engine::math::Quat{0.0F, 0.0F, 0.0F, 2.0F};
-  if (!engine::editor::inspector_stage_component_edit(
-          entity, ComponentEditType::Transform, before, scaledRotation)) {
+  // The World would renormalize it as well, and warn that it had to: the
+  // edit reaches it repaired, without that Warning.
+  int warnings = 0;
+  if (!engine::core::initialize_logging() ||
+      !engine::core::log_register_sink(&count_warnings, &warnings) ||
+      !world->add_transform(entity, scaledRotation.transform) ||
+      (warnings != 1)) {
+    return 67;
+  }
+  const bool staged =
+      world->add_transform(entity, before.transform) &&
+      engine::editor::inspector_stage_component_edit(
+          entity, ComponentEditType::Transform, before, scaledRotation);
+  engine::core::shutdown_logging();
+  if (!staged) {
     return 63;
+  }
+  if (warnings != 1) {
+    return 68;
   }
   engine::runtime::Transform normalized{};
   if (!world->get_transform(entity, &normalized) ||

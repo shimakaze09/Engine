@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include "engine/core/entity.h"
+#include "engine/math/camera_lens.h"
 #include "engine/math/component_types.h"
 #include "engine/math/mat4.h"
 #include "engine/math/quat.h"
@@ -235,6 +236,27 @@ struct SceneCaptureComponent final {
   /// a mirror can leave out the player's own body. Every layer by default.
   std::uint32_t cullingMask = math::kRenderLayersAll;
 };
+
+/// What `capture` takes its picture with: always a perspective.
+[[nodiscard]] inline math::CameraLens
+lens_of(const SceneCaptureComponent &capture) noexcept {
+  math::CameraLens lens{};
+  lens.fovRadians = capture.fovRadians;
+  lens.nearPlane = capture.nearPlane;
+  lens.farPlane = capture.farPlane;
+  return lens;
+}
+
+/// `capture` with what no picture can be taken with brought to the nearest
+/// that one can (math::nearest_valid_lens).
+[[nodiscard]] inline SceneCaptureComponent
+nearest_valid_capture(SceneCaptureComponent capture) noexcept {
+  const math::CameraLens lens = math::nearest_valid_lens(lens_of(capture));
+  capture.fovRadians = lens.fovRadians;
+  capture.nearPlane = lens.nearPlane;
+  capture.farPlane = lens.farPlane;
+  return capture;
+}
 
 /// One foliage instance: offset from the patch origin, scale, wind
 /// phase, and LOD.

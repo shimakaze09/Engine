@@ -306,7 +306,7 @@ DeviceTextureHandle flush_motion_blur_pass(FrameFlushContext &ctx,
                                            const ViewPostSettings *post,
                                            DeviceTextureHandle input) noexcept {
   if (!motion_blur_active(pass, post) || !ctx.motion.measured ||
-      !ensure_targets(targets, ctx)) {
+      !ctx.backend.view().followsLastImage || !ensure_targets(targets, ctx)) {
     return input;
   }
   const MotionBlurFrame frame = make_frame(ctx, post->motionBlur, ctx.motion);

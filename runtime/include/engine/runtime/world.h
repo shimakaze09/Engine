@@ -465,9 +465,9 @@ public:
   const ReflectionProbeComponent *
   get_reflection_probe_component_ptr(Entity entity) const noexcept;
 
-  bool
-  add_scene_capture_component(Entity entity,
-                              const SceneCaptureComponent &component) noexcept;
+  /// Keeps the nearest values that work, as add_camera_component does.
+  bool add_scene_capture_component(
+      Entity entity, const SceneCaptureComponent &component) noexcept;
   bool remove_scene_capture_component(Entity entity) noexcept;
   bool get_scene_capture_component(
       Entity entity, SceneCaptureComponent *outComponent) const noexcept;
@@ -553,16 +553,15 @@ public:
   /// refuses (an invalid name or value, a repeated name, more than
   /// kMaxOverrides) is refused whole with an Error and the entity's
   /// overrides unchanged.
-  bool
-  add_script_properties(Entity entity,
-                        const ScriptPropertiesComponent &component) noexcept;
+  bool add_script_properties(
+      Entity entity, const ScriptPropertiesComponent &component) noexcept;
   bool remove_script_properties(Entity entity) noexcept;
-  bool
-  get_script_properties(Entity entity,
-                        ScriptPropertiesComponent *outComponent) const noexcept;
+  bool get_script_properties(
+      Entity entity, ScriptPropertiesComponent *outComponent) const noexcept;
   const ScriptPropertiesComponent *
   get_script_properties_ptr(Entity entity) const noexcept;
 
+  /// Keeps the nearest values that work, as add_camera_component does.
   bool add_spring_arm(Entity entity,
                       const SpringArmComponent &component) noexcept;
   bool remove_spring_arm(Entity entity) noexcept;
@@ -572,6 +571,8 @@ public:
   SpringArmComponent *get_spring_arm_ptr(Entity entity) noexcept;
   const SpringArmComponent *get_spring_arm_ptr(Entity entity) const noexcept;
 
+  /// Keeps math::nearest_valid_camera, with a Warning naming each value it
+  /// changed; an unknown projection or a value that is not finite is refused.
   bool add_camera_component(Entity entity,
                             const CameraComponent &component) noexcept;
   bool remove_camera_component(Entity entity) noexcept;
@@ -587,8 +588,7 @@ public:
   bool get_sky_light_component(Entity entity,
                                SkyLightComponent *outComponent) const noexcept;
   Entity sky_light_entity_at(std::size_t index) const noexcept;
-  SkyLightComponent *
-  get_sky_light_component_ptr(Entity entity) noexcept;
+  SkyLightComponent *get_sky_light_component_ptr(Entity entity) noexcept;
   const SkyLightComponent *
   get_sky_light_component_ptr(Entity entity) const noexcept;
   /// add_post_volume also refuses what post_volume_is_valid refuses.

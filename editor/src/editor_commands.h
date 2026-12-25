@@ -327,9 +327,11 @@ bool execute_selection_delete() noexcept;
 /// Repairs what a field written into `*after`, a copy of `before`, leaves
 /// wrong: a changed controller path drops the cached controller binding and
 /// state-machine position, a typed inverse inertia becomes the author's own
-/// (Authored Inertia), and a rotation is renormalized, or `before`'s where
-/// it is zero. Every way a field is edited runs it before the World sees
-/// the component: one entity's, several entities' and a running game's.
+/// (Authored Inertia), a rotation is renormalized, or `before`'s where it
+/// is zero, and a value a Camera, Spring Arm or Scene Capture could not be
+/// used with becomes the nearest it can, as the World would warn of. Every
+/// way a field is edited runs it before the World sees the component: one
+/// entity's, several entities' and a running game's.
 void sanitize_staged_component(ComponentEditType type,
                                const ComponentEditSnapshot &before,
                                ComponentEditSnapshot *after) noexcept;

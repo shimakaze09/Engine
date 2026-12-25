@@ -26,8 +26,10 @@ struct CameraEntry final {
   /// Render layers drawn over the finished image; switches like cullingMask.
   std::uint32_t overlayMask = 0U;
   float priority = 0.0F;
-  float blendSpeed = 5.0F; ///< How fast blend weight ramps from 0→1.
-  float blendWeight = 0.0F;
+  /// The view's share the camera gains each second once it is the live one,
+  /// and gives up when another is. 0 is at once.
+  float blendSpeed = 5.0F;
+  float blendWeight = 0.0F; ///< Its share now, from 0 to 1.
   core::Entity ownerEntity = core::kInvalidEntity;
   bool active = false;
 };
@@ -54,10 +56,8 @@ public:
 
   /// Push a new camera onto the priority stack (or update if owner exists).
   /// Refuses — mutating nothing, so the current evaluated state survives —
-  /// an entry with any non-finite vector, lens, blend, or priority value,
-  /// a non-positive near plane, a far plane at or inside near, a negative
-  /// blend speed, or a non-positive orthographic size when the entry
-  /// selects the orthographic projection.
+  /// an entry with a non-finite vector, priority or blend speed, a negative
+  /// blend speed, or a lens that math::camera_lens_is_valid refuses.
   bool push_camera(core::Entity ownerEntity, const CameraEntry &entry,
                    float priority) noexcept;
 
@@ -82,9 +82,15 @@ public:
   /// The first camera after none was live cuts in at full weight rather
   /// than blending from a pose no camera holds. With no time passing (dt 0,
   /// a paused game) a hand-over under way stands still, while a camera that
-  /// is fully live is followed, so an edit to it shows. A null output
-  /// evaluates nothing (no time advances).
+  /// is fully live is followed, so an edit to it shows, and one with a blend
+  /// speed of 0 is still cut to. A null output evaluates nothing (no time
+  /// advances).
   void evaluate(float dt, CameraEntry *outCamera) noexcept;
+
+  /// True when the last evaluate cut to its camera: it had no view to come
+  /// from, or the whole hand-over fits in that call's time. Whoever draws
+  /// views between two evaluates draws none there: no camera stood between.
+  bool view_cut() const noexcept { return m_viewCut; }
 
   /// Drops every hand-over: the next evaluate shows the highest-priority
   /// camera fully live, as it shows a first one. For a view with nothing to
@@ -104,7 +110,7 @@ private:
   /// Simple Perlin-like noise hash for shake offsets.
   static float noise1d(float t) noexcept;
   /// Moves each camera's share of the view by `dt` seconds, `live`'s up and
-  /// the others' down; at a cut `live` has all of it.
+  /// the others' down, and sets m_viewCut; at a cut `live` has all of it.
   void advance_weights(const CameraEntry &live, float dt) noexcept;
   /// Moves the current pose and lens on towards `live` by its share.
   void approach(const CameraEntry &live, float dt) noexcept;
@@ -129,6 +135,7 @@ private:
   std::uint32_t m_currentOverlayMask = 0U;
   /// False while there is no view to hand over from: the next one is a cut.
   bool m_hasEvaluated = false;
+  bool m_viewCut = false;
 };
 
 } // namespace engine::runtime
