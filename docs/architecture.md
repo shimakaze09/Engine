@@ -635,6 +635,12 @@ absent from the sandbox and `load` accepts text only.
   failure model has one implementation: see the `consolidate-primitive`
   skill before writing a second handle table, hash, string copy, ring,
   file reader or path check.
+- Code outside `core` reads a file by its virtual path, through
+  `core/include/engine/core/vfs.h`. Asking for the OS path behind it works
+  only while every asset is a loose file, never from a package.
+  `tools/check_vfs_bypass.py` refuses a new call that does, and its baseline
+  counts the older ones: the editor's, which writes and moves a project's
+  loose files, and the loaders that still have to change.
 
 ## Modules
 
@@ -714,7 +720,15 @@ instead of abort), cvars, console (described commands, which a host that
 registers one on state it owns takes back with `console_unregister`, the newest
 registration winning through `console_register_replacing`:
 `engine_unit_console_registration`), input and input maps, VFS, JSON,
-atomic and durable file writes, job system, allocators, profiler,
+atomic and durable file writes, job system, allocators, profiler (named scopes
+on the main thread and on every worker, which each thread writes to a track of
+its own without a lock and the main thread collects at the frame's end:
+`engine_unit_profiler_tracks`; the job system opens one around every job under
+the job's name, so a frame has the same scopes at any worker count, whichever
+thread a job lands on: `engine_integration_pipeline_cpu_times`; each is
+averaged over 30 frames under the scope it runs in:
+`engine_unit_cpu_scope_tally`; a track holds 512 of a frame, and those without
+room are counted),
 reflection, entity handle, service locator, `AssetGuid`/`AssetRef` value types,
 mesh and animation asset formats, `Rng`, simulation clock, debug draw, shared
 primitives such as `FixedHashTable`, and the engine's icon, whose shapes
@@ -1592,8 +1606,8 @@ editor menu), Record Play and Replay (Edit menu, `demorec`, `demoplay` and
 `demostop`; recordings under the project data directory's `Recordings/`, the
 top bar showing REC or REPLAY), a stats overlay (the Scene view's Stats toggle)
 and a Profiler window (Window > Profiler) graphing the last 300 frames, with the
-CPU's scopes and the GPU's passes below (`engine_unit_editor_profiler_panel`),
-both off by default, the Rendering window (Window > Rendering), each entry of the
+CPU's scopes on each thread, their averages and the GPU's passes below
+(`engine_unit_editor_profiler_panel`), both off by default, the Rendering window (Window > Rendering), each entry of the
 renderer's settings table a property row on its section's card, a toggle a
 switch, a slider a track and a value box and a choice a menu, one another
 setting rules out greyed with what would bring it back

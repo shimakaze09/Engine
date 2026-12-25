@@ -11,6 +11,8 @@
 // culling dispatches and indirect draws, makes the same device calls at
 // any count (engine_integration_instance_cull_gpu).
 
+#include "bench_harness.h"
+
 #include "../render_prep_harness.h"
 #include "scene_instance_sets.h"
 
@@ -21,20 +23,18 @@
 #include "engine/runtime/render_prep_pipeline.h"
 #include "engine/runtime/world.h"
 
-#include <algorithm>
-#include <chrono>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <memory>
 #include <new>
+#include <vector>
 
 namespace {
 
+namespace bench = engine::bench;
 namespace renderer = engine::renderer;
 namespace rt = engine::runtime;
 using engine::math::Vec3;
-using Clock = std::chrono::high_resolution_clock;
 
 constexpr std::uint32_t kFewInstances = 10000U;
 constexpr std::uint32_t kManyInstances = 1000000U;
@@ -106,21 +106,19 @@ double run_frame(Scene &scene, std::uint32_t count) noexcept {
   inputs.lightDirection = Vec3(0.2F, -1.0F, 0.1F);
   inputs.sweepDistance = 100.0F;
   inputs.instanceSets = scene.sets.get();
-  // wall-clock: diagnostic
-  const auto start = Clock::now();
+  const bench::Clock::time_point start = bench::Clock::now();
   scene.sets->collect(*scene.world, scene.database.get(), 1.0F, true);
   const bool prepared = engine::tests::run_render_prep(
       scene.world.get(), scene.context.get(), scene.main.get(),
       scene.database.get(), scene.registry.get(),
       rt::make_render_prep_view(camera, 1.0F), 256U, scene.auxiliary.get(),
       &inputs);
-  // wall-clock: diagnostic
-  const auto end = Clock::now();
+  const double ms = bench::ms_since(start);
   const renderer::InstanceSetList &list = scene.sets->draw_list();
   if (!prepared || (list.count != 1U) || (list.sets[0].count != count)) {
     return -1.0;
   }
-  return std::chrono::duration<double, std::milli>(end - start).count();
+  return ms;
 }
 
 /// The median frame of a scatter of `count` instances; negative on
@@ -130,7 +128,7 @@ double median_frame_ms(std::uint32_t count) noexcept {
   if (!scene.ready() || !build_scene(scene, count)) {
     return -1.0;
   }
-  double samples[kSampleFrames] = {};
+  std::vector<double> samples;
   for (std::size_t frame = 0U; frame < (kWarmupFrames + kSampleFrames);
        ++frame) {
     const double ms = run_frame(scene, count);
@@ -138,49 +136,15 @@ double median_frame_ms(std::uint32_t count) noexcept {
       return -1.0;
     }
     if (frame >= kWarmupFrames) {
-      samples[frame - kWarmupFrames] = ms;
+      samples.push_back(ms);
     }
   }
-  std::sort(samples, samples + kSampleFrames);
-  return samples[kSampleFrames / 2U];
-}
-
-const char *json_out(int argc, char **argv) noexcept {
-  for (int i = 1; (i + 1) < argc; ++i) {
-    if (std::strcmp(argv[i], "--json-out") == 0) {
-      return argv[i + 1];
-    }
-  }
-  return nullptr;
-}
-
-bool write_json(const char *path, double fewMs, double manyMs,
-                double ratio) noexcept {
-  if (path == nullptr) {
-    return true;
-  }
-  FILE *file = nullptr;
-#if defined(_MSC_VER)
-  if (fopen_s(&file, path, "wb") != 0) {
-    return false;
-  }
-#else
-  file = std::fopen(path, "wb");
-#endif
-  if (file == nullptr) {
-    return false;
-  }
-  const int wrote = std::fprintf(file,
-                                 "{\n  \"scatter_frame_few_ms\": %.6f,\n"
-                                 "  \"scatter_frame_many_ms\": %.6f,\n"
-                                 "  \"scatter_frame_ratio\": %.6f\n}\n",
-                                 fewMs, manyMs, ratio);
-  return (std::fclose(file) == 0) && (wrote > 0);
+  return bench::median(samples);
 }
 
 } // namespace
 
-/// Runs the benchmark; --json-out writes its metrics.
+/// Runs the benchmark; --json-out writes its figures.
 int main(int argc, char **argv) {
   if (!engine::core::initialize_job_system(0U)) {
     std::printf("FAIL: job system\n");
@@ -194,13 +158,9 @@ int main(int argc, char **argv) {
                 "whole set\n");
     return 2;
   }
-  const double ratio = manyMs / fewMs;
-  std::printf("[scatter_frame] %u instances %.4f ms, %u instances %.4f ms, "
-              "ratio %.3f\n",
-              kFewInstances, fewMs, kManyInstances, manyMs, ratio);
-  if (!write_json(json_out(argc, argv), fewMs, manyMs, ratio)) {
-    std::printf("FAIL: writing json output\n");
-    return 3;
-  }
-  return 0;
+  bench::Report report;
+  report.add("scatter_frame_few_ms", fewMs);
+  report.add("scatter_frame_many_ms", manyMs);
+  report.add("scatter_frame_ratio", manyMs / fewMs);
+  return report.finish(argc, argv);
 }

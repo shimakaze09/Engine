@@ -40,14 +40,6 @@ void resolve_collisions_job(void *userData) noexcept {
   }
 }
 
-core::JobHandle submit(core::JobFunction function,
-                       SimulationChunkJob *job) noexcept {
-  core::Job submitted{};
-  submitted.function = function;
-  submitted.data = job;
-  return core::submit(submitted);
-}
-
 bool link(core::JobHandle prerequisite, core::JobHandle dependent) noexcept {
   return core::is_valid_handle(prerequisite) &&
          core::is_valid_handle(dependent) &&
@@ -74,7 +66,9 @@ SimulationChunkJob chunk_job(SimulationStepJobs &jobs, World &world,
 /// alone, never the whole step's.
 bool submit_chunk(SimulationStepJobs &jobs, std::size_t chunk,
                   core::JobHandle resolve) noexcept {
-  const core::JobHandle update = submit(&update_chunk_job, &jobs.chunks[chunk]);
+  SimulationChunkJob *const job = &jobs.chunks[chunk];
+  const core::JobHandle update =
+      core::submit({&update_chunk_job, job, "update-chunk"});
   if (!core::is_valid_handle(update)) {
     return false;
   }
@@ -82,7 +76,7 @@ bool submit_chunk(SimulationStepJobs &jobs, std::size_t chunk,
     return true;
   }
   const core::JobHandle physics =
-      submit(&physics_chunk_job, &jobs.chunks[chunk]);
+      core::submit({&physics_chunk_job, job, "physics-chunk"});
   return link(update, physics) && link(physics, resolve);
 }
 
@@ -94,7 +88,8 @@ bool submit_step_jobs(SimulationStepJobs &jobs, World &world, bool runPhysics,
   core::JobHandle resolve{};
   if (runPhysics) {
     jobs.resolve = chunk_job(jobs, world, deltaSeconds, 0U, 0U);
-    resolve = submit(&resolve_collisions_job, &jobs.resolve);
+    resolve =
+        core::submit({&resolve_collisions_job, &jobs.resolve, "collisions"});
     if (!core::is_valid_handle(resolve)) {
       return false;
     }

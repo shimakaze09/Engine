@@ -9,6 +9,7 @@
 #include "draw_materials.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
+#include "engine/core/profiler.h"
 #include "engine/math/aabb.h"
 #include "engine/math/frustum.h"
 #include "engine/math/mat4.h"
@@ -690,6 +691,7 @@ void merge_command_buffers_job(void *userData) noexcept {
     jobData->droppedDrawCommands->fetch_add(dropped,
                                             std::memory_order_relaxed);
   }
+  PROFILE_SCOPE("sort-commands");
   jobData->merged->sort_by_key();
   if (jobData->mergedAuxiliary != nullptr) {
     jobData->mergedAuxiliary->sort_by_key();
@@ -799,10 +801,8 @@ bool enqueue_render_prep_pipeline(
     prepData.startIndex = start;
     prepData.count = count;
 
-    core::Job renderPrepJob{};
-    renderPrepJob.function = &render_prep_chunk_job;
-    renderPrepJob.data = &prepData;
-    const core::JobHandle prepHandle = core::submit(renderPrepJob);
+    const core::JobHandle prepHandle =
+        core::submit({&render_prep_chunk_job, &prepData, "render-prep-chunk"});
     if (!core::is_valid_handle(prepHandle)) {
       return false;
     }
@@ -821,10 +821,9 @@ bool enqueue_render_prep_pipeline(
       shared, mergedCommandBuffer,
       (auxiliary != nullptr) ? mergedAuxiliaryBuffer : nullptr);
 
-  core::Job mergeJob{};
-  mergeJob.function = &merge_command_buffers_job;
-  mergeJob.data = &context->mergeCommandsJobData;
-  const core::JobHandle mergeHandle = core::submit(mergeJob);
+  const core::JobHandle mergeHandle =
+      core::submit({&merge_command_buffers_job, &context->mergeCommandsJobData,
+                    "merge-commands"});
   if (!core::is_valid_handle(mergeHandle)) {
     return false;
   }

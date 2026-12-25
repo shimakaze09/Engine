@@ -4,6 +4,7 @@
 
 #include "engine/core/hash.h"
 #include "engine/core/logging.h"
+#include "engine/core/profiler.h"
 #include "engine/core/string_util.h"
 #include "engine/math/transform.h"
 #include "engine/physics/physics.h"
@@ -76,6 +77,7 @@ void World::end_update_phase() noexcept {
 }
 
 void World::recompose_world_transforms() noexcept {
+  PROFILE_SCOPE("propagate-transforms");
   if (!propagate_world_transforms()) {
     core::log_message(
         core::LogLevel::Warning, "runtime",
@@ -84,6 +86,7 @@ void World::recompose_world_transforms() noexcept {
 }
 
 void World::snapshot_world_transform_history() noexcept {
+  PROFILE_SCOPE("transform-history");
   ++m_worldTransformHistoryEpoch;
   const std::size_t count = m_worldTransforms.count();
   const Entity *entities = m_worldTransforms.entity_data();

@@ -174,8 +174,9 @@ cmake --build build --parallel
 
 The test suites are opt-in, as SDL3's `SDL_TESTS` and Godot's `tests=no`
 default: a user building the engine does not compile them. Contributors
-configure with the `-dev` preset (Debug plus tests; `-bench` is Release
-plus tests, for the benchmarks), which uses the same `build/` directory:
+configure with the `-dev` preset (Debug plus tests), which uses the same
+`build/` directory (`-bench` is Release plus tests, for the benchmarks, in
+`build-release/`):
 
 ```bash
 cmake --preset linux-clang-dev      # or windows-clang-cl-dev, macos-clang-dev
@@ -366,13 +367,16 @@ all of them behind its black window. The console's `pipeline_warmup`
 says how many kinds are ready and how many still wait; the `r_pipeline_warmup`
 cvar at 0 turns it off.
 
-To see what a frame spends its time on, open Window > Profiler: its CPU
-section breaks the engine's work down, and its GPU section lists the whole
-frame and then each pass of each view (`game: bloom`, `scene: tonemap`), as a
-half-second average (`engine_unit_editor_profiler_panel`). The console's
-`gpu_times` prints the same and returns the frame's milliseconds, for an agent
-or a player with no editor; the passes are timed only while the Profiler is
-open or after `set r_gpu_times true`, because timing them costs a little too.
+To see what a frame spends its time on, open Window > Profiler. Its CPU
+section draws the last frame thread by thread, the main thread and each worker
+with the jobs it ran, and lists what every stage, job and step inside them
+took on average over 30 frames; its GPU section lists the whole frame and then
+each pass of each view (`game: bloom`, `scene: tonemap`) the same way
+(`engine_unit_editor_profiler_panel`). The console's `cpu_times`
+(`engine_integration_pipeline_cpu_times`) and `gpu_times` print those averages
+and return the frame's milliseconds, for an agent or a player with no editor.
+The CPU is always timed; the GPU's passes are only while the Profiler is open
+or after `set r_gpu_times true`, because timing them costs a little too.
 Vulkan and Direct3D time every pass
 (`engine_integration_gpu_pass_times_gpu`); a device that cannot, as on Metal,
 says so instead of listing zeros. `gpu_memory` adds the memory the driver says
@@ -575,12 +579,19 @@ Scene... opens the sample scenes
 (`assets/samples/playground.scene`, `assets/coin_run.scene`,
 `assets/shading_models.scene`).
 
-Build benchmark targets as needed:
+Measure the engine's speed with the benchmarks, in a Release build with tests
+(the `-bench` preset). `engine_bench_frame` times the whole CPU frame with
+1,000 and 10,000 meshes, moving parts and physics bodies, and with 25 and 250
+animated characters, prints what each step of it took, and times a scene's save
+and load:
 
 ```powershell
-cmake --build build --target engine_bench_ecs_perf
-cmake --build build --target engine_bench_physics_perf
+cmake --build build-release --target engine_benchmarks
+ctest --test-dir build-release -R engine_bench_frame --verbose
 ```
+
+CI runs them all and holds their ratios, not their milliseconds, to
+`tests/benchmark/perf_baseline.json` (`tools/ci/run_perf_gate.py`).
 
 ## Running tests
 
@@ -611,13 +622,13 @@ The suite includes targets such as:
 - `engine_integration_coroutine`
 - `engine_integration_timer`
 - `engine_smoke`
-- `engine_bench_ecs_perf`
+- `engine_bench_frame`
 - `engine_bench_physics_perf`
 
 Some tests are labeled `gpu`: they open a device and draw. CI runs them on
 the Linux Release lane, on Mesa's software Vulkan (lavapipe) under Xvfb, and
-on the Windows Release lane, on WARP (Microsoft's software rasterizer)
-through D3D11 and again through D3D12; every other lane excludes the label. The
+on Windows lanes of their own, on WARP (Microsoft's software rasterizer)
+through D3D11 and through D3D12; every other lane excludes the label. The
 `r_bgfx_software_adapter` cvar (set it with
 `ENGINE_CVAR_r_bgfx_software_adapter=1`) asks for that software adapter on
 any machine.
@@ -632,7 +643,7 @@ Release lane runs them under Xvfb with the `gpu` suites.
 ## Continuous integration
 
 GitHub Actions configuration lives in `.github/workflows/ci.yml` and currently
-runs eleven jobs. Every job except the cross-platform determinism comparison
+runs twelve jobs. Every job except the cross-platform determinism comparison
 and the web lane starts at once; engine targets build with warnings as
 errors on every lane, and CTest runs four tests at a time. Each native lane
 restores its built dependencies from a cache that only pushes to `main`
@@ -641,8 +652,9 @@ save, one entry per OS and configuration:
 - Windows, Linux, and macOS builds in Debug and Release on the canonical
   toolchains (`clang-cl` via Ninja, `clang++-19`, AppleClang),
   with headless-safe CTest filtering; the Linux Release lane also runs the
-  `gpu`-labelled suites on lavapipe (software Vulkan) under Xvfb, and the
-  Windows Release lane runs them on WARP through D3D11 and D3D12
+  `gpu`-labelled suites on lavapipe (software Vulkan) under Xvfb
+- The `gpu`-labelled suites on Windows, on WARP: through D3D11 and through
+  D3D12, each on two runners that take half of the suites
 - MSVC (Windows) and GCC (Linux) Release compatibility lanes (build + test)
 - A web lane: Emscripten builds the shipped page and the lifecycle harness
   in `tests/web/` against the Linux Release lane's shader cook, then
@@ -656,11 +668,14 @@ save, one entry per OS and configuration:
   configuration, through the production pipeline
 - `cppcheck` static analysis plus the audit gates (source comments, comment
   quality, module dependencies, dependency pins, content attributes, test
-  timing, error handling, portable fopen, duplicate primitives, asset
-  metadata paths, asset identity, shader variants, document references, array value-initialization)
+  timing, error handling, portable fopen, duplicate primitives, VFS bypasses,
+  asset metadata paths, asset identity, shader variants, document references,
+  array value-initialization)
 - `clang-tidy` with warnings-as-errors
-- ASAN/UBSAN and TSAN sanitizer lanes, which build and run the unit suites
-  (`cmake --build build --target engine_unit_tests`)
+- ASAN/UBSAN and TSAN sanitizer lanes, which build and run the unit suites and
+  a set of integration suites, most of which drive the whole frame pipeline
+  with its worker threads (`cmake --build build --target
+  engine_sanitized_tests`, then the label `sanitized`)
 - Coverage with a minimum-threshold gate
 - Benchmark runs gated against `tests/benchmark/perf_baseline.json`
 - A final quality gate that requires all of the above

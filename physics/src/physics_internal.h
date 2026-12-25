@@ -12,6 +12,8 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 
 namespace engine::physics {
 
@@ -35,8 +37,25 @@ inline bool colliders_may_collide(const Collider &a, const Collider &b,
   return (reach & b.collisionLayer) != 0U;
 }
 
+/// Advances a stamp generation, clearing the stamps on wrap so stale marks
+/// can never read as current.
+inline void begin_generation(std::uint32_t *generation, std::uint32_t *stamps,
+                             std::size_t stampCount) noexcept {
+  if ((generation == nullptr) || (stamps == nullptr)) {
+    return;
+  }
+
+  ++(*generation);
+  if (*generation != 0U) {
+    return;
+  }
+
+  std::fill_n(stamps, stampCount, 0U);
+  *generation = 1U;
+}
+
 // Broadphase spatial-hash shape shared by the resolve scratch below and
-// physics.cpp's grid passes.
+// the broad phase that fills it.
 constexpr std::size_t kSpatialHashBuckets = 4096U;
 
 // Linked-list node for the broadphase spatial hash grid.
@@ -66,9 +85,6 @@ struct ResolveScratch final {
   std::array<engine::math::Quat, kMaxColliders> bodyRotations =
       std::array<engine::math::Quat, kMaxColliders>();
   std::array<bool, kMaxColliders> geometryValid{};
-  std::array<float, kMaxColliders> posX{};
-  std::array<float, kMaxColliders> posY{};
-  std::array<float, kMaxColliders> posZ{};
   std::array<std::uint32_t, kSpatialHashBuckets> buckets{};
   std::array<SpatialNode, kMaxNodes> nodes =
       std::array<SpatialNode, kMaxNodes>();
@@ -126,6 +142,12 @@ inline bool step_delta_is_valid(float deltaSeconds) noexcept {
 /// Bodies below this energy for kSleepFramesRequired frames go to sleep;
 /// contacts wake a sleeper only when the other body exceeds it.
 constexpr float kSleepThreshold = 0.01F;
+
+/// Whether the body is fast enough to sweep ahead of itself over the step
+/// (bilateral_advance_ccd), by the context's physics.ccd_threshold: a slower
+/// one hits nothing the discrete step would miss.
+bool sweeps_ahead(const PhysicsContext &context,
+                  const RigidBody &body) noexcept;
 
 /// Restitution acts only above this approach speed (m/s): slow pushing or
 /// resting contacts absorb fully, shared by discrete and CCD responses.

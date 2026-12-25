@@ -22,6 +22,9 @@ inline constexpr std::size_t kMaxJobs = 8192U;
 struct Job final {
   JobFunction function = nullptr;
   void *data = nullptr;
+  /// What the profiler lists it as (profiler.h), alike for the jobs that
+  /// share one task out; static storage.
+  const char *name = "job";
 };
 
 /// Generation-encoded id of a submitted job node.

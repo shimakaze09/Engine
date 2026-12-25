@@ -121,6 +121,10 @@ Calling a rule enforced without one of these three is prohibited.
   `ENGINE_TEST_HOOKS` (`docs/architecture.md`, `tests/`).
   `tools/check_product_reach.py` refuses the rest; its baseline of older
   functions only shrinks.
+- **[CI]** Code outside `core` reads files by virtual path through the VFS;
+  a new call for the OS path behind one is refused
+  (`tools/check_vfs_bypass.py`), and its baseline of older calls only
+  shrinks, save by hand for an editor feature that has no other way.
 - **[OWNER]** No new third-party dependencies, and never ones requiring
   exceptions or RTTI in engine code.
 - **[CI]** Third-party code is content-addressed: every FetchContent git

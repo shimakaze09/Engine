@@ -24,6 +24,12 @@ struct EngineStats final {
   /// two timings above read 0 without being a measurement.
   bool gpuTimingAvailable = false;
   float jobUtilizationPct = 0.0F;
+  /// Jobs last frame ran, and how many times one of its threads found the
+  /// queue of ready jobs held by another and waited for it. Nearly as many
+  /// waits as jobs say that the jobs are too small for the threads that
+  /// share them.
+  std::uint64_t jobsExecuted = 0U;
+  std::uint64_t queueContentionCount = 0U;
   /// Draws render prep could not fit into a command buffer last frame; a
   /// nonzero value means the frame was drawn incomplete.
   std::uint32_t droppedDrawCommands = 0U;

@@ -30,6 +30,8 @@ void stats_writer(void *) noexcept {
     s.gpuSceneMs = static_cast<float>(i);
     s.gpuTonemapMs = static_cast<float>(i);
     s.jobUtilizationPct = static_cast<float>(i);
+    s.jobsExecuted = i;
+    s.queueContentionCount = i;
     set_engine_stats(s);
   }
   g_writerDone.store(true, std::memory_order_release);
@@ -55,7 +57,8 @@ bool run_concurrent_snapshot_check() noexcept {
     if ((s.fps != expected) || (s.frameTimeMs != expected) ||
         (s.triCount != counter) || (s.entityCount != counter) ||
         (s.memoryUsedMb != expected) || (s.gpuSceneMs != expected) ||
-        (s.gpuTonemapMs != expected) || (s.jobUtilizationPct != expected)) {
+        (s.gpuTonemapMs != expected) || (s.jobUtilizationPct != expected) ||
+        (s.jobsExecuted != counter) || (s.queueContentionCount != counter)) {
       consistent = false;
       break;
     }

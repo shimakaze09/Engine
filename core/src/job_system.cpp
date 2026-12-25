@@ -4,6 +4,7 @@
 
 #include "engine/core/logging.h"
 #include "engine/core/native_thread.h"
+#include "engine/core/profiler.h"
 
 #include <array>
 #include <atomic>
@@ -37,6 +38,8 @@ constexpr std::uint32_t kSpawnableWorkers = kMaxWorkers;
 #endif
 static_assert(kSpawnableWorkers <= kMaxWorkers,
               "the worker storage must hold every spawnable worker");
+static_assert(kMaxWorkers < kProfilerTracks,
+              "every worker's jobs must have a track in the profiler");
 constexpr std::size_t kMaxEdges = 65536U;
 constexpr std::uint32_t kInvalidIndex = 0xFFFFFFFFU;
 constexpr std::uint32_t kIndexBits = 13U;
@@ -517,12 +520,18 @@ private:
     m_completed.notify_all();
   }
 
-  bool push_ready_job(std::uint32_t nodeIndex) noexcept {
-    std::unique_lock<std::mutex> lock(m_queueMutex, std::defer_lock);
-    if (!lock.try_lock()) {
+  /// Locks the ready queue, counting the times another thread had it.
+  std::unique_lock<std::mutex> lock_ready_queue() noexcept {
+    std::unique_lock<std::mutex> lock(m_queueMutex, std::try_to_lock);
+    if (!lock.owns_lock()) {
       m_queueContentionCount.fetch_add(1U, std::memory_order_relaxed);
       lock.lock();
     }
+    return lock;
+  }
+
+  bool push_ready_job(std::uint32_t nodeIndex) noexcept {
+    const std::unique_lock<std::mutex> lock = lock_ready_queue();
 
     if (m_queueCount >= m_readyQueue.size()) {
       return false;
@@ -539,11 +548,7 @@ private:
       return false;
     }
 
-    std::unique_lock<std::mutex> lock(m_queueMutex, std::defer_lock);
-    if (!lock.try_lock()) {
-      m_queueContentionCount.fetch_add(1U, std::memory_order_relaxed);
-      lock.lock();
-    }
+    const std::unique_lock<std::mutex> lock = lock_ready_queue();
 
     if (m_queueCount == 0U) {
       return false;
@@ -612,7 +617,10 @@ private:
     JobNode &node = m_nodes[nodeIndex];
 
     const auto start = std::chrono::steady_clock::now();
-    node.job.function(node.job.data);
+    {
+      const ProfileScope scope(node.job.name, ProfileScopeKind::Job);
+      node.job.function(node.job.data);
+    }
     const auto end = std::chrono::steady_clock::now();
 
     const auto busyNs = static_cast<std::uint64_t>(
@@ -646,8 +654,8 @@ private:
       edgeIndex = m_edges[edgeIndex].nextEdge;
     }
 
-    // The release makes the job's writes visible to the waiter that reads
-    // zero pending jobs.
+    // The release makes the job's writes, and its scope on this thread's
+    // profiler track, visible to the waiter that reads zero pending jobs.
     const bool wasLastJob =
         (m_pendingJobs.fetch_sub(1U, std::memory_order_acq_rel) == 1U);
 
@@ -666,7 +674,7 @@ private:
     for (;;) {
       std::uint32_t nodeIndex = kInvalidIndex;
       {
-        std::unique_lock<std::mutex> lock(m_queueMutex);
+        std::unique_lock<std::mutex> lock = lock_ready_queue();
         m_workAvailable.wait(lock, [this]() noexcept {
           return (m_queueCount > 0U) ||
                  !m_running.load(std::memory_order_acquire);

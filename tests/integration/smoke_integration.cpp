@@ -395,7 +395,9 @@ int main() {
     return 13;
   }
 
-  if (!engine::core::initialize_core(engine::core::CoreConfig{})) {
+  engine::core::CoreConfig config{};
+  config.initializePlatform = false;
+  if (!engine::core::initialize_core(config)) {
     return 4;
   }
 
