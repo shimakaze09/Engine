@@ -140,21 +140,20 @@ RunResult run_rig(engine::EnginePipeline &pipeline, unsigned totalSteps,
 
     const engine::runtime::WorldTransform *current =
         g_world->get_world_transform_read_ptr(body);
-    engine::math::Vec3 previousPosition{};
-    engine::math::Quat previousRotation{};
-    engine::math::Vec3 previousScale{};
     if ((current == nullptr) || !g_presentedCameraSeen) {
       return result;
     }
     // Until a fixed step has run there is no pose behind the current one,
     // so there is nothing presented to compare yet.
-    if (!g_world->get_previous_world_trs(body, &previousPosition,
-                                         &previousRotation, &previousScale)) {
+    const engine::math::Mat4 *previous =
+        g_world->get_previous_world_matrix(body);
+    if (previous == nullptr) {
       continue;
     }
+    const float previousX = previous->columns[3].x;
     const double alpha = stats.interpolationAlpha;
     const double presentedBodyX =
-        previousPosition.x + (current->position.x - previousPosition.x) * alpha;
+        previousX + (current->position.x - previousX) * alpha;
     const double offset = static_cast<double>(g_presentedCameraX) - presentedBodyX;
     if (!haveFirstOffset) {
       firstOffset = offset;

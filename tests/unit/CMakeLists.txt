@@ -179,6 +179,13 @@ engine_add_test_executable(engine_unit_math
     engine_math
 )
 
+engine_add_test_executable(engine_unit_transform_blend
+    SOURCES
+    transform_blend_test.cpp
+    PRIVATE_DEPS
+    engine_math
+)
+
 engine_add_test_executable(engine_unit_math_interpolation
     SOURCES
     math_interpolation_test.cpp

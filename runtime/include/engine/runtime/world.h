@@ -773,12 +773,11 @@ public:
   bool read_world_transform_range(
       std::size_t startIndex, std::size_t count, const Entity **outEntities,
       const WorldTransform **outTransforms) const noexcept;
-  /// Previous-step world TRS for the entity, captured at the start of the
-  /// current fixed step; false when no matching snapshot exists (fresh
-  /// spawn, cleared history, or a stale generation).
-  bool get_previous_world_trs(Entity entity, math::Vec3 *outPosition,
-                              math::Quat *outRotation,
-                              math::Vec3 *outScale) const noexcept;
+  /// The world matrix the entity had when the current fixed step began, as
+  /// the hierarchy composed it; null when no matching snapshot exists (fresh
+  /// spawn, cleared history, or a stale generation). The World's own, good
+  /// until the next step begins or the history is cleared.
+  const math::Mat4 *get_previous_world_matrix(Entity entity) const noexcept;
   /// Invalidates the world-transform history (play start and scene loads
   /// clear it so render interpolation never blends from stale poses).
   void clear_world_transform_history() noexcept;
@@ -1198,18 +1197,18 @@ private:
   std::array<std::uint32_t, kMaxEntities> m_transformRoots{};
   std::array<std::uint32_t, kMaxEntities> m_transformQueueIndices{};
   std::array<bool, kMaxEntities> m_transformQueueInheritedDirty{};
-  /// One entity's world TRS captured at the start of the current fixed
+  /// One entity's world matrix captured at the start of the current fixed
   /// step; entries are valid only when their epoch matches the latest
-  /// snapshot and their generation matches the live entity.
+  /// snapshot and their generation matches the live entity. The matrix and
+  /// not the world position, rotation and scale, which do not make it up for
+  /// a child turned under a stretched or mirrored parent.
   struct WorldTransformHistoryEntry final {
-    math::Vec3 position = math::Vec3(0.0F, 0.0F, 0.0F);
-    math::Quat rotation{};
-    math::Vec3 scale = math::Vec3(1.0F, 1.0F, 1.0F);
+    math::Mat4 matrix{};
     std::uint32_t generation = 0U;
     std::uint64_t epoch = 0U;
   };
 
-  /// Copies every current composed world TRS into the history;
+  /// Copies every current composed world matrix into the history;
   /// begin_update_phase calls it so the history always holds the previous
   /// fixed step's pose.
   void snapshot_world_transform_history() noexcept;

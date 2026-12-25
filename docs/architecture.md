@@ -720,7 +720,9 @@ and the files the executables carry (`engine_unit_app_icon`).
 Header-only vectors, matrices, quaternions, transforms, bounding volumes, TRS
 decomposition that refuses a sheared, singular or non-finite basis and returns
 a unit rotation, shared by the editor and the skeleton importer
-(`engine_unit_math`), the view frustum every system culls and picks with
+(`engine_unit_math`), the blend between an object's model matrices at two
+moments, sheared and mirrored ones included (`engine_unit_transform_blend`),
+the view frustum every system culls and picks with
 (`frustum.h`: planes under either clip depth convention, box, swept-box and
 sphere tests, sub-rectangle projections, projection to and from clip space),
 the deterministic scalar set (`scalar.h`), the quaternion operations physics,
@@ -1289,7 +1291,10 @@ run, whichever way the run ends short of a fatal error:
 scene environment (the first sky light's environment map, loaded to the
 renderer's IBL cubemap when it changes), the reflection probes handed to the
 renderer each frame (the eight nearest the camera, captured again when a scene
-loads or its asset loads finish), skeletal animation, render interpolation,
+loads or its asset loads finish), skeletal animation, render interpolation
+(what a frame draws between two fixed steps stands at the blend of the matrices
+the two composed for it, so a child turned under a stretched or mirrored parent
+keeps its shape: `engine_integration_render_prep_between_steps`),
 save slots (named per-project files, each a header with its format version,
 save time, payload length and checksum before the payload, so damage reads as
 corrupt; a slot that did not load is held from saves until discarded, which

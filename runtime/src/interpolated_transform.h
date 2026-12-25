@@ -1,7 +1,7 @@
-// Declares the model matrix an entity draws with between fixed steps:
-// its composed world transform blended from the previous step's pose, so
-// everything a frame draws for one entity (its mesh, its decal) sits in
-// the same place.
+// Declares the model matrix an entity draws with between fixed steps: its
+// composed world matrix blended from the previous step's, so everything a
+// frame draws for one entity (its mesh, its decal) sits in the same place and
+// has the shape the hierarchy gives it.
 
 #pragma once
 
@@ -11,9 +11,9 @@
 namespace engine::runtime {
 
 /// `entity`'s model matrix at `alpha` of the way from its previous fixed
-/// step's pose to `current`, its pose now. At an alpha of 1 or more, or
-/// without a previous pose (a new entity, cleared history), `current`'s
-/// matrix. Allocates nothing.
+/// step's to `current`'s, its matrix now (math::interpolate_transform). At an
+/// alpha of 1 or more, or without a previous matrix (a new entity, cleared
+/// history), `current`'s. Allocates nothing.
 math::Mat4 interpolated_world_matrix(const World &world, Entity entity,
                                      const WorldTransform &current,
                                      float alpha) noexcept;

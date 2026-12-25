@@ -1,5 +1,6 @@
-// TRS composition/decomposition and camera/projection matrix builders,
-// defined inline; compose_trs runs per entity per frame.
+// TRS composition/decomposition, the blend between two model matrices and
+// camera/projection matrix builders, defined inline; compose_trs runs per
+// entity per frame.
 
 #pragma once
 
@@ -25,11 +26,46 @@ inline Mat4 compose_trs(const Vec3 &translation, const Quat &rotation,
   return result;
 }
 
+/// How many times larger a matrix's basis makes a volume: the determinant of
+/// its upper 3x3, negative for a basis that turns a shape into its mirror
+/// image and zero for one that flattens it.
+inline float basis_determinant(const Mat4 &value) noexcept {
+  const Vec4 &c0 = value.columns[0];
+  const Vec4 &c1 = value.columns[1];
+  const Vec4 &c2 = value.columns[2];
+  return c0.x * (c1.y * c2.z - c1.z * c2.y) -
+         c1.x * (c0.y * c2.z - c0.z * c2.y) +
+         c2.x * (c0.y * c1.z - c0.z * c1.y);
+}
+
 /// Largest |cosine| allowed between two basis axes of a matrix taken as
-/// TRS: 1e-3 is about 0.06 degrees off square, far above the float
-/// round-off of composing, inverting and multiplying TRS matrices, and far
-/// below the shear a non-uniformly scaled parent puts on a rotated child.
+/// TRS, and largest change of one between two matrices taken to shear alike:
+/// 1e-3 is about 0.06 degrees off square, far above the float round-off of
+/// composing, inverting and multiplying TRS matrices, and far below the
+/// shear a non-uniformly scaled parent puts on a rotated child.
 inline constexpr float kTrsShearTolerance = 1.0e-3F;
+
+/// The cosines of the angles between a matrix's basis axes: x to y, x to z
+/// and y to z. All zero for a basis that does not shear, and unchanged by
+/// turning or sizing the whole; an axis of no length gives zeros.
+inline Vec3 axis_cosines(const Mat4 &value) noexcept {
+  Vec3 axes[3];
+  for (std::size_t i = 0U; i < 3U; ++i) {
+    const Vec4 &column = value.columns[i];
+    const Vec3 axis(column.x, column.y, column.z);
+    axes[i] = div(axis, length(axis));
+  }
+  return Vec3(dot(axes[0], axes[1]), dot(axes[0], axes[2]),
+              dot(axes[1], axes[2]));
+}
+
+/// Whether two bases shear alike, by their axis_cosines.
+inline bool same_shear(const Vec3 &lhs, const Vec3 &rhs) noexcept {
+  const Vec3 change = sub(lhs, rhs);
+  return (std::fabs(change.x) <= kTrsShearTolerance) &&
+         (std::fabs(change.y) <= kTrsShearTolerance) &&
+         (std::fabs(change.z) <= kTrsShearTolerance);
+}
 
 /// Smallest basis length taken as a scale; below it the matrix is
 /// singular for TRS purposes.
@@ -79,22 +115,12 @@ inline bool decompose_trs(const Mat4 &value, Vec3 *outTranslation,
     rotationOnly.columns[column].z /= axisScale;
   }
 
-  Vec4 &c0 = rotationOnly.columns[0];
-  Vec4 &c1 = rotationOnly.columns[1];
-  Vec4 &c2 = rotationOnly.columns[2];
-  const float dot01 = (c0.x * c1.x) + (c0.y * c1.y) + (c0.z * c1.z);
-  const float dot02 = (c0.x * c2.x) + (c0.y * c2.y) + (c0.z * c2.z);
-  const float dot12 = (c1.x * c2.x) + (c1.y * c2.y) + (c1.z * c2.z);
-  if ((std::fabs(dot01) > kTrsShearTolerance) ||
-      (std::fabs(dot02) > kTrsShearTolerance) ||
-      (std::fabs(dot12) > kTrsShearTolerance)) {
+  if (!same_shear(axis_cosines(rotationOnly), Vec3())) {
     return false;
   }
 
-  const float determinant = c0.x * (c1.y * c2.z - c1.z * c2.y) -
-                            c1.x * (c0.y * c2.z - c0.z * c2.y) +
-                            c2.x * (c0.y * c1.z - c0.z * c1.y);
-  if (determinant < 0.0F) {
+  if (basis_determinant(rotationOnly) < 0.0F) {
+    Vec4 &c2 = rotationOnly.columns[2];
     scale.z = -scale.z;
     c2.x = -c2.x;
     c2.y = -c2.y;
@@ -136,6 +162,57 @@ inline bool basis_rotation(const Mat4 &value, Quat *outRotation) noexcept {
                    Vec4(0.0F, 0.0F, 0.0F, 1.0F));
   *outRotation = normalize(from_mat4(frame));
   return true;
+}
+
+/// Whether two matrices have the same basis, to the bit but for the sign of
+/// a zero.
+inline bool same_basis(const Mat4 &lhs, const Mat4 &rhs) noexcept {
+  bool same = true;
+  for (std::size_t axis = 0U; axis < 3U; ++axis) {
+    const Vec4 &a = lhs.columns[axis];
+    const Vec4 &b = rhs.columns[axis];
+    same = same && (a.x == b.x) && (a.y == b.y) && (a.z == b.z) && (a.w == b.w);
+  }
+  return same;
+}
+
+/// An object's model matrix `alpha`, 0 to 1, of the way from `from` to `to`,
+/// its matrices a moment apart: `from` and `to` themselves at the ends, to
+/// within float rounding, whatever a stretched or mirrored parent made of
+/// them. The place blends linearly, and a basis both share is kept to the
+/// bit. Where the basis turns as a whole, sheared or not, it goes along the
+/// arc between the two rotations and its scale blends linearly, so what turns
+/// keeps its shape. Where the shear changes, as for a child that turns under
+/// a stretched parent, the axes blend linearly, which for a turn of h radians
+/// is off by h * h / 8 of their length at most. Between a shape and its
+/// mirror image lies a flat one, so there the basis is `to`'s all along.
+/// Affine matrices only.
+inline Mat4 interpolate_transform(const Mat4 &from, const Mat4 &to,
+                                  float alpha) noexcept {
+  Mat4 result = to;
+  result.columns[3] = lerp(from.columns[3], to.columns[3], alpha);
+  if (same_basis(from, to) ||
+      ((basis_determinant(from) * basis_determinant(to)) < 0.0F)) {
+    return result;
+  }
+  // The rotations to take out before the axes blend: none unless both ends
+  // shear alike, and none from a flattened basis, which has no rotation.
+  Quat turnFrom{};
+  Quat turnTo{};
+  if (!same_shear(axis_cosines(from), axis_cosines(to)) ||
+      !basis_rotation(from, &turnFrom) || !basis_rotation(to, &turnTo)) {
+    turnFrom = Quat();
+    turnTo = Quat();
+  }
+  const Mat4 unturnFrom = transpose(to_mat4(turnFrom));
+  const Mat4 unturnTo = transpose(to_mat4(turnTo));
+  const Mat4 turn = to_mat4(slerp(turnFrom, turnTo, alpha));
+  for (std::size_t axis = 0U; axis < 3U; ++axis) {
+    result.columns[axis] =
+        mul(turn, lerp(mul(unturnFrom, from.columns[axis]),
+                       mul(unturnTo, to.columns[axis]), alpha));
+  }
+  return result;
 }
 
 /// Right-handed view matrix looking from eye toward target.
