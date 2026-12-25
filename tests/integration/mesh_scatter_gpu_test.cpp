@@ -329,11 +329,9 @@ double panel_red(const CapturedFrame &frame) noexcept {
 /// and the camera (#1260). The capture's two metres square holds some 500
 /// of the instances, which cover nearly all of it, but on average 11 of
 /// the first kMeshScatterCpuInstances, the most the draw commands carry,
-/// which leave most of it on the white floor. The panel shows a single
-/// texel of the capture (the built-in meshes carry no texture
-/// coordinates), red with this seed only when the capture drew the set;
-/// and the set draws twice a frame, once for the camera and once for the
-/// capture.
+/// which leave most of it on the white floor. So the middle of the panel is
+/// red with this seed only when the capture drew the set; and the set draws
+/// twice a frame, once for the camera and once for the capture.
 int check_capture_sets(engine::EnginePipeline &pipeline, World &world,
                        engine::runtime::MeshScatterComponent &scatter) {
   scatter.count = 100000U;
