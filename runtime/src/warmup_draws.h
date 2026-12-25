@@ -24,9 +24,10 @@ public:
   /// Empties both lists.
   void clear() noexcept;
   /// Adds the draws of `sample`'s kind, `mesh` being the mesh it names: its
-  /// box scaled to a metre across at the world's origin, moved a little
-  /// since the frame before, so the velocity pass draws it. A posed kind
-  /// takes skin palette 0. False, adding nothing, once kMaxKinds are in.
+  /// box scaled to a metre across at the world's origin, mirrored for a
+  /// mirrored kind, moved a little since the frame before, so the velocity
+  /// pass draws it. A posed kind takes skin palette 0. False, adding nothing,
+  /// once kMaxKinds are in.
   bool add(const DrawKindSample &sample,
            const renderer::GpuMesh &mesh) noexcept;
 

@@ -4,6 +4,7 @@
 // depth and layers.
 
 #include "decal_pass.h"
+#include "front_face.h"
 #include "pass_target.h"
 #include "target_formats.h"
 
@@ -13,6 +14,7 @@
 
 #include "engine/core/logging.h"
 #include "engine/math/mat4.h"
+#include "engine/math/transform.h"
 #include "engine/renderer/gpu_profiler.h"
 #include "engine/renderer/pass_resources.h"
 #include "engine/renderer/texture_loader.h"
@@ -132,6 +134,7 @@ void draw_decal(FrameFlushContext &ctx, const DecalPassResources &pass,
                            static_cast<float>(decal.layers >> 16U),
                            textured ? 1.0F : 0.0F, 0.0F};
   dev->set_param_vec4(pass.params, params);
+  const FrontFaceScope frontFace(dev, math::mirrors(decal.boxToWorld));
   dev->draw_indexed(pass.box, 0, kBoxIndexCount);
   ++ctx.frameStats.drawCalls;
   ++ctx.frameStats.decalDraws;

@@ -2,6 +2,8 @@
 
 #include "draw_kind.h"
 
+#include <limits>
+
 #include "engine/renderer/texture_handle.h"
 
 namespace engine::runtime {
@@ -11,12 +13,14 @@ namespace {
 /// The program id takes the low bits, as many as a draw key gives it, and
 /// each property of draw_kind one of the bits above them.
 constexpr unsigned int kProgramBits = 7U;
-constexpr unsigned int kProperties = 8U;
+constexpr unsigned int kProperties = 9U;
 static_assert((std::size_t{1} << kProgramBits) == renderer::kMaxShadingPrograms,
               "a kind holds every program id");
 static_assert((std::size_t{1} << (kProgramBits + kProperties)) ==
                   kDrawKindCount,
               "a kind holds its program id and its properties");
+static_assert((kDrawKindCount - 1U) <= std::numeric_limits<DrawKind>::max(),
+              "a DrawKind holds every kind");
 
 /// Whether the passes discard fragments of `material` against its opacity
 /// texture, which takes other programs than a whole surface does.
@@ -37,7 +41,8 @@ DrawKind draw_kind(const renderer::Material &material,
       mesh.hasSkin,
       mesh.indexCount > 0U,
       mesh.hasSkin && use.posed,
-      use.overlay};
+      use.overlay,
+      use.mirrored};
   std::uint32_t kind = renderer::material_program_id(material);
   unsigned int bit = kProgramBits;
   for (const bool property : properties) {

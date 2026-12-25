@@ -55,7 +55,7 @@ void draw_overlay(const FrameFlushContext &ctx,
   dev->bind_texture_slot(kAlbedoUnit,
                          textured ? albedo : ctx.backend.fallbackTexture2D);
   dev->set_param_i32(pass.albedoMap, static_cast<int>(kAlbedoUnit));
-  static_cast<void>(draw_mesh_section(dev, mesh, command.section));
+  static_cast<void>(draw_mesh_section(dev, mesh, command));
 }
 
 } // namespace

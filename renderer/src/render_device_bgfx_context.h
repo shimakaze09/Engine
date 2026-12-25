@@ -264,6 +264,7 @@ struct BgfxDeviceContext final {
   std::size_t liveStagingBlocks = 0U;
 #endif
   RenderState currentState{};
+  FrontFace frontFace = FrontFace::CounterClockwise;
   std::uint32_t currentProgram = 0U;
   std::uint16_t currentView = 0U;
   std::uint16_t viewsUsed = 0U;
@@ -350,11 +351,11 @@ bool view_accepts_draws(const char *what) noexcept;
 BgfxProgramRecord *draw_program_record() noexcept;
 
 /// Adds the pipeline key (pipeline_key.h) of a draw reading `vertexInput`
-/// as `topology`, with the bound program, render state and target, to the
-/// frame's distinct keys; past kMaxFramePipelineKeys it adds nothing.
-/// Render state entries (render_device_bgfx_state.cpp).
-void record_draw_pipeline(std::uint64_t vertexInput,
-                          PrimitiveTopology topology) noexcept;
+/// as `topology` and submitted with `state`, with the bound program and
+/// target, to the frame's distinct keys; past kMaxFramePipelineKeys it adds
+/// nothing. Render state entries (render_device_bgfx_state.cpp).
+void record_draw_pipeline(std::uint64_t vertexInput, PrimitiveTopology topology,
+                          const RenderState &state) noexcept;
 
 /// Applies the bound storage units for the next submit of `program`;
 /// false, with the drop recorded, when a unit is stale or collides with

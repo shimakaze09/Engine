@@ -59,12 +59,9 @@ bool read_poses(engine::runtime::Entity body, Poses *out) noexcept {
     return false;
   }
   out->currentX = current->position.x;
-  engine::math::Vec3 previousPosition{};
-  engine::math::Quat previousRotation{};
-  engine::math::Vec3 previousScale{};
-  out->historyValid = g_world->get_previous_world_trs(
-      body, &previousPosition, &previousRotation, &previousScale);
-  out->previousX = previousPosition.x;
+  const engine::math::Mat4 *previous = g_world->get_previous_world_matrix(body);
+  out->historyValid = (previous != nullptr);
+  out->previousX = out->historyValid ? previous->columns[3].x : 0.0F;
   return true;
 }
 

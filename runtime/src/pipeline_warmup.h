@@ -4,7 +4,7 @@
 // waits: a stall each time something new comes into view. So one draw of
 // every kind the World holds (draw_kind_scan.h) goes, once, through the
 // renderer's Warmup view, which runs the passes the Game view does into
-// targets nobody sees, and one particle of each blend mode and a decal go
+// targets nobody sees, and one particle of each blend mode and two decals go
 // ahead of them all, since those come and go while a game plays.
 
 #pragma once

@@ -140,6 +140,7 @@ InstanceCullDraw cull_draw(const InstanceSetSlot &slot,
   draw.section.indexCount = mesh.indexCount;
   draw.boundsCenter = mesh.boundsCenter;
   draw.boundsHalfExtents = mesh.boundsHalfExtents;
+  draw.mirrored = set.mirrored;
   return draw;
 }
 

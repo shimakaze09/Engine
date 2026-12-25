@@ -50,7 +50,7 @@ struct GBufferDraw final {
 void draw_mesh(const RenderDevice *dev, const GpuMesh &mesh,
                const DrawCommand &command, RendererFrameStats &stats) noexcept {
   ++stats.drawCalls;
-  stats.triangleCount += draw_mesh_section(dev, mesh, command.section);
+  stats.triangleCount += draw_mesh_section(dev, mesh, command);
 }
 
 /// Uploads what every draw of the view shares to the bound `program`: the
@@ -174,8 +174,7 @@ bool draw_batch_instanced(GBufferDraw &draw, const StaticMeshBatch &batch,
   RendererFrameStats &stats = draw.ctx.frameStats;
   ++stats.drawCalls;
   stats.triangleCount += draw_mesh_section_instanced(
-      dev, mesh, draw.ctx.commandBufferView.data[batch.first].section,
-      batch.count);
+      dev, mesh, draw.ctx.commandBufferView.data[batch.first], batch.count);
   dev->bind_program(pass.base.program);
   return true;
 }

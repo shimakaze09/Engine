@@ -265,6 +265,8 @@ void test_null_device(TestContext &t) {
   fill_null_render_device(&device);
   t.check(device.caps.stencil && (device.set_scissor != nullptr),
           "the null device reports stencil and fills set_scissor");
+  t.check(device.set_front_face != nullptr,
+          "and set_front_face, which a mirrored draw calls");
 }
 
 /// Headless runs take no path that no drawing device takes: every optional

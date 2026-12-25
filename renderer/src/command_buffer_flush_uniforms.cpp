@@ -754,7 +754,7 @@ void draw_forward_command(const ForwardDrawProgram &program,
   dev->set_param_mat3(program.normalMatrix, normalMatrix);
 
   ++frameStats->drawCalls;
-  frameStats->triangleCount += draw_mesh_section(dev, mesh, command.section);
+  frameStats->triangleCount += draw_mesh_section(dev, mesh, command);
   if (skinned != kInvalidDeviceProgram) {
     dev->bind_program(shading_program(programs, programId));
   }

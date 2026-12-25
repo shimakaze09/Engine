@@ -94,32 +94,22 @@ void World::snapshot_world_transform_history() noexcept {
   for (std::size_t i = 0U; i < count; ++i) {
     const std::uint32_t index = entities[i].index;
     WorldTransformHistoryEntry &entry = m_worldTransformHistory[index];
-    entry.position = transforms[i].position;
-    entry.rotation = transforms[i].rotation;
-    entry.scale = transforms[i].scale;
+    entry.matrix = transforms[i].matrix;
     entry.generation = entities[i].generation;
     entry.epoch = m_worldTransformHistoryEpoch;
   }
 }
 
-bool World::get_previous_world_trs(Entity entity, math::Vec3 *outPosition,
-                                   math::Quat *outRotation,
-                                   math::Vec3 *outScale) const noexcept {
-  if ((outPosition == nullptr) || (outRotation == nullptr) ||
-      (outScale == nullptr) || (entity.index == 0U) ||
-      (entity.index > kMaxEntities)) {
-    return false;
+const math::Mat4 *
+World::get_previous_world_matrix(Entity entity) const noexcept {
+  if ((entity.index == 0U) || (entity.index > kMaxEntities)) {
+    return nullptr;
   }
   const WorldTransformHistoryEntry &entry =
       m_worldTransformHistory[entity.index];
-  if ((entry.epoch != m_worldTransformHistoryEpoch) ||
-      (entry.generation != entity.generation)) {
-    return false;
-  }
-  *outPosition = entry.position;
-  *outRotation = entry.rotation;
-  *outScale = entry.scale;
-  return true;
+  const bool matches = (entry.epoch == m_worldTransformHistoryEpoch) &&
+                       (entry.generation == entity.generation);
+  return matches ? &entry.matrix : nullptr;
 }
 
 void World::clear_world_transform_history() noexcept {

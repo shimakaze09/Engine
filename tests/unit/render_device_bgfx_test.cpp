@@ -29,6 +29,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "engine/core/vfs.h"
@@ -1090,6 +1091,47 @@ void test_cooked_programs(TestContext &t) {
   present_render_device();
 }
 
+/// How many pipelines a frame of these draws of `geometry` uses, each with
+/// the bound program, culling one side while front faces wind one way. The
+/// way they wind is set before the state, which must leave it as it is.
+std::uint32_t culled_draw_pipelines(
+    const RenderDevice *dev, DeviceGeometryHandle geometry,
+    std::initializer_list<std::pair<CullMode, FrontFace>> draws) {
+  for (const auto &[cull, face] : draws) {
+    dev->set_front_face(face);
+    dev->apply_render_state(
+        RenderState{DepthTest::Disabled, false, BlendMode::Disabled, cull});
+    dev->draw(geometry, PrimitiveTopology::Triangles, 0, 3);
+  }
+  dev->set_front_face(FrontFace::CounterClockwise);
+  present_render_device();
+  return dev->debug_stats().framePipelines;
+}
+
+/// Culling a side while front faces wind clockwise is culling the other
+/// while they wind counter-clockwise, down to the pipeline.
+void check_front_face_pipelines(TestContext &t, const RenderDevice *dev,
+                                DeviceGeometryHandle geometry) {
+  constexpr FrontFace kUsual = FrontFace::CounterClockwise;
+  constexpr FrontFace kTurned = FrontFace::Clockwise;
+  t.check(culled_draw_pipelines(
+              dev, geometry,
+              {{CullMode::Back, kUsual}, {CullMode::Back, kTurned}}) == 2U,
+          "turned front faces cull another side of the triangles");
+  t.check(culled_draw_pipelines(
+              dev, geometry,
+              {{CullMode::Back, kUsual}, {CullMode::Front, kTurned}}) == 1U,
+          "which is the side their back is on");
+  t.check(culled_draw_pipelines(
+              dev, geometry,
+              {{CullMode::Front, kUsual}, {CullMode::Back, kTurned}}) == 1U,
+          "either way round");
+  t.check(culled_draw_pipelines(
+              dev, geometry,
+              {{CullMode::None, kUsual}, {CullMode::None, kTurned}}) == 1U,
+          "and a draw that culls nothing is the same");
+}
+
 /// The device counts the distinct pipeline keys a frame's draws used: a
 /// repeated draw adds none; another render state, topology or target
 /// format adds one; and the count restarts with each frame.
@@ -1150,6 +1192,8 @@ void test_frame_pipelines(TestContext &t) {
   present_render_device();
   t.check(dev->debug_stats().framePipelines == 0U,
           "a frame without draws used no pipelines");
+  dev->bind_program(program);
+  check_front_face_pipelines(t, dev, geometry);
 
   dev->bind_program(kInvalidDeviceProgram);
   dev->destroy_render_target(target);

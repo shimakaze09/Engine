@@ -1,12 +1,12 @@
 // Pins when the pipeline warm-up draws and what (pipeline_warmup.h), frame
 // by frame, with the World, the job graph and the scan the runtime uses and
 // stand-ins for the renderer's flush and the device: one of each effect
-// first and nothing else before them, then one kind of draw a frame until
-// the World holds no other, several a frame of a World looked at whole
-// while it hurries, all of it again when the passes change, again a few
-// times what the device dropped, and nothing on a frame that loses its
-// off-screen work or has too few passes left, on a device that draws nothing
-// or while the cvar is off.
+// first, a mirrored decal among them, and nothing else before them, then one
+// kind of draw a frame until the World holds no other, several a frame of a
+// World looked at whole while it hurries, all of it again when the passes
+// change, again a few times what the device dropped, and nothing on a frame
+// that loses its off-screen work or has too few passes left, on a device that
+// draws nothing or while the cvar is off.
 // The same with no worker, one and three beside the main thread, which the
 // scan then runs on.
 
@@ -16,6 +16,7 @@
 #include "engine/core/cvar.h"
 #include "engine/core/job_system.h"
 #include "engine/core/logging.h"
+#include "engine/math/transform.h"
 #include "engine/math/world_component_types.h"
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/render_device.h"
@@ -66,6 +67,15 @@ meshes_of(const engine::renderer::CommandBufferView &view) {
   return meshes;
 }
 
+/// Whether a view draws one of each effect: a particle of both blend modes, a
+/// decal and a mirrored one.
+bool draws_effects(const engine::renderer::RenderViewDesc &view) {
+  return (view.particles != nullptr) && (view.particles->batchCount == 2U) &&
+         (view.decals != nullptr) && (view.decals->count == 2U) &&
+         !engine::math::mirrors(view.decals->decals[0].boxToWorld) &&
+         engine::math::mirrors(view.decals->decals[1].boxToWorld);
+}
+
 } // namespace
 
 namespace engine::renderer {
@@ -76,9 +86,7 @@ void flush_renderer_view(const RenderViewDesc &view, CommandBufferView commands,
                          CommandBufferView auxiliary) noexcept {
   Flush flush{};
   flush.view = view.id;
-  flush.effects = (view.particles != nullptr) &&
-                  (view.particles->batchCount == 2U) &&
-                  (view.decals != nullptr) && (view.decals->count == 1U);
+  flush.effects = draws_effects(view);
   flush.bothLightsShadowed =
       (lights.spotLightCount == 1U) && lights.spotLights[0].castShadow &&
       (lights.pointLightCount == 1U) && lights.pointLights[0].castShadow;
@@ -196,7 +204,7 @@ void check_order(TestContext &test) {
   test.check((g_flushes[0].view == engine::renderer::RenderViewId::Warmup) &&
                  g_flushes[0].effects && g_flushes[0].scene.empty() &&
                  g_flushes[0].overlay.empty(),
-             "both blend modes of particles and a decal, before any kind");
+             "both blend modes of particles and two decals, before any kind");
   test.check(!warmup.settled() && (warmup.kinds_ready() == 0U),
              "nothing is ready before the World was looked at");
   test.check(run_frame(stage, warmup) && (g_flushes.size() == 2U) &&

@@ -1051,6 +1051,11 @@ names only label the bits, and the Inspector's Render Layers and Culling
 Mask menus list the layers by them (`engine_unit_project_document`,
 `engine_unit_editor_project_settings`).
 
+An object whose Scale is negative on one axis, or on all three, is drawn
+as its mirror image, its shadow with it, and so is what stands under it
+in the Entities panel: a mesh, a Mesh Scatter, a Decal
+(`engine_integration_mirrored_draw_gpu`).
+
 A camera's **Overlay Layers**, none by default, are drawn over its
 finished image instead of into the scene, after exposure, the display
 transform and FXAA, as Unity's Render Objects after post-processing are:

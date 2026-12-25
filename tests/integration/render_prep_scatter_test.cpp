@@ -2,18 +2,18 @@
 // pipeline (#1260): one draw per instance the camera sees, each placed by
 // its entity's transform times mesh_scatter_instance_matrix, carrying the
 // scatter's layers and shadow settings; the first kMeshScatterCpuInstances
-// instances at most; instances outside the view culled one by one; and an
+// instances at most; instances outside the view culled one by one; an
 // off-screen scatter's instances kept for the directional shadow sweep
-// that reaches them.
+// that reaches them; and a mirrored entity's instances mirrored.
 //
 // With the frame's GPU instance sets (SceneInstanceSets) given to render
 // prep, a scatter in a set keeps no camera draw but keeps its shadow
 // casters, each marked kPassSetInstance so the directional cascades that
 // draw the set skip it, and the set casts as the scatter does; the set holds
 // every instance in world space, its content hash holds while nothing moves and
-// changes when the scatter does; a scatter whose material is not physically
-// based and opaque stays with render prep; and with sets disabled the list is
-// empty.
+// changes when the scatter does; a set says whether its entity mirrors it; a
+// scatter whose material is not physically based and opaque stays with render
+// prep; and with sets disabled the list is empty.
 
 #include "../render_prep_harness.h"
 #include "engine/core/job_system.h"
@@ -261,6 +261,56 @@ int check_sets(Scene &scene, rt::SceneInstanceSets &sets, Entity wideEntity,
   return failures;
 }
 
+/// Whether `entity` has draws in `view` and each is a mirror image or none.
+bool draws_are_mirrored(const renderer::CommandBufferView &view, Entity entity,
+                        bool mirrored) noexcept {
+  bool alike = count_of(view, entity) > 0U;
+  for (std::uint32_t i = 0U; i < view.count; ++i) {
+    if (view.data[i].entity == entity.index) {
+      alike = alike && (view.data[i].mirrored == mirrored);
+    }
+  }
+  return alike;
+}
+
+/// Two scatters alike, the second on an entity that mirrors: its instances,
+/// drawn one by one or as a set, are the mirror images.
+int check_mirrored_scatter(engine::content::AssetId mesh, Scene &scene,
+                           rt::SceneInstanceSets &sets) noexcept {
+  scene.world->reset_all_entities();
+  MeshScatterComponent scatter{};
+  scatter.meshAssetId = mesh;
+  scatter.count = 8U;
+  scatter.size = Vec3(2.0F, 0.0F, 2.0F);
+  const Entity plain =
+      add_scatter(*scene.world, Vec3(-2.0F, 0.0F, 0.0F), scatter);
+  const Entity mirrored =
+      add_scatter(*scene.world, Vec3(2.0F, 0.0F, 0.0F), scatter);
+  rt::Transform transform{};
+  if ((plain == rt::kInvalidEntity) || (mirrored == rt::kInvalidEntity) ||
+      !scene.world->get_transform(mirrored, &transform)) {
+    return check(false, "two scatters to compare");
+  }
+  transform.scale.x = -1.0F;
+  if (!scene.world->add_transform(mirrored, transform) || !prepare(scene)) {
+    return check(false, "a mirrored scatter to draw");
+  }
+  int failures =
+      check(draws_are_mirrored(scene.main->view(), plain, false) &&
+                draws_are_mirrored(scene.main->view(), mirrored, true),
+            "a mirrored entity's instances draw mirrored, the others do not");
+  sets.collect(*scene.world, scene.database.get(), 1.0F, true);
+  const renderer::InstanceSetList &list = sets.draw_list();
+  bool told = list.count == 2U;
+  for (std::size_t i = 0U; i < list.count; ++i) {
+    const bool second =
+        static_cast<std::uint32_t>(list.sets[i].key) == mirrored.index;
+    told = told && (list.sets[i].mirrored == second);
+  }
+  failures += check(told, "and so does its set");
+  return failures;
+}
+
 } // namespace
 
 int main() {
@@ -338,6 +388,8 @@ int main() {
                                                   rt::SceneInstanceSets());
   failures +=
       (sets != nullptr) ? check_sets(scene, *sets, wideEntity, wide) : 1;
+  failures +=
+      (sets != nullptr) ? check_mirrored_scatter(mesh, scene, *sets) : 1;
   engine::core::shutdown_job_system();
   return (failures == 0) ? 0 : 10;
 }

@@ -161,7 +161,7 @@ void draw_moved(const RenderDevice *dev, const VelocityProgram &program,
                       &frame.inverseProjection.columns[0].x);
   dev->set_param_vec4(program.texel, frame.texel);
   dev->set_param_i32(program.depthSampler, static_cast<int>(kDepthUnit));
-  static_cast<void>(draw_mesh_section(dev, mesh, command.section));
+  static_cast<void>(draw_mesh_section(dev, mesh, command));
 }
 
 /// What the view drew its previous frame with.

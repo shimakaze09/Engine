@@ -98,6 +98,7 @@ void null_destroy_render_target(RenderTargetHandle) noexcept {}
 void null_bind_render_target(RenderTargetHandle) noexcept {}
 
 void null_apply_render_state(const RenderState &) noexcept {}
+void null_set_front_face(FrontFace) noexcept {}
 void null_set_viewport(std::int32_t, std::int32_t, std::int32_t,
                        std::int32_t) noexcept {}
 void null_set_scissor(const ScissorRect &) noexcept {}
@@ -169,6 +170,7 @@ void fill_null_state_entries(RenderDevice *device) noexcept {
   // headless runs take the paths a stencil-capable device takes.
   device->caps.stencil = true;
   device->apply_render_state = &null_apply_render_state;
+  device->set_front_face = &null_set_front_face;
   device->set_viewport = &null_set_viewport;
   device->set_scissor = &null_set_scissor;
   device->clear = &null_clear;

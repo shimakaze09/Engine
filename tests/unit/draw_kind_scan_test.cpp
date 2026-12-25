@@ -124,6 +124,9 @@ void check_other_kinds(TestContext &test) {
   draw = plain_draw();
   draw.use.overlay = true;
   check_new("an overlay is a kind of its own", draw);
+  draw = plain_draw();
+  draw.use.mirrored = true;
+  check_new("a mirrored draw is a kind of its own", draw);
 }
 
 /// One frame's look at `entities` of the World's entities, in the phase the
@@ -318,6 +321,70 @@ void check_other_components(TestContext &test) {
   test.check(samples[3].use.overlay, "a mesh on an overlay layer is one");
 }
 
+/// Adds one mesh, one scatter and one level of foliage to an entity turned
+/// about under `parent`, or under none, with `scale`; false when one does
+/// not fit.
+bool add_drawing_child(const DrawKindStage &stage, Entity parent,
+                       const engine::math::Vec3 &scale,
+                       const std::vector<AssetId> &meshes) {
+  World &world = *stage.world;
+  engine::runtime::Transform transform{};
+  transform.rotation = engine::math::Quat(0.0F, 0.38268343F, 0.0F, 0.92387953F);
+  transform.scale = scale;
+  transform.parentId = world.persistent_id(parent);
+  const Entity entity = world.create_scene_object(transform);
+  MeshComponent mesh{};
+  mesh.meshAssetId = meshes[0];
+  engine::runtime::MeshScatterComponent scatter{};
+  scatter.meshAssetId = meshes[1];
+  engine::runtime::FoliagePatchComponent foliage{};
+  foliage.meshAssetIds[0] = meshes[2];
+  foliage.instanceCount = 1U;
+  return world.add_mesh_component(entity, mesh) &&
+         world.add_mesh_scatter(entity, scatter) &&
+         world.add_foliage_patch_component(entity, foliage);
+}
+
+/// The matrix the scene composes for an entity says whether what it draws is
+/// mirrored: its own scale does it, and so does a parent's, and one of each
+/// undo each other.
+void check_mirrored(TestContext &test) {
+  const DrawKindStage stage{};
+  if (!stage.ready()) {
+    test.fail("a stage for the mirrored entities");
+    return;
+  }
+  const std::vector<AssetId> meshes = stage.add_variants(3U);
+  const engine::math::Vec3 plain(1.0F, 1.0F, 1.0F);
+  const engine::math::Vec3 mirroring(1.0F, 1.0F, -2.0F);
+  engine::runtime::Transform mirror{};
+  mirror.scale = mirroring;
+  const Entity parent = stage.world->create_scene_object(mirror);
+  DrawKindScan scan{};
+  bool built = (parent != engine::runtime::kInvalidEntity) &&
+               add_drawing_child(stage, parent, mirroring, meshes);
+  look(stage, scan, 8U);
+  const auto count_mirrored = [&scan]() {
+    const auto samples = scan.samples();
+    return std::count_if(
+        samples.begin(), samples.end(),
+        [](const DrawKindSample &sample) { return sample.use.mirrored; });
+  };
+  test.check(built && (scan.samples().size() == 3U) && (count_mirrored() == 0),
+             "a mirrored child of a mirrored parent draws as it was made");
+  built = add_drawing_child(stage, parent, plain, meshes);
+  look(stage, scan, 8U);
+  test.check(built && (scan.samples().size() == 6U) && (count_mirrored() == 3),
+             "a plain child's mesh, scatter and foliage draw mirrored");
+  scan.forget_all();
+  stage.world->reset_all_entities();
+  built = add_drawing_child(stage, engine::runtime::kInvalidEntity, mirroring,
+                            meshes);
+  look(stage, scan, 8U);
+  test.check(built && (scan.samples().size() == 3U) && (count_mirrored() == 3),
+             "and so do a mirrored entity's without a parent");
+}
+
 void check_loading_mesh(TestContext &test) {
   const DrawKindStage stage{};
   if (!stage.ready()) {
@@ -442,6 +509,7 @@ int main() {
   check_sections(test);
   check_poses(test);
   check_other_components(test);
+  check_mirrored(test);
   check_loading_mesh(test);
   check_full_list(test);
   check_replaced_world(test);

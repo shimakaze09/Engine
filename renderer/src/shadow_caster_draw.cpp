@@ -213,7 +213,7 @@ std::uint32_t draw_shadow_caster(ShadowPrograms &programs,
   if (program.opacityMask.valid()) {
     upload_mask(dev, program, command.material, mask);
   }
-  const std::uint32_t triangles = draw_mesh_section(dev, mesh, command.section);
+  const std::uint32_t triangles = draw_mesh_section(dev, mesh, command);
   if (!plain) {
     dev->bind_program(family.plain.program);
   }

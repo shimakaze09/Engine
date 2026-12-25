@@ -49,10 +49,8 @@ struct DrawKey final {
   std::uint64_t value = 0U;
 };
 
-// The layout above, once. Render prep composes a key from these, the
-// builder sorts by them, and the flush partitions draws by them; before
-// this the three sites each carried their own copy of the shifts and
-// masks, so a field could move in one and not the others.
+// The layout above, once: render prep composes a key from these, the
+// builder sorts by them, and the flush partitions draws by them.
 inline constexpr std::uint64_t kDrawKeyTransparentBit = 1ULL << 63U;
 inline constexpr unsigned int kDrawKeyShadingModelShift = 56U;
 inline constexpr std::uint64_t kDrawKeyShadingModelMask = 0x7FULL;
@@ -159,6 +157,10 @@ struct DrawCommand final {
   /// receiveShadows). Off, it is lit as if no caster stood between it and
   /// any light.
   bool receiveShadows = true;
+  /// Whether `modelMatrix` draws the mesh as its mirror image
+  /// (math::mirrors), whose front faces wind the other way round:
+  /// CommandBufferBuilder::submit sets it, and the draw tells the device.
+  bool mirrored = false;
   math::Mat4 modelMatrix = math::Mat4();
   /// The model matrix the view drew this draw with a frame before; read
   /// only under kPassVelocity.
@@ -193,7 +195,8 @@ public:
 
   /// Resets this object back to its reusable empty state.
   void reset() noexcept;
-  /// Submits work to the owning buffer or system.
+  /// Adds a copy of `command`, its `mirrored` worked out from its model
+  /// matrix; false, adding nothing, when the buffer is full.
   bool submit(const DrawCommand &command) noexcept;
   /// Sorts by DrawKey (opaque front-to-back, transparent back-to-front).
   void sort_by_key() noexcept;

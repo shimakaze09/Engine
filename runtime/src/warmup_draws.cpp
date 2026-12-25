@@ -19,14 +19,18 @@ namespace {
 constexpr float kStep = 0.01F;
 
 /// The matrix that brings `mesh`'s box to the origin, `offset` metres along
-/// x from it, a metre across its longest side.
-math::Mat4 fitted_matrix(const renderer::GpuMesh &mesh, float offset) noexcept {
+/// x from it, a metre across its longest side and, when `mirrored`, turned
+/// into its mirror image along x.
+math::Mat4 fitted_matrix(const renderer::GpuMesh &mesh, float offset,
+                         bool mirrored) noexcept {
   const math::Vec3 &half = mesh.boundsHalfExtents;
   const float across = 2.0F * std::max({half.x, half.y, half.z});
-  const float scale = (across > 0.0F) ? (1.0F / across) : 1.0F;
-  const math::Vec3 center = math::mul(mesh.boundsCenter, scale);
-  return math::compose_trs(math::sub(math::Vec3(offset, 0.0F, 0.0F), center),
-                           math::Quat(), math::Vec3(scale, scale, scale));
+  const float size = (across > 0.0F) ? (1.0F / across) : 1.0F;
+  const math::Vec3 scale(mirrored ? -size : size, size, size);
+  const math::Vec3 &center = mesh.boundsCenter;
+  const math::Vec3 position(offset - (center.x * scale.x),
+                            -(center.y * scale.y), -(center.z * scale.z));
+  return math::compose_trs(position, math::Quat(), scale);
 }
 
 renderer::DrawKey sort_key(const renderer::Material &material) noexcept {
@@ -59,8 +63,9 @@ bool WarmupDraws::add(const DrawKindSample &sample,
                       ? renderer::kPassOverlay
                       : static_cast<std::uint16_t>(renderer::kPassCamera |
                                                    renderer::kPassVelocity);
-  draw.modelMatrix = fitted_matrix(mesh, 0.0F);
-  draw.previousModelMatrix = fitted_matrix(mesh, kStep);
+  draw.mirrored = sample.use.mirrored;
+  draw.modelMatrix = fitted_matrix(mesh, 0.0F, draw.mirrored);
+  draw.previousModelMatrix = fitted_matrix(mesh, kStep, draw.mirrored);
   // Draws of another wind frequency never share a batch, and without wind
   // it changes nothing else: this one stays alone beside the two that pair.
   renderer::DrawCommand alone = draw;

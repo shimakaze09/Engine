@@ -118,8 +118,9 @@ constexpr std::uint32_t instance_list_elements(std::uint32_t views,
 /// the set (an Instances buffer of `instanceCount` instances), its lists
 /// (a GpuWords buffer of instance_list_elements(views, capacity)), its
 /// draws (an IndirectArgs buffer of a draw per view), the view the cull
-/// appends to and draws, the section's run of indices, and the mesh's
-/// local bounds every instance is culled by. `instanceCount` is at most
+/// appends to and draws, the section's run of indices, the mesh's local
+/// bounds every instance is culled by, and whether the instances are its
+/// mirror image (InstanceSetDraw::mirrored). `instanceCount` is at most
 /// `capacity`, which, the run and the first index each fit
 /// kMaxInstanceCullValue.
 struct InstanceCullDraw final {
@@ -133,6 +134,7 @@ struct InstanceCullDraw final {
   core::MeshAssetSection section{};
   math::Vec3 boundsCenter{};
   math::Vec3 boundsHalfExtents{};
+  bool mirrored = false;
 };
 
 /// Records the dispatch zeroing the `views` counters of a new set's
