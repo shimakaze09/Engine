@@ -2326,6 +2326,35 @@ def test_code_size_files():
                    "size: this checkout's engine files pass the gate")
 
 
+def test_code_size_unread():
+    """A file clang-tidy cannot read, or a compile database that names no
+    engine source, has no long functions to report either. The size gate
+    fails on both, and records neither as a tree whose functions all
+    shrank."""
+    script = str(TOOLS / "check_code_size.py")
+    recorded = {"files": {}, "functions": {
+        "core/src/big.cpp": {"big": {"lines": [90]}}}}
+    with tempfile.TemporaryDirectory() as tmp:
+        root = code_size_fixture(Path(tmp), 10, recorded)
+        baseline = root / "tools" / "code_size_baseline.json"
+        build = root / "build"
+        build.mkdir()
+        for name, said in (("core/src/big.cpp", "core/src/big.cpp"),
+                           ("elsewhere/other.cpp", "no engine source")):
+            (build / "compile_commands.json").write_text(json.dumps([
+                {"directory": str(build), "command": "c++ -c x.cpp",
+                 "file": str(root / name)}]), encoding="utf-8")
+            # Python knows none of clang-tidy's options and exits with an
+            # error, as clang-tidy does for a file it cannot parse.
+            code, out = run_captured([
+                script, "functions", "--root", str(root), "-p", str(build),
+                "--clang-tidy", sys.executable, "--update-baseline"])
+            check(code == 1 and said in out,
+                  f"size: an unread {name} fails and is named")
+            check(json.loads(baseline.read_text(encoding="utf-8")) == recorded,
+                  f"size: an unread {name} leaves the baseline alone")
+
+
 def test_code_size_functions():
     """The function half of the size gate, fed saved clang-tidy output: a
     header function reported by several translation units counts once,
@@ -2645,6 +2674,7 @@ def main():
     test_array_value_init_gate()
     test_code_size_files()
     test_code_size_functions()
+    test_code_size_unread()
     test_component_cycle_gate()
     test_product_reach_gate()
     test_vfs_bypass_gate()
