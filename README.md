@@ -1225,9 +1225,10 @@ leaves a trail (`engine_integration_taa_gpu`,
 `engine_integration_taa_deferred_gpu`, `engine_unit_taa_jitter`,
 `engine_integration_render_prep_motion`). An alpha-masked surface draws
 its velocity through its mask, so its cut-outs keep the motion of what is
-seen through them (`engine_integration_taa_masked_gpu`). Foliage swaying
-in the wind and a skinned mesh's change of pose carry no velocity of
-their own and rely on that clipping.
+seen through them (`engine_integration_taa_masked_gpu`). Foliage in the
+wind carries its sway's motion (`engine_integration_taa_foliage_gpu`). A
+skinned mesh's change of pose carries no velocity of its own and relies
+on that clipping.
 
 A rigid body has a type, as in Jolt, Unity and Godot:
 - **Dynamic** (the default): moved by gravity, forces and collisions.
@@ -1312,7 +1313,9 @@ engine.move_character(e, dx, dy, dz)` carries it by a displacement at once,
 sliding along walls, climbing steps no higher than the step offset (0.3 m by
 default), treating slopes steeper than the limit (45 degrees) as walls,
 keeping the skin width (0.02 m) between it and what it touches, and keeping
-a grounded character on the ground walking down. `collisions` holds
+a grounded character on the ground walking down. So a capsule that ends the
+skin width above its mesh's soles stands the mesh on the ground, as the
+sample's player does (`engine_integration_scene_footing`). `collisions` holds
 `engine.COLLIDED_BELOW`, `engine.COLLIDED_SIDES` and `engine.COLLIDED_ABOVE`
 bits, `ground` is what it stands on, and `engine.is_grounded(e)` reads the
 last move. It is not a rigid body: gravity, jumping and speed are the

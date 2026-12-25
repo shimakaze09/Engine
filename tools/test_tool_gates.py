@@ -1902,9 +1902,11 @@ def test_duplicate_primitive_gate():
         tap = "float d = texture2DLod(uShadowAtlas, uv, 0.0).r;\n"
         convention = ("#if BGFX_SHADER_LANGUAGE_GLSL\n"
                       "#define TO_NDC(d) ((d) * 2.0 - 1.0)\n#endif\n")
+        skinning = "mat4 skin = a_weight.x * uBones[int(a_indices.x)];\n"
         for name, owner, body in (
                 ("shadow_tap", "shadow_lookup.sh", tap),
-                ("convention", "depth_convention.sh", convention)):
+                ("convention", "depth_convention.sh", convention),
+                ("skinning", "skinning.sh", skinning)):
             check(run([script, "--root", case(
                 name, shaders + "a.fs.sc", body)]) != 0,
                   f"duplicate primitives: a stage's own copy ({name}) is a "
@@ -1918,10 +1920,12 @@ def test_duplicate_primitive_gate():
                   f"duplicate primitives: {owner} owns its lookup")
         check(run([script, "--root", case(
             "shader_user", shaders + "a.fs.sc",
+            "$input a_position, a_indices, a_weight\n"
             "#include \"shadow_lookup.sh\"\n"
             "float lit = compute_point_shadow(p, i);\n"
-            "vec2 uv = ENGINE_NDC_XY_TO_UV(ndc.xy);\n")]) == 0,
-              "duplicate primitives: a stage that includes the header passes")
+            "vec2 uv = ENGINE_NDC_XY_TO_UV(ndc.xy);\n"
+            "mat4 skin = SKIN_MATRIX(uBones);\n")]) == 0,
+              "duplicate primitives: a stage that includes the headers passes")
         check(run([script, "--root", case(
             "shell_script", "tools/ci/a.sh", convention + tap)]) == 0,
               "duplicate primitives: a shell script is no shader header")

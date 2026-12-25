@@ -633,6 +633,14 @@ SHADER_RULES: tuple[Rule, ...] = (
                  "engine_assets/shaders/bgfx/shadow_lookup.sh",
                  "engine_assets/shaders/bgfx/deferred_lighting.fs.sc"),
     ),
+    Rule(
+        name="the skinning of a vertex",
+        owner="engine_assets/shaders/bgfx/skinning.sh",
+        # Finding a joint by the vertex's indices is what a second copy does.
+        # Six stages did.
+        pattern=r"\ba_indices\s*[.\[]",
+        remedy="include skinning.sh and use SKIN_MATRIX and skinned",
+    ),
 )
 
 

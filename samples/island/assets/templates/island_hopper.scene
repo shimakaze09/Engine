@@ -482,7 +482,7 @@
       "persistentId": 20,
       "components": {
         "Transform": {
-          "position": [1.4, 0.1, 4.6],
+          "position": [1.4, 0, 4.6],
           "rotation": [0, 0, 0, 1],
           "scale": [1, 1, 1],
           "parentId": 0
@@ -989,7 +989,7 @@
       "persistentId": 40,
       "components": {
         "Transform": {
-          "position": [0, 0.15, 5],
+          "position": [0, 0, 5],
           "rotation": [0, 0, 0, 1],
           "scale": [1, 1, 1],
           "parentId": 0
@@ -997,7 +997,7 @@
         "Collider": {
           "shape": 2,
           "hullSource": 0,
-          "localPosition": [0, 0.95, 0],
+          "localPosition": [0, 0.92, 0],
           "localRotation": [0, 0, 0, 1],
           "halfExtents": [0.3, 0.6, 0.3],
           "restitution": 0.05,

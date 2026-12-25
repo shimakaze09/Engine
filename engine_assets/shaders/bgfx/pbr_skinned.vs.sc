@@ -1,17 +1,17 @@
 $input a_position, a_normal, a_texcoord0, a_texcoord1, a_color0, a_indices, a_weight
 $output v_worldpos, v_normal, v_texcoord0, v_texcoord1, v_color0
 
-// SKINNED forward vertex stage: four-joint linear-blend skinning from the
-// u_bones mat4 array (uploaded via set_param_mat4_array), then pbr.vs.sc's
-// non-instanced path incl. foliage wind. Cooked as pbr.vert's SKINNED
-// variant and linked to every shading model's fragment, so a Toon, Unlit or
-// transparent skinned surface is posed as the G-buffer and shadow passes
-// pose it; shaderc cannot guard $input lines, hence the separate source. The
-// palette has its own name rather than the G-buffer's uBones so the two
-// passes' upload caches never describe each other's value.
+// SKINNED forward vertex stage: posed from the u_bones palette (skinning.sh),
+// then pbr.vs.sc's non-instanced path incl. foliage wind. Cooked as pbr.vert's
+// SKINNED variant and linked to every shading model's fragment, so a Toon,
+// Unlit or transparent skinned surface is posed as the G-buffer and shadow
+// passes pose it; shaderc cannot guard $input lines, hence the separate
+// source. The palette has its own name rather than the G-buffer's uBones so
+// the two passes' upload caches never describe each other's value.
 
 #include <bgfx_shader.sh>
 #include "foliage_sway.sh"
+#include "skinning.sh"
 
 uniform mat4 u_modelMatrix;
 uniform mat4 u_mvp;
@@ -21,22 +21,14 @@ uniform vec4 u_time;                 // .x: seconds
 uniform vec4 uFoliageWindStrength;   // .x
 uniform vec4 uFoliageWindFrequency;  // .x
 uniform vec4 uFoliagePhase;          // .x
-uniform mat4 u_bones[128];
+uniform mat4 u_bones[SKIN_PALETTE_JOINTS];
 uniform vec4 uMeshStreams; // .x: the mesh carries vertex colours,
                             // .y: a second UV set
 
 void main() {
-    vec3 localPosition = a_position;
-    vec3 localNormal = a_normal;
-    float weightSum = dot(a_weight, vec4_splat(1.0));
-    if (weightSum > 0.0) {
-        mat4 skin = a_weight.x * u_bones[int(a_indices.x)] +
-                    a_weight.y * u_bones[int(a_indices.y)] +
-                    a_weight.z * u_bones[int(a_indices.z)] +
-                    a_weight.w * u_bones[int(a_indices.w)];
-        localPosition = mul(skin, vec4(a_position, 1.0)).xyz;
-        localNormal = mul(skin, vec4(a_normal, 0.0)).xyz;
-    }
+    mat4 skin = SKIN_MATRIX(u_bones);
+    vec3 localPosition = skinned(skin, a_weight, vec4(a_position, 1.0));
+    vec3 localNormal = skinned(skin, a_weight, vec4(a_normal, 0.0));
     vec4 worldPos = mul(u_modelMatrix, vec4(localPosition, 1.0));
     worldPos = foliage_sway(worldPos, a_position.y, uFoliageWindStrength.x,
                             uFoliageWindFrequency.x, u_time.x + uFoliagePhase.x);

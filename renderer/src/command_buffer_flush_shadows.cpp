@@ -112,19 +112,6 @@ void draw_reaching_casters(FrameFlushContext &ctx, ShadowPrograms &programs,
   });
 }
 
-/// Uploads the point light's position and far plane, which the point
-/// depth program measures each fragment's distance against.
-template <typename PointProgram>
-void upload_point_light(const RenderDevice *dev, const PointProgram &point,
-                        const math::Vec3 &position, float farPlane) noexcept {
-  if (point.lightPosLoc.valid()) {
-    dev->set_param_vec3(point.lightPosLoc, &position.x);
-  }
-  if (point.farPlaneLoc.valid()) {
-    dev->set_param_f32(point.farPlaneLoc, farPlane);
-  }
-}
-
 /// Binds `target`, sets the viewport to the square of `side` pixels at
 /// (x, y), and clears it to the far depth. `backCull` is the cull mode that
 /// drops the back faces of what is drawn into it.
@@ -170,7 +157,7 @@ place_cascades(FrameFlushContext &ctx) noexcept {
 /// and the view's list holds a set; null otherwise, and then their
 /// instances cast as draw commands.
 const InstanceSetResources *
-casting_sets(const FrameFlushContext &ctx, const ListedShadowProgram &listed,
+casting_sets(const FrameFlushContext &ctx, const ShadowCasterProgram &listed,
              const InstanceSetResources *drawnSets) noexcept {
   const InstanceSetList *list =
       (ctx.viewDesc != nullptr) ? ctx.viewDesc->instanceSets : nullptr;
@@ -181,21 +168,20 @@ casting_sets(const FrameFlushContext &ctx, const ListedShadowProgram &listed,
   return cast ? drawnSets : nullptr;
 }
 
-/// Draws shadow view `view`'s culled instance-set casters through `listed`,
-/// each with one indirect draw, `viewProjection` its light MVP; leaves
-/// `listed` bound.
-void draw_view_sets(FrameFlushContext &ctx, const ListedShadowProgram &listed,
-                    const InstanceSetResources &sets, std::uint32_t view,
-                    const math::Mat4 &viewProjection) noexcept {
+/// Draws shadow view `view`'s culled instance-set casters into the map
+/// begin_shadow_casters began, through `listed`, each with one indirect draw;
+/// leaves `listed` bound.
+void draw_view_sets(FrameFlushContext &ctx, const ShadowCasterProgram &listed,
+                    const InstanceSetResources &sets,
+                    std::uint32_t view) noexcept {
   const InstanceSetList *list = ctx.viewDesc->instanceSets;
   const RenderDevice *dev = ctx.dev;
   dev->bind_program(listed.program);
-  dev->set_param_mat4(listed.lightMvpLoc, &viewProjection.columns[0].x);
   for (std::size_t i = 0U; i < sets.storage->viewCount; ++i) {
     InstanceCullDraw draw{};
     const GpuMesh *mesh = lookup_gpu_mesh(ctx.registry, list->sets[i].mesh);
     if (instance_set_shadow_draw(sets, view, i, &draw) && (mesh != nullptr)) {
-      draw_listed_instances(dev, mesh->geometry, draw, listed.listLoc);
+      draw_listed_instances(dev, mesh->geometry, draw, listed.instanceList);
       ++ctx.frameStats.drawCalls;
       ++ctx.frameStats.instanceSetShadowDraws;
     }
@@ -215,10 +201,10 @@ bool draw_cascade(FrameFlushContext &ctx, ShadowPrograms &programs,
   const int resolution = shadow_cascade_resolution(c);
   const ShadowAtlasTile tile = shadow_atlas_tile(c, resolution);
   begin_shadow_tile(dev, atlas, tile.x, tile.y, resolution, CullMode::Back);
-  dev->bind_program(programs.depth.program);
   ShadowCasterPass pass{};
   pass.viewProjection = lightVP;
-  pass.baseProgram = programs.depth.program;
+  pass.timeSeconds = ctx.timeSeconds;
+  begin_shadow_casters(dev, programs.depth, pass);
   const math::Frustum frustum = cascade_caster_frustum(lightVP);
   const std::uint32_t mask = ctx.lights.directionalLights[0].layers;
   draw_reaching_casters(
@@ -230,9 +216,8 @@ bool draw_cascade(FrameFlushContext &ctx, ShadowPrograms &programs,
                shadow_caster_reaches(frustum, mesh, command);
       });
   if (sets != nullptr) {
-    draw_view_sets(ctx, programs.listed, *sets,
-                   kInstanceSetCascadeView + static_cast<std::uint32_t>(c),
-                   lightVP);
+    draw_view_sets(ctx, programs.depth.listed, *sets,
+                   kInstanceSetCascadeView + static_cast<std::uint32_t>(c));
   }
   dev->bind_program(kInvalidDeviceProgram);
   return dropped_device_operations(dev) == droppedBefore;
@@ -245,7 +230,7 @@ const InstanceSetResources *casting_cascade_sets(
     const InstanceSetResources *drawnSets,
     const std::array<math::Mat4, kShadowCascadeCount> &matrices) noexcept {
   const InstanceSetResources *sets =
-      casting_sets(ctx, programs.listed, drawnSets);
+      casting_sets(ctx, programs.depth.listed, drawnSets);
   for (std::size_t c = 0U; (sets != nullptr) && (c < kShadowCascadeCount);
        ++c) {
     static_cast<void>(record_instance_set_shadow_view(
@@ -279,7 +264,8 @@ bool flush_directional_shadows(FrameFlushContext &ctx, ShadowPrograms &programs,
   const InstanceSetResources *sets =
       casting_cascade_sets(ctx, programs, drawnSets, matrices);
   const CascadeCacheKeys keys = directional_cascade_cache_keys(
-      ctx, matrices, (sets != nullptr) ? ctx.viewDesc->instanceSets : nullptr);
+      ctx, programs.depth, matrices,
+      (sets != nullptr) ? ctx.viewDesc->instanceSets : nullptr);
   const bool cache = backend.cvars.shadowCache.get_bool(true);
   // A frame a swapchain reset applies to is drawn, never kept: its
   // off-screen output has been seen not to land on Direct3D 12.
@@ -384,29 +370,26 @@ struct LocalMap final {
   std::uint32_t setView = 0U;
 };
 
-/// The frame's local-map draws: the program bound and the profiler pass
-/// opened by the first map drawn, closed by end_local_maps.
+/// The frame's draws of one family's local maps: the profiler pass opened by
+/// the first map drawn, closed by end_local_maps.
 struct LocalMapBatch final {
   GpuPassId profilerPass = GpuPassId::SpotShadowMap;
-  DeviceProgramHandle program = kInvalidDeviceProgram;
   bool began = false;
   /// Whether a map drawn now may be kept: never on a frame a swapchain
   /// reset applies to, whose off-screen output has been seen not to land
   /// on Direct3D 12.
   bool keep = true;
-  /// The row's programs the maps' casters draw through.
+  /// The row's programs, and those of them the maps are drawn with.
   ShadowPrograms *programs = nullptr;
-  /// The family's instance-list program, and the instance sets the maps
-  /// cull and draw through it (casting_sets), or null.
-  const ListedShadowProgram *listed = nullptr;
+  const ShadowMapPrograms *family = nullptr;
+  /// The instance sets the maps cull and draw (casting_sets), or null.
   const InstanceSetResources *sets = nullptr;
 };
 
 /// Opens the batch before its first map draws.
-void begin_local_maps(const RenderDevice *dev, LocalMapBatch &batch) noexcept {
+void begin_local_maps(LocalMapBatch &batch) noexcept {
   if (!batch.began) {
     gpu_profiler_begin_pass(batch.profilerPass);
-    dev->bind_program(batch.program);
     batch.began = true;
   }
 }
@@ -419,16 +402,14 @@ void end_local_maps(const RenderDevice *dev,
   }
 }
 
-/// Whether `cache` vouches `map` already holds what drawing it now would
-/// draw, with `castingSets` (casting_sets) casting into it; `*key`
-/// receives the key of that draw.
-bool local_map_cached(const FrameFlushContext &ctx, const LocalMap &map,
-                      const InstanceSetResources *castingSets,
-                      const ShadowMapCache &cache,
+/// Whether `cache` vouches `map` already holds what drawing it now in
+/// `batch` would draw; `*key` receives the key of that draw.
+bool local_map_cached(const FrameFlushContext &ctx, const LocalMapBatch &batch,
+                      const LocalMap &map, const ShadowMapCache &cache,
                       LocalShadowCacheKey *key) noexcept {
   *key = local_shadow_cache_key(
-      ctx, map.pass, map.volume,
-      (castingSets != nullptr) ? ctx.viewDesc->instanceSets : nullptr);
+      ctx, *batch.family, map.pass, map.volume,
+      (batch.sets != nullptr) ? ctx.viewDesc->instanceSets : nullptr);
   return ctx.backend.cvars.shadowCache.get_bool(true) && !key->animated &&
          cache.valid && (cache.key == key->key);
 }
@@ -447,7 +428,7 @@ void draw_local_map(FrameFlushContext &ctx, const LocalMapBatch &batch,
                                       map.volume.layers, map.volume.frustum);
   begin_shadow_tile(ctx.dev, map.target, map.tile.x, map.tile.y, map.resolution,
                     map.pass.point ? cube_face_back_cull() : CullMode::Back);
-  ctx.dev->bind_program(batch.program);
+  begin_shadow_casters(ctx.dev, *batch.family, map.pass);
   draw_reaching_casters(
       ctx, *batch.programs, map.pass,
       [&](const GpuMesh &mesh, const DrawCommand &command) {
@@ -455,9 +436,7 @@ void draw_local_map(FrameFlushContext &ctx, const LocalMapBatch &batch,
                local_caster_reaches(map.volume, mesh, command);
       });
   if (sets) {
-    draw_view_sets(ctx, *batch.listed, *batch.sets, map.setView,
-                   map.pass.viewProjection);
-    ctx.dev->bind_program(batch.program);
+    draw_view_sets(ctx, batch.family->listed, *batch.sets, map.setView);
   }
   cache.key = key.key;
   cache.valid = batch.keep && !key.animated &&
@@ -493,12 +472,11 @@ bool flush_spot_shadows(FrameFlushContext &ctx, ShadowPrograms &programs,
                     : 0U;
   assign_shadow_slots(state.slots, candidates, active);
   LocalMapBatch batch{GpuPassId::SpotShadowMap,
-                      programs.depth.program,
                       false,
                       !device_frame_applies_reset(ctx.dev),
                       &programs,
-                      &programs.listed,
-                      casting_sets(ctx, programs.listed, drawnSets)};
+                      &programs.depth,
+                      casting_sets(ctx, programs.depth.listed, drawnSets)};
   for (std::size_t s = 0U; s < kMaxSpotShadowLights; ++s) {
     SpotShadowData &slot = state.slots[s];
     if (slot.lightIndex < 0) {
@@ -517,11 +495,11 @@ bool flush_spot_shadows(FrameFlushContext &ctx, ShadowPrograms &programs,
                   {light.position, light.radius},
                   light.layers}};
     map.pass.viewProjection = slot.lightViewProjection;
-    map.pass.baseProgram = programs.depth.program;
+    map.pass.timeSeconds = ctx.timeSeconds;
     map.setView = kInstanceSetSpotView + static_cast<std::uint32_t>(s);
     LocalShadowCacheKey key{};
-    if (!local_map_cached(ctx, map, batch.sets, slot.cache, &key)) {
-      begin_local_maps(ctx.dev, batch);
+    if (!local_map_cached(ctx, batch, map, slot.cache, &key)) {
+      begin_local_maps(batch);
       draw_local_map(ctx, batch, map, key, slot.cache);
     }
   }
@@ -540,30 +518,19 @@ void refresh_point_slot(FrameFlushContext &ctx, LocalMapBatch &batch,
   map.pass.point = true;
   map.pass.lightPosition = light.position;
   map.pass.farPlane = slot.farPlane;
-  map.pass.baseProgram = batch.programs->point.program;
+  map.pass.timeSeconds = ctx.timeSeconds;
   map.volume.range = {light.position, light.radius};
   map.volume.layers = light.layers;
-  bool uploaded = false;
   for (std::size_t face = 0U; face < 6U; ++face) {
     map.target = slot.faceTargets[face];
     map.pass.viewProjection = slot.faceViewProjections[face];
     map.volume.frustum = shadow_caster_frustum(map.pass.viewProjection);
     map.setView = firstSetView + static_cast<std::uint32_t>(face);
     LocalShadowCacheKey key{};
-    if (local_map_cached(ctx, map, batch.sets, slot.faceCaches[face], &key)) {
-      continue;
+    if (!local_map_cached(ctx, batch, map, slot.faceCaches[face], &key)) {
+      begin_local_maps(batch);
+      draw_local_map(ctx, batch, map, key, slot.faceCaches[face]);
     }
-    begin_local_maps(ctx.dev, batch);
-    if (!uploaded) {
-      upload_point_light(ctx.dev, batch.programs->point, light.position,
-                         slot.farPlane);
-      if (batch.sets != nullptr) {
-        upload_point_light(ctx.dev, *batch.listed, light.position,
-                           slot.farPlane);
-      }
-      uploaded = true;
-    }
-    draw_local_map(ctx, batch, map, key, slot.faceCaches[face]);
   }
 }
 
@@ -588,12 +555,11 @@ bool flush_point_shadows(FrameFlushContext &ctx, ShadowPrograms &programs,
           : 0U;
   assign_shadow_slots(state.slots, candidates, active);
   LocalMapBatch batch{GpuPassId::PointShadowMap,
-                      programs.point.program,
                       false,
                       !device_frame_applies_reset(ctx.dev),
                       &programs,
-                      &programs.pointListed,
-                      casting_sets(ctx, programs.pointListed, drawnSets)};
+                      &programs.point,
+                      casting_sets(ctx, programs.point.listed, drawnSets)};
   for (std::size_t p = 0U; p < kMaxPointShadowLights; ++p) {
     PointShadowData &slot = state.slots[p];
     if (slot.lightIndex < 0) {
@@ -619,7 +585,6 @@ void flush_shadow_passes(FrameFlushContext &ctx, ShadowPrograms &programs,
   // Palette contents are per frame, so no upload from an earlier run of
   // the row stands.
   programs.lastBonePalette = 0xFFFFFFFFU;
-  programs.lastMaskedBonePalette = 0xFFFFFFFFU;
   const ShadowFamilies ready = shadow_families_ready(programs, ctx.backend);
   ctx.shadowEnabled =
       flush_directional_shadows(ctx, programs, sets, ready.directional);

@@ -391,7 +391,7 @@ int check_init_with_missing_required_uniform() {
 
   clear_missing_uniforms();
   add_missing_uniform("u_skybox", 0U);
-  add_missing_uniform("u_lightMVP", 0U);
+  add_missing_uniform("u_lightViewProjection", 0U);
   add_missing_uniform("u_noiseScale", 0U);
 
   if (!initialize_backend()) {
@@ -406,9 +406,9 @@ int check_init_with_missing_required_uniform() {
   // set builds them.
   ShadowPrograms shadows{};
   static_cast<void>(init_shadow_programs(shadows, render_device()));
-  const bool depthAvailable = shadows.depthAvailable;
-  const ShaderProgramHandle depthShader = shadows.depth.shader;
-  const bool pointAvailable = shadows.pointAvailable;
+  const bool depthAvailable = shadows.depth.available;
+  const ShaderProgramHandle depthShader = shadows.depth.plain.shader;
+  const bool pointAvailable = shadows.point.available;
   release_shadow_programs(shadows, render_device());
   if (depthAvailable) {
     return 303;
@@ -502,14 +502,14 @@ int check_reload_transitions() {
   static_cast<void>(init_debug_overlay_pass(overlay, dev));
   ShadowPrograms shadows{};
   static_cast<void>(init_shadow_programs(shadows, dev));
-  if (!backend.skyboxAvailable || !shadows.depthAvailable ||
-      !shadows.pointAvailable || !ssao.available || !fxaa.available) {
+  if (!backend.skyboxAvailable || !shadows.depth.available ||
+      !shadows.point.available || !ssao.available || !fxaa.available) {
     return 321;
   }
 
   const std::uint32_t reloadMarker = g_nextProgram;
   add_missing_uniform("u_skybox", reloadMarker);
-  add_missing_uniform("u_lightMVP", reloadMarker);
+  add_missing_uniform("u_lightViewProjection", reloadMarker);
   add_missing_uniform("u_noiseScale", reloadMarker);
   add_missing_uniform("u_texelSize", reloadMarker);
 
@@ -529,7 +529,7 @@ int check_reload_transitions() {
     return 324;
   }
   static_cast<void>(resolve_shadow_programs(shadows, dev));
-  if (shadows.depthAvailable) {
+  if (shadows.depth.available) {
     return 325;
   }
   if (resolve_ssao_pass(ssao, dev)) {
@@ -538,7 +538,7 @@ int check_reload_transitions() {
   if (resolve_fxaa_pass(fxaa, dev)) {
     return 327;
   }
-  if (!shadows.pointAvailable) {
+  if (!shadows.point.available) {
     return 328;
   }
   if (!backend.preethamSkyAvailable || !backend.hosekSkyAvailable ||
@@ -548,7 +548,7 @@ int check_reload_transitions() {
     return 329;
   }
   if ((backend.skyboxShaderHandle == kInvalidShaderProgram) ||
-      (shadows.depth.shader == kInvalidShaderProgram) ||
+      (shadows.depth.plain.shader == kInvalidShaderProgram) ||
       (ssao.shader == kInvalidShaderProgram) ||
       (fxaa.shader == kInvalidShaderProgram)) {
     return 330;
@@ -571,7 +571,7 @@ int check_reload_transitions() {
     return 333;
   }
   static_cast<void>(resolve_shadow_programs(shadows, dev));
-  if (!shadows.depthAvailable) {
+  if (!shadows.depth.available) {
     return 334;
   }
   if (!resolve_ssao_pass(ssao, dev)) {
@@ -580,7 +580,7 @@ int check_reload_transitions() {
   if (!resolve_fxaa_pass(fxaa, dev)) {
     return 336;
   }
-  if (!shadows.pointAvailable || !resolve_deferred_lighting_pass(light, dev)) {
+  if (!shadows.point.available || !resolve_deferred_lighting_pass(light, dev)) {
     return 337;
   }
   release_ssao_pass(ssao, dev);

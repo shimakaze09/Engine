@@ -680,8 +680,10 @@ struct RenderDevice final {
   // invalid handle unbinds.
   void (*bind_program)(DeviceProgramHandle program) noexcept = nullptr;
 
-  // Shader parameters. Resolution is per program link; setters act on the
-  // currently bound program and are defined no-ops for invalid params.
+  // Shader parameters. Resolution is per program link; setters are defined
+  // no-ops for invalid params. A value belongs to the parameter's name:
+  // every program that declares the name reads the last value set, whichever
+  // program was bound then.
   ShaderParam (*shader_param)(DeviceProgramHandle program,
                               const char *name) noexcept = nullptr;
   void (*set_param_mat4)(ShaderParam param, const float *value) noexcept =

@@ -2929,9 +2929,9 @@ engine_add_test_executable(engine_unit_render_target_wrap
     engine_math
 )
 
-engine_add_test_executable(engine_unit_shadow_caster_flush
-    SOURCES
-    shadow_caster_flush_test.cpp
+# The production shadow passes over a fake device, which the three suites
+# below drive through one harness.
+set(ENGINE_SHADOW_PASS_SOURCES
     shadow_flush_harness.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_shadows.cpp
@@ -2947,6 +2947,24 @@ engine_add_test_executable(engine_unit_shadow_caster_flush
     ${CMAKE_SOURCE_DIR}/renderer/src/cube_faces.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_resources.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/view_textures.cpp
+)
+
+engine_add_test_executable(engine_unit_shadow_caster_flush
+    SOURCES
+    shadow_caster_flush_test.cpp
+    ${ENGINE_SHADOW_PASS_SOURCES}
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/include
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_core
+    engine_math
+)
+
+engine_add_test_executable(engine_unit_shadow_caster_motion
+    SOURCES
+    shadow_caster_motion_test.cpp
+    ${ENGINE_SHADOW_PASS_SOURCES}
     PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/renderer/include
     ${CMAKE_SOURCE_DIR}/renderer/src
@@ -2958,21 +2976,7 @@ engine_add_test_executable(engine_unit_shadow_caster_flush
 engine_add_test_executable(engine_unit_local_shadow_cache
     SOURCES
     local_shadow_cache_test.cpp
-    shadow_flush_harness.cpp
-    ../fake_render_device.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_shadows.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/instance_set_shadows.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/instance_cull_record.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/shadow_caster_draw.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/mesh_draw.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_math.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/render_settings.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/shadow_map.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/cube_faces.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/pass_resources.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/view_textures.cpp
+    ${ENGINE_SHADOW_PASS_SOURCES}
     PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/renderer/include
     ${CMAKE_SOURCE_DIR}/renderer/src

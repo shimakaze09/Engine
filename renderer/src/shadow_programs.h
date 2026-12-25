@@ -9,12 +9,11 @@
 
 namespace engine::renderer {
 
-/// Loads the cascade/spot depth program, the point program, the skinned
-/// variant (where the device uploads mat4 arrays) and the MASKED variant
-/// of each that came up. Every family is soft: one whose program does not
-/// load or lacks a required parameter is logged as a Warning and stays
-/// unavailable while the rest draw, so this returns false only without a
-/// device.
+/// Loads both families of programs: the cascade and spot maps' and the point
+/// maps'. Each is soft: one whose plain program does not load or lacks a
+/// required parameter is logged as a Warning and stays unavailable while the
+/// other draws, and a kind of caster whose program is missing is logged with
+/// what becomes of such casters. Returns false only without a device.
 bool init_shadow_programs(ShadowPrograms &programs,
                           const RenderDevice *dev) noexcept;
 

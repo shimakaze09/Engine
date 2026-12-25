@@ -1,26 +1,19 @@
 $input a_position, a_texcoord0, a_indices, a_weight
 $output v_texcoord0
 
-// Shadow depth vertex stage for skinned alpha-mask casters (MASKED,
-// SKINNED): linear-blend skinning from the uBones array, as in
-// shadow_depth_skinned.vs.sc, plus the texture coordinate the fragment
-// stage tests the material's opacity mask at.
+// SKINNED MASKED shadow depth vertex stage: shadow_depth.vs.sc for a posed
+// mesh (skinning.sh) that casts through its opacity mask.
 
 #include <bgfx_shader.sh>
+#include "shadow_vertex.sh"
+#include "skinning.sh"
 
-uniform mat4 u_lightMVP;
-uniform mat4 uBones[128];
+uniform mat4 uBones[SKIN_PALETTE_JOINTS];
 
 void main() {
-    vec3 localPosition = a_position;
-    float weightSum = dot(a_weight, vec4_splat(1.0));
-    if (weightSum > 0.0) {
-        mat4 skin = a_weight.x * uBones[int(a_indices.x)] +
-                    a_weight.y * uBones[int(a_indices.y)] +
-                    a_weight.z * uBones[int(a_indices.z)] +
-                    a_weight.w * uBones[int(a_indices.w)];
-        localPosition = mul(skin, vec4(a_position, 1.0)).xyz;
-    }
+    vec4 worldPos = caster_world(
+        skinned(SKIN_MATRIX(uBones), a_weight, vec4(a_position, 1.0)),
+        a_position.y);
     v_texcoord0 = a_texcoord0;
-    gl_Position = mul(u_lightMVP, vec4(localPosition, 1.0));
+    gl_Position = mul(u_lightViewProjection, worldPos);
 }
