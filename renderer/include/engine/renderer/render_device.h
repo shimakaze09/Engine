@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "engine/renderer/gpu_times.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -586,6 +588,13 @@ struct DeviceDebugStats final {
   /// account, not a driver measurement.
   std::uint32_t liveBuffers = 0U;
   std::uint64_t bufferBytes = 0U;
+  /// The GPU memory in use as the driver last measured it, once a frame,
+  /// and how much there is to use: this process's own on Vulkan and
+  /// Direct3D 12, every program's on Direct3D 11, which only an NVIDIA
+  /// driver answers for. Both 0 where the driver does not say, as on
+  /// OpenGL and Metal.
+  std::uint64_t driverMemoryBytes = 0U;
+  std::uint64_t driverMemoryBudgetBytes = 0U;
   /// Passes the last finished frame opened (its render-target binds and
   /// compute passes), and the most any frame has opened since the device
   /// started: caps.maxFramePasses bounds both.
@@ -861,6 +870,18 @@ struct RenderDevice final {
   void (*write_timestamp)(DeviceQueryHandle query) noexcept = nullptr;
   bool (*timestamp_ready)(DeviceQueryHandle query) noexcept = nullptr;
   std::uint64_t (*timestamp_value)(DeviceQueryHandle query) noexcept = nullptr;
+
+  // Says what the passes opened from here on are for: what a graphics
+  // debugger's capture calls them, and what gpu_times counts their time
+  // under. Holds until the next call or the frame's end, which puts the
+  // default label back. Returns the label it replaces, so a caller can put
+  // that back (GpuPassScope).
+  GpuPassLabel (*label_passes)(const GpuPassLabel &label) noexcept = nullptr;
+  // Turns the timers of the passes on, from the frame being recorded, or
+  // off, as they start: they cost a little, so they run only while someone
+  // reads them. Null, as gpu_times is, on a device that has none.
+  void (*time_passes)(bool on) noexcept = nullptr;
+  GpuTimes (*gpu_times)() noexcept = nullptr;
 
   // UI-backend escape hatch: the native texture id consumed by the UI
   // renderer running on the same backend (ImGui image binding), non-zero

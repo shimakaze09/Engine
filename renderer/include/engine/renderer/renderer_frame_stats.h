@@ -1,4 +1,6 @@
-// What the renderer counted and timed in one frame.
+// What the renderer counted and timed in one frame: the draws and passes of
+// the view that is shown, the Game view or, while that draws no scene, the
+// Scene view; and what the device holds and did for all views together.
 #pragma once
 
 #include <cstdint>
@@ -9,6 +11,9 @@ namespace engine::renderer {
 struct RendererFrameStats final {
   std::uint32_t drawCalls = 0U;
   std::uint64_t triangleCount = 0U;
+  /// The GPU time of the view's passes in the last frame measured
+  /// (gpu_profiler.h), the scene's being all its opaque surfaces; 0 for one
+  /// that did not run in it, and for all while gpuTimingAvailable is false.
   float gpuSceneMs = 0.0F;
   float gpuTonemapMs = 0.0F;
   float gpuGBufferMs = 0.0F;
@@ -35,8 +40,9 @@ struct RendererFrameStats final {
   /// per set and cascade.
   std::uint32_t instanceSetShadowDraws = 0U;
   float gpuDecalMs = 0.0F;
-  /// False when the device cannot measure pass times, so every gpu*Ms
-  /// above reads 0 without being a measurement.
+  /// False when no pass times are measured, because the device cannot or
+  /// nobody asked for them (r_gpu_times), so every gpu*Ms above reads 0
+  /// without being a measurement.
   bool gpuTimingAvailable = false;
   /// The textures the device held at the end of the frame, render
   /// targets' included, and their bytes by the engine's account
@@ -48,6 +54,10 @@ struct RendererFrameStats final {
   /// not count them.
   std::uint32_t gpuBuffers = 0U;
   std::uint64_t gpuBufferBytes = 0U;
+  /// The GPU memory the driver says is in use, and how much of it there is
+  /// to use (DeviceDebugStats); both 0 where it does not say.
+  std::uint64_t driverMemoryBytes = 0U;
+  std::uint64_t driverMemoryBudgetBytes = 0U;
   /// The passes the device's last finished frame opened, the most any
   /// frame has, and how many one frame may (DeviceCaps::maxFramePasses; 0
   /// is no bound).

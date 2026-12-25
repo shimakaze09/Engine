@@ -47,6 +47,7 @@
 #include "engine/renderer/shadow_map.h"
 #include "engine/renderer/texture_loader.h"
 #include "frame_pass.h"
+#include "gpu_pass_scope.h"
 #include "offscreen_instance_sets.h"
 
 namespace engine::renderer {
@@ -168,6 +169,7 @@ IblSelection sky_ibl(BackendState &backend, const RenderDevice *dev,
                      TextureHandle envTexture,
                      DeviceTextureHandle envSkyboxTexture,
                      const ReflectionProbeBakeSettings &settings) noexcept {
+  const GpuPassScope label(dev, {nullptr, "environment"});
   IblSelection skyIbl{};
   if (envSkyboxTexture != kInvalidDeviceTexture) {
     IblBakeSource skySource{};
@@ -211,30 +213,42 @@ std::size_t static_mesh_batches(BackendState &backend,
                                    backend.staticMeshBatches.size());
 }
 
-/// The GPU profiler's last timings of the passes every path runs.
-void record_gpu_pass_timings(RendererFrameStats &stats) noexcept {
-  stats.gpuSceneMs = gpu_profiler_pass_ms(GpuPassId::Scene);
+/// The GPU profiler's last timings of `view`'s passes. The scene's opaque
+/// surfaces are the forward path's or, deferred, the G-buffer's and its
+/// lighting's; the path that did not run took 0.
+void record_gpu_pass_timings(RenderViewId view,
+                             RendererFrameStats &stats) noexcept {
+  const auto took = [view](GpuPassId pass) noexcept {
+    return gpu_profiler_pass_ms(pass, view);
+  };
   stats.gpuTimingAvailable = gpu_profiler_supported();
-  stats.gpuTonemapMs = gpu_profiler_pass_ms(GpuPassId::Tonemap);
-  stats.gpuBloomMs = gpu_profiler_pass_ms(GpuPassId::Bloom);
-  stats.gpuShadowMapMs = gpu_profiler_pass_ms(GpuPassId::ShadowMap);
-  stats.gpuSpotShadowMs = gpu_profiler_pass_ms(GpuPassId::SpotShadowMap);
-  stats.gpuPointShadowMs = gpu_profiler_pass_ms(GpuPassId::PointShadowMap);
-  stats.gpuAutoExposureMs = gpu_profiler_pass_ms(GpuPassId::AutoExposure);
+  stats.gpuGBufferMs = took(GpuPassId::GBuffer);
+  stats.gpuDeferredLightMs = took(GpuPassId::DeferredLighting);
+  stats.gpuSceneMs =
+      took(GpuPassId::Scene) + stats.gpuGBufferMs + stats.gpuDeferredLightMs;
+  stats.gpuSsaoMs = took(GpuPassId::SSAO);
+  stats.gpuDecalMs = took(GpuPassId::Decals);
+  stats.gpuTonemapMs = took(GpuPassId::Tonemap);
+  stats.gpuBloomMs = took(GpuPassId::Bloom);
+  stats.gpuShadowMapMs = took(GpuPassId::ShadowMap);
+  stats.gpuSpotShadowMs = took(GpuPassId::SpotShadowMap);
+  stats.gpuPointShadowMs = took(GpuPassId::PointShadowMap);
+  stats.gpuAutoExposureMs = took(GpuPassId::AutoExposure);
 }
 
-/// Adds what the device measured this frame to `stats`: the GPU pass
-/// timings, the textures and buffers it holds with their bytes, and the
-/// passes its frames open against their budget.
+/// Adds to `stats` what `dev` counted of its last frame: the textures and
+/// buffers it holds with their bytes, the passes it opened against their
+/// budget, and the calls that drew it.
 void record_device_frame_stats(const RenderDevice *dev,
                                RendererFrameStats &stats) noexcept {
-  record_gpu_pass_timings(stats);
   if ((dev != nullptr) && (dev->debug_stats != nullptr)) {
     const DeviceDebugStats deviceStats = dev->debug_stats();
     stats.gpuTextures = deviceStats.liveTextures;
     stats.gpuTextureBytes = deviceStats.textureBytes;
     stats.gpuBuffers = deviceStats.liveBuffers;
     stats.gpuBufferBytes = deviceStats.bufferBytes;
+    stats.driverMemoryBytes = deviceStats.driverMemoryBytes;
+    stats.driverMemoryBudgetBytes = deviceStats.driverMemoryBudgetBytes;
     stats.framePasses = deviceStats.framePasses;
     stats.peakFramePasses = deviceStats.peakFramePasses;
     stats.framePassBudget = dev->caps.maxFramePasses;
@@ -245,6 +259,24 @@ void record_device_frame_stats(const RenderDevice *dev,
     stats.pipelinesReused = deviceStats.pipelinesReused;
     stats.pipelinesCompiled = deviceStats.pipelinesCompiled;
   }
+}
+
+/// Whether the frame's stats are `view`'s: the Game view's, or the Scene
+/// view's in a frame whose Game view, flushed before it, drew no scene.
+bool reports_frame(const BackendState &backend, RenderViewId view) noexcept {
+  constexpr std::size_t kGame = render_view_index(RenderViewId::Game);
+  return (view == RenderViewId::Game) ||
+         ((view == RenderViewId::Scene) && !backend.views[kGame].hasImage);
+}
+
+/// Makes `counted`, what `view`'s flush counted, the frame's stats, with the
+/// GPU time of that view's passes and what `dev` holds and did.
+void publish_frame_stats(const RenderDevice *dev, RenderViewId view,
+                         const RendererFrameStats &counted) noexcept {
+  RendererFrameStats stats = counted;
+  record_gpu_pass_timings(view, stats);
+  record_device_frame_stats(dev, stats);
+  renderer_context().lastFrameStats = stats;
 }
 
 /// Builds the backend, then its frame pass set, once each, before its
@@ -398,23 +430,28 @@ ViewSize view_size(const RenderViewDesc &view) noexcept {
 }
 
 /// The Game view's frame when it draws nothing: the back buffer follows
-/// the window and is cleared, and the view holds no image.
+/// the window and is cleared, and the view holds no image. What the editor's
+/// UI costs is still timed and counted.
 void clear_for_ui(std::size_t viewIndex) noexcept {
   const RenderDevice *dev = render_device();
   device_begin_frame(dev);
+  gpu_profiler_begin_frame();
   backend_state().views[viewIndex].hasImage = false;
   if (dev != nullptr) {
     clear_back_buffer(dev);
   }
+  publish_frame_stats(dev, RenderViewId::Game, RendererFrameStats{});
 }
 
 /// Ends the flush of a view that draws no scene this frame: it holds no
-/// image, and the Game view leaves the back buffer clear.
+/// image, and the Game view leaves the back buffer clear and the frame's
+/// stats without a draw, until a view flushed after it reports its own.
 void draw_no_scene(BackendState &backend, const RenderDevice *dev,
                    bool gameView) noexcept {
   backend.view().hasImage = false;
   if (gameView) {
     clear_back_buffer(dev);
+    publish_frame_stats(dev, RenderViewId::Game, RendererFrameStats{});
   }
 }
 
@@ -440,21 +477,20 @@ void flush_renderer_view(const RenderViewDesc &view,
   if (viewIndex >= kMaxRenderViews) {
     return;
   }
+  // The Game view owns the frame: its flush runs first, does the
+  // once-per-frame work, and clears and presents the back buffer. Any other
+  // view renders into its own targets only.
+  const bool gameView = (view.id == RenderViewId::Game);
   // A Game view that draws no scene and prepares nothing only clears the
   // back buffer for the editor's UI: the backend's programs, targets and
   // bakes are never made, as the project hub's frames need.
-  if ((view.id == RenderViewId::Game) && !view.drawScene &&
-      !view.preparesFrame) {
+  if (gameView && !view.drawScene && !view.preparesFrame) {
     clear_for_ui(viewIndex);
     return;
   }
   if (!prepare_backend()) {
     return;
   }
-  // The Game view owns the frame: its flush runs first and does the
-  // once-per-frame work, clears and presents the back buffer, and reports
-  // the frame stats. Any other view renders into its own targets only.
-  const bool gameView = (view.id == RenderViewId::Game);
 
   // The flush runs on the render thread only, so one static sanitized
   // copy backs the rare oversized-count case without per-frame cost.
@@ -464,6 +500,7 @@ void flush_renderer_view(const RenderViewDesc &view,
 
   BackendState &backend = backend_state();
   const RenderDevice *dev = render_device();
+  const GpuPassScope label(dev, {render_view_name(viewIndex), "setup"});
   begin_view_flush(backend, dev, viewIndex, gameView);
   RendererFrameStats frameStats{};
 
@@ -573,13 +610,8 @@ void flush_renderer_view(const RenderViewDesc &view,
 
   ctx.viewDesc = &view;
   run_frame_pass_set(backend.framePasses, ctx);
-
-  // The deferred path reports its own G-buffer/lighting/SSAO timings into
-  // ctx.frameStats; a forward frame leaves them at zero.
-  frameStats = ctx.frameStats;
-  record_device_frame_stats(dev, frameStats);
-  if (gameView) {
-    renderer_context().lastFrameStats = frameStats;
+  if (reports_frame(backend, view.id)) {
+    publish_frame_stats(dev, view.id, ctx.frameStats);
   }
 }
 

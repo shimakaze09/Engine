@@ -31,8 +31,8 @@ std::uint32_t bgfx_frame_passes_free() noexcept;
 
 /// Records in the device's stats what the frame just submitted did: the
 /// passes it opened and the most any frame has, and its binds, parameter
-/// uploads and draws, which start again from zero; before its views are
-/// reset.
+/// uploads and draws, which start again from zero; and the driver's last
+/// count of GPU memory. Before its views are reset.
 void record_frame_stats() noexcept;
 
 /// RenderDevice::debug_stats for the bgfx device: the counts the last

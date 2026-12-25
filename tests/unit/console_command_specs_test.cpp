@@ -3,7 +3,8 @@
 // - Every command the engine registers (core's built-ins, scripting's
 //   spawn and lua_definitions, the runtime's pause, step, hash, scene,
 //   entity, capture, pointer, key, Audio Source, Particle Emitter, GPU
-//   memory and play recording commands, core's log_mark and log_since, the
+//   time, GPU memory and play recording commands, core's log_mark and
+//   log_since, the
 //   editor's screenshot, recording, audio preview, import contents and
 //   selection commands) has a complete spec.
 // - get returns the cvar's value typed as the cvar is, and set returns
@@ -60,6 +61,18 @@ ConsoleResult run(const char *line, bool *found = nullptr) noexcept {
     *found = wasFound;
   }
   return result;
+}
+
+/// Whether a line of the console's output so far contains `text`.
+bool printed(const char *text) noexcept {
+  char line[512] = {};
+  for (std::size_t i = 0U; i < engine::core::console_output_line_count(); ++i) {
+    if (engine::core::console_get_output_line(i, line, sizeof(line)) &&
+        (std::strstr(line, text) != nullptr)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void check_engine_commands_are_described() noexcept {
@@ -123,6 +136,7 @@ void check_engine_commands_are_described() noexcept {
                                        "scenes",
                                        "selection",
                                        "select",
+                                       "gpu_times",
                                        "gpu_memory",
                                        "frame_passes",
                                        "device_calls",
@@ -159,6 +173,11 @@ void check_engine_commands_are_described() noexcept {
   expect(help.ran && help.ok && (help.type == ConsoleValueType::Integer) &&
              (help.integer == static_cast<std::int64_t>(count)),
          "help returns how many commands there are");
+  const ConsoleResult times = run("gpu_times");
+  expect(times.ran && times.ok && (times.type == ConsoleValueType::Number) &&
+             (times.number == 0.0),
+         "gpu_times returns 0 with nothing to time");
+  expect(printed("passes: unsupported"), "and says the passes are not timed");
   const ConsoleResult memory = run("gpu_memory");
   expect(memory.ran && memory.ok &&
              (memory.type == ConsoleValueType::Integer) &&

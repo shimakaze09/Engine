@@ -6,7 +6,8 @@
 // render_device_bgfx_textures.cpp, render targets in
 // render_device_bgfx_targets.cpp, compute in
 // render_device_bgfx_compute.cpp, the pipelines kept between runs in
-// render_device_bgfx_pipeline_cache.cpp; shared records in
+// render_device_bgfx_pipeline_cache.cpp, the passes' labels and GPU times in
+// render_device_bgfx_times.cpp; shared records in
 // render_device_bgfx_context.h). bgfx runs single-threaded —
 // windowed against the platform's native handles with the renderer from
 // r_bgfx_renderer, headless on Noop. Vertex data stages CPU-side until
@@ -19,6 +20,7 @@
 #include "engine/core/fatal_exit.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
+#include "engine/core/profiler.h"
 #include "engine/core/thread_affinity.h"
 #include "engine/renderer/pipeline_key.h"
 #include "engine/renderer/screenshot.h"
@@ -26,6 +28,7 @@
 #include "render_device_bgfx_context.h"
 #include "render_device_bgfx_pipeline_cache.h"
 #include "render_device_bgfx_swapchain.h"
+#include "render_device_bgfx_times.h"
 #include "render_device_null.h"
 #include "renderer_backend_select.h"
 #include "screenshot_png.h"
@@ -79,6 +82,7 @@ bool claim_sequential_view(bgfx::FrameBufferHandle frameBuffer,
   // or scissor would wipe or clip this pass's input.
   bgfx::setViewClear(view, BGFX_CLEAR_NONE, 0U, 1.0F, 0U);
   begin_pass_view(view, frameBuffer);
+  label_view(view);
   *outView = view;
   return true;
 }
@@ -237,10 +241,19 @@ void reset_views() noexcept {
   bgfx::setViewClear(0U, BGFX_CLEAR_NONE, 0U, 1.0F, 0U);
   record_frame_stats();
   begin_pass_view(0U, BGFX_INVALID_HANDLE);
+  label_view(0U);
   ctx.currentView = 0U;
   ctx.passFormats = TargetFormats{};
   ctx.viewsUsed = 1U;
   leave_compute_pass();
+}
+
+/// Has bgfx submit the frame and returns its number. That hands the frame
+/// to the driver and waits for the display, with vsync, so the CPU profiler
+/// times it apart from the recording.
+std::uint32_t submit_frame() noexcept {
+  PROFILE_SCOPE("submit");
+  return bgfx::frame();
 }
 
 // --- Geometry and draws ---
@@ -652,11 +665,87 @@ void fill_bgfx_render_device(RenderDevice *device) noexcept {
   device->write_timestamp = &bgfx_write_timestamp;
   device->timestamp_ready = &bgfx_timestamp_ready;
   device->timestamp_value = &bgfx_timestamp_value;
+  fill_bgfx_times_entries(device);
   device->native_texture_id = &bgfx_native_texture_id;
   device->debug_stats = &bgfx_debug_stats;
   device->frame_applies_reset = &bgfx_frame_applies_reset;
   device->begin_frame = &bgfx_begin_frame;
   device->back_buffer_size = &bgfx_back_buffer_size;
+}
+
+/// Points bgfx at the platform's window, or at none in a headless run.
+void present_to_native_window(bgfx::PlatformData &data) noexcept {
+  const core::NativeWindow window = core::platform_native_window();
+  if (window.kind == core::NativeWindowKind::None) {
+    return;
+  }
+  // bgfx reads an X11 window id through its pointer-sized handle.
+  data.nwh = (window.kind == core::NativeWindowKind::X11)
+                 ? reinterpret_cast<void *>(
+                       static_cast<std::uintptr_t>(window.x11Window))
+                 : window.window;
+  data.ndt = window.display;
+  data.type = (window.kind == core::NativeWindowKind::Wayland)
+                  ? bgfx::NativeWindowHandleType::Wayland
+                  : bgfx::NativeWindowHandleType::Default;
+}
+
+/// What bgfx starts with: the settings read once at device initialization, and
+/// the main window with its drawable size, which `ctx` keeps.
+bgfx::Init start_settings(BgfxDeviceContext &ctx) noexcept {
+  static BgfxCallback callback{};
+  bgfx::Init init{};
+  init.callback = &callback;
+  // bgfx would load an installed RenderDoc into every run, since its passes
+  // are named in every configuration; only a debug run asks for that.
+  init.debug = core::cvar_get_bool("r_bgfx_debug", false);
+  init.profile = init.debug;
+  // A software adapter (WARP on Direct3D, a CPU device such as lavapipe
+  // on Vulkan) lets a machine with no GPU draw real frames: CI runs the
+  // gpu-labelled suites this way.
+  if (core::cvar_get_bool("r_bgfx_software_adapter", false)) {
+    init.vendorId = BGFX_PCI_ID_SOFTWARE_RASTERIZER;
+  }
+
+  // Renderer selection: r_bgfx_renderer names the API, and the platform's
+  // capabilities decide what "auto" means and whether anything but Noop
+  // can present at all.
+  init.type = bgfx_detail::bgfx_renderer_type(select_renderer_backend(
+      core::platform_caps(), core::cvar_get_string("r_bgfx_renderer", "auto")));
+  present_to_native_window(init.platformData);
+
+  int width = 0;
+  int height = 0;
+  core::render_drawable_size(&width, &height);
+  ctx.backBufferWidth = (width > 0) ? width : 1;
+  ctx.backBufferHeight = (height > 0) ? height : 1;
+  ctx.backBufferVsync = (ctx.vsyncCvar.get_int(1) != 0);
+  init.resolution.width = static_cast<std::uint32_t>(ctx.backBufferWidth);
+  init.resolution.height = static_cast<std::uint32_t>(ctx.backBufferHeight);
+  init.resolution.reset = bgfx_reset_flags(ctx.backBufferVsync);
+  // One frame of CPU run-ahead: without a bound, Vulkan's FIFO queue
+  // lets several short CPU frames pile up before one long block at
+  // acquire, which reads as unstable pacing (and >refresh FPS spikes)
+  // even when presentation is locked to vsync.
+  init.resolution.maxFrameLatency = 1U;
+  return init;
+}
+
+/// The backend's own fullscreen triangle for the engine's draws that have no
+/// attributes: bgfx submits nothing without a vertex stream, so the three
+/// vertices live here rather than being made in the shader.
+void create_fullscreen_triangle(BgfxDeviceContext &ctx) noexcept {
+  bgfx::VertexLayout layout{};
+  layout.begin(bgfx::RendererType::Noop)
+      .add(bgfx::Attrib::Position, 3U, bgfx::AttribType::Float)
+      .end();
+  ctx.fullscreenLayout = bgfx::createVertexLayout(layout);
+  ctx.fullscreenVertex =
+      bgfx::createDynamicVertexBuffer(3U, layout, BGFX_BUFFER_NONE);
+  const float triangle[9] = {-1.0f, -1.0f, 0.0f, 3.0f, -1.0f,
+                             0.0f,  -1.0f, 3.0f, 0.0f};
+  bgfx::update(ctx.fullscreenVertex, 0U,
+               bgfx::copy(triangle, sizeof(triangle)));
 }
 
 } // namespace
@@ -685,73 +774,14 @@ bool initialize_render_device() noexcept {
 #if !defined(__EMSCRIPTEN__)
   bgfx::renderFrame();
 #endif
-  static BgfxCallback callback{};
-  bgfx::Init init{};
-  init.callback = &callback;
-  init.debug = core::cvar_get_bool("r_bgfx_debug", false);
-  // A software adapter (WARP on Direct3D, a CPU device such as lavapipe
-  // on Vulkan) lets a machine with no GPU draw real frames: CI runs the
-  // gpu-labelled suites this way.
-  if (core::cvar_get_bool("r_bgfx_software_adapter", false)) {
-    init.vendorId = BGFX_PCI_ID_SOFTWARE_RASTERIZER;
-  }
-
-  // Renderer selection: r_bgfx_renderer names the API, and the platform's
-  // capabilities decide what "auto" means and whether anything but Noop
-  // can present at all.
-  init.type = bgfx_detail::bgfx_renderer_type(select_renderer_backend(
-      core::platform_caps(), core::cvar_get_string("r_bgfx_renderer", "auto")));
-  const core::NativeWindow nativeWindow = core::platform_native_window();
-  if (nativeWindow.kind != core::NativeWindowKind::None) {
-    // bgfx reads an X11 window id through its pointer-sized handle.
-    init.platformData.nwh =
-        (nativeWindow.kind == core::NativeWindowKind::X11)
-            ? reinterpret_cast<void *>(
-                  static_cast<std::uintptr_t>(nativeWindow.x11Window))
-            : nativeWindow.window;
-    init.platformData.ndt = nativeWindow.display;
-    init.platformData.type =
-        (nativeWindow.kind == core::NativeWindowKind::Wayland)
-            ? bgfx::NativeWindowHandleType::Wayland
-            : bgfx::NativeWindowHandleType::Default;
-  }
-
-  int width = 0;
-  int height = 0;
-  core::render_drawable_size(&width, &height);
-  ctx.backBufferWidth = (width > 0) ? width : 1;
-  ctx.backBufferHeight = (height > 0) ? height : 1;
-  ctx.backBufferVsync = (ctx.vsyncCvar.get_int(1) != 0);
-  init.resolution.width = static_cast<std::uint32_t>(ctx.backBufferWidth);
-  init.resolution.height = static_cast<std::uint32_t>(ctx.backBufferHeight);
-  init.resolution.reset = bgfx_reset_flags(ctx.backBufferVsync);
-  // One frame of CPU run-ahead: without a bound, Vulkan's FIFO queue
-  // lets several short CPU frames pile up before one long block at
-  // acquire, which reads as unstable pacing (and >refresh FPS spikes)
-  // even when presentation is locked to vsync.
-  init.resolution.maxFrameLatency = 1U;
+  const bgfx::Init init = start_settings(ctx);
   if (!bgfx::init(init)) {
     core::log_message(core::LogLevel::Error, "renderer",
                       "bgfx initialization failed");
     return false;
   }
   open_pipeline_cache();
-  // Backend-owned fullscreen triangle for attribute-less engine draws:
-  // bgfx submits nothing without a vertex stream, so the three vertices
-  // live here rather than being synthesized in the shader.
-  {
-    bgfx::VertexLayout layout{};
-    layout.begin(bgfx::RendererType::Noop)
-        .add(bgfx::Attrib::Position, 3U, bgfx::AttribType::Float)
-        .end();
-    ctx.fullscreenLayout = bgfx::createVertexLayout(layout);
-    ctx.fullscreenVertex =
-        bgfx::createDynamicVertexBuffer(3U, layout, BGFX_BUFFER_NONE);
-    const float triangle[9] = {-1.0f, -1.0f, 0.0f, 3.0f, -1.0f,
-                               0.0f,  -1.0f, 3.0f, 0.0f};
-    bgfx::update(ctx.fullscreenVertex, 0U,
-                 bgfx::copy(triangle, sizeof(triangle)));
-  }
+  create_fullscreen_triangle(ctx);
   fill_bgfx_render_device(&ctx.device);
   reset_views();
   ctx.mode = BgfxBackendMode::Bgfx;
@@ -780,6 +810,7 @@ void shutdown_render_device() noexcept {
   release_storage_buffers();
   ctx.stats = DeviceDebugStats{};
   ctx.frameAppliesReset = false;
+  reset_gpu_times();
   ctx.currentState = RenderState{};
   ctx.frontFace = FrontFace::CounterClockwise;
   ctx.currentProgram = 0U;
@@ -906,7 +937,7 @@ void present_render_device() noexcept {
       submit_capture(screenshotPath);
     }
   }
-  bgfx::frame();
+  record_gpu_times(submit_frame());
   // The next frame's begin_frame applies any drawable or vsync change.
   reset_views();
 }

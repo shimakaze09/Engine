@@ -30,8 +30,9 @@ void profiler_begin_frame() noexcept;
 void profiler_end_frame() noexcept;
 
 /// Begins a profiler scope. Returns false if the scope was not recorded --
-/// the frame is full, the nesting is too deep, or the caller is not the
-/// thread that initialized the profiler (see the note above).
+/// the profiler is not running, the frame is full, the nesting is too deep,
+/// or the caller is not the thread that initialized the profiler (see the
+/// note above).
 bool profiler_begin_scope(const char *name) noexcept;
 /// Closes the innermost open scope.
 void profiler_end_scope() noexcept;

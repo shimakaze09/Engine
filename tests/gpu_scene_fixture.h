@@ -59,6 +59,10 @@ inline bool (*g_sceneView)(engine::renderer::RenderViewDesc *) noexcept =
 inline bool scene_view(engine::renderer::RenderViewDesc *outView) noexcept {
   return (g_sceneView != nullptr) && g_sceneView(outView);
 }
+/// Whether the editor's Game view is behind another panel, so that it draws
+/// nothing; a test body sets it back before it returns.
+inline bool g_gameViewHidden = false;
+inline bool game_view_visible() noexcept { return !g_gameViewHidden; }
 /// A test body's editor overlay, run where the editor's runs: new_frame
 /// before the frame's views flush, render after them, as the pipeline
 /// calls EditorBridge::new_frame and ::render. Null draws none.
@@ -193,6 +197,7 @@ inline int run_gpu_scene_test(const char *name, GpuSceneBody body,
   bridge.is_playing = &detail::always_playing;
   bridge.is_paused = &detail::never_paused;
   bridge.scene_view = &detail::scene_view;
+  bridge.game_view_visible = &detail::game_view_visible;
   bridge.new_frame = &detail::overlay_new_frame;
   bridge.render = &detail::overlay_render;
   engine::runtime::set_editor_bridge(&bridge);

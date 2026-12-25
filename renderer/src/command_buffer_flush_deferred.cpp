@@ -327,7 +327,6 @@ void flush_deferred_path(FrameFlushContext &ctx,
   const bool shadowEnabled = ctx.shadowEnabled;
   const bool doSpotShadows = ctx.doSpotShadows;
   const bool doPointShadows = ctx.doPointShadows;
-  RendererFrameStats &frameStats = ctx.frameStats;
 
   // The SSAO pass ran ahead of this one when it is on (ssao_pass.h).
   const bool ssaoEnabled = ctx.ambientOcclusion != kInvalidDeviceTexture;
@@ -531,11 +530,6 @@ void flush_deferred_path(FrameFlushContext &ctx,
       dev->bind_program(kInvalidDeviceProgram);
       gpu_profiler_end_pass(GpuPassId::DeferredLighting);
     }
-
-    frameStats.gpuGBufferMs = gpu_profiler_pass_ms(GpuPassId::GBuffer);
-    frameStats.gpuDeferredLightMs =
-        gpu_profiler_pass_ms(GpuPassId::DeferredLighting);
-    frameStats.gpuSsaoMs = gpu_profiler_pass_ms(GpuPassId::SSAO);
 }
 
 } // namespace engine::renderer

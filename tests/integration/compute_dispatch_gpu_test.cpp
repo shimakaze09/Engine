@@ -15,6 +15,8 @@
 //   * A draw recorded inside the compute pass is dropped and counted;
 //     binding a render target leaves the pass, and the image, sampled by
 //     the engine's present program, lands on the back buffer.
+//   * On a device that times passes, one that only dispatches has a time
+//     under its own name, not under that of the pass before it.
 //
 // Every expected channel is a whole 8-bit level, so each texel must match
 // to within the one level the readback rounds. The image's rows may reach
@@ -35,6 +37,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <vector>
 
@@ -208,6 +211,42 @@ bool show_and_read_back(const r::RenderDevice &dev, const Probe &probe,
   return false;
 }
 
+/// Whether a pass that only dispatches is timed under its own name, or the
+/// device says that it times no passes. bgfx's Vulkan backend started a timer
+/// only where something is drawn, which gave the dispatches' time to the pass
+/// before.
+bool times_dispatches(const r::RenderDevice &dev, const Probe &probe) noexcept {
+  if ((dev.time_passes == nullptr) || (dev.gpu_times == nullptr)) {
+    return true;
+  }
+  dev.time_passes(true);
+  r::GpuTimes times{};
+  times.state = r::GpuTimesState::Waiting;
+  // Counted in presents: a device answers some frames after it drew one.
+  for (int frame = 0;
+       (frame < 60) && (times.state == r::GpuTimesState::Waiting); ++frame) {
+    static_cast<void>(dev.label_passes({"probe", "clear"}));
+    dev.bind_render_target(r::kBackBufferTarget);
+    dev.clear(r::ClearFlags::ColorDepth, 0.0F, 0.0F, 0.0F, 1.0F);
+    static_cast<void>(dev.label_passes({"probe", "dispatch"}));
+    std::uint64_t ignored = 0U;
+    static_cast<void>(record_dispatches(dev, probe, &ignored));
+    r::present_render_device();
+    times = dev.gpu_times();
+  }
+  bool timed = times.state == r::GpuTimesState::Unsupported;
+  for (const r::GpuPassTime &time : times.passes) {
+    timed = timed || (std::strcmp(time.label.pass, "dispatch") == 0);
+  }
+  dev.time_passes(false);
+  if (!timed) {
+    std::fprintf(stderr,
+                 "FAIL: %s has no time for a pass that only dispatches\n",
+                 dev.name);
+  }
+  return timed;
+}
+
 /// Creates the probe's programs, buffer and image; false (with the reason
 /// printed) when any is refused.
 bool create_probe(const r::RenderDevice &dev, Probe *probe) noexcept {
@@ -261,8 +300,8 @@ int run(engine::EnginePipeline &pipeline, engine::runtime::World &) noexcept {
   const std::uint64_t dropsAfterDraw = dev->debug_stats().droppedOperations;
   CapturedFrame frame{};
   const bool readBack = show_and_read_back(*dev, probe, &frame);
+  int result = times_dispatches(*dev, probe) ? 0 : 16;
   probe.destroy(*dev);
-  int result = 0;
   if (dropsAfterDraw != dropsBeforeDraw + 1U) {
     std::fprintf(stderr,
                  "FAIL: a draw inside the compute pass was not refused "
