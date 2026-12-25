@@ -814,13 +814,15 @@ content::AssetState texture_asset_state(const AssetDatabase *database,
 }
 
 void set_texture_source_write_time(AssetDatabase *database, content::AssetId id,
-                                   std::int64_t writeTime) noexcept {
+                                   std::int64_t writeTime,
+                                   std::int64_t imageTime) noexcept {
   if ((database == nullptr) || (id == content::kInvalidAssetId)) {
     return;
   }
   const std::size_t slot = find_texture_slot(database, id);
   if (slot != database->textureAssets.size()) {
     database->textureAssets[slot].sourceWriteTime = writeTime;
+    database->textureAssets[slot].imageWriteTime = imageTime;
   }
 }
 
