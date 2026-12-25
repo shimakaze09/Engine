@@ -29,4 +29,12 @@ constexpr std::size_t render_view_index(RenderViewId id) noexcept {
   return static_cast<std::size_t>(id);
 }
 
+/// What the view at storage index `index` is called where its passes are
+/// listed (GpuPassLabel::view); static storage.
+constexpr const char *render_view_name(std::size_t index) noexcept {
+  constexpr const char *kNames[] = {"game", "scene", "warm-up"};
+  static_assert(sizeof(kNames) / sizeof(kNames[0]) == kMaxRenderViews);
+  return (index < kMaxRenderViews) ? kNames[index] : "view";
+}
+
 } // namespace engine::renderer

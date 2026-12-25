@@ -93,9 +93,10 @@ struct RenderViewDesc final {
 
 /// Renders one view into its own targets. The Game view goes first each
 /// frame: it owns the frame's once-only work (GPU profiler frame, quality
-/// preset, reflection-probe bakes, scene captures), the back-buffer clear and
-/// present, and the frame stats. Another view renders into its own targets
-/// only, from `commandBufferView` culled for its camera. `auxiliaryView`
+/// preset, reflection-probe bakes, scene captures) and the back-buffer clear
+/// and present, and the frame's stats are of it, or of the Scene view while
+/// it draws no scene. Another view renders into its own targets only, from
+/// `commandBufferView` culled for its camera. `auxiliaryView`
 /// carries the commands that culling left out and the shadow and capture
 /// passes still draw, each tagged by passMask.
 void flush_renderer_view(const RenderViewDesc &view,
@@ -161,7 +162,9 @@ DeviceTextureHandle get_render_view_texture(RenderViewId view) noexcept;
 /// was reloaded. Main thread; cannot fail.
 std::uint64_t view_pipelines_stamp() noexcept;
 
-/// Stats of the most recent flush of the Game view that drew a scene.
+/// Stats of the last frame flushed. Its draws and pass times are the Game
+/// view's, or the Scene view's when the Game view drew no scene, and 0 when
+/// neither did; the rest is the device's, for every view together.
 RendererFrameStats renderer_get_last_frame_stats() noexcept;
 
 } // namespace engine::renderer

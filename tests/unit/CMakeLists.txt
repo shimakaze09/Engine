@@ -354,6 +354,18 @@ engine_add_test_executable(engine_unit_render_device_state
     bgfx
 )
 
+engine_add_test_executable(engine_unit_render_device_times
+    SOURCES
+    render_device_times_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/include
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_renderer
+    engine_core
+    bgfx
+)
+
 engine_add_test_executable(engine_unit_render_device_bgfx
     SOURCES
     render_device_bgfx_test.cpp
@@ -1365,6 +1377,29 @@ engine_add_test_executable(engine_unit_gpu_profiler_ring
     PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/renderer/include
     ${CMAKE_SOURCE_DIR}/core/include
+    PRIVATE_DEPS
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_gpu_profiler_passes
+    SOURCES
+    gpu_profiler_passes_test.cpp
+    ../fake_render_device.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/gpu_profiler.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/include
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_gpu_pass_timeline
+    SOURCES
+    gpu_pass_timeline_test.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/gpu_pass_timeline.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/include
+    ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
     engine_core
 )

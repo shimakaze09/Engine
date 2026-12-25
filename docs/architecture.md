@@ -1027,7 +1027,9 @@ view, which is shown nowhere and the runtime's pipeline warm-up draws into,
 each with its own camera, size, pass resources, history and cascade atlas,
 sharing programs, the spot and point shadow maps and environment maps; one the
 device has no room to make targets for draws nothing until it has:
-`engine_integration_render_views_isolation_gpu`), pass
+`engine_integration_render_views_isolation_gpu`; the frame's stats count the
+Game view's draws, or the Scene view's while the Game view draws none:
+`engine_integration_pipeline_render_views`), pass
 resources (a view's
 own targets and the view-sized resolves its passes make take their textures
 from the view (`view_textures.h`), which hands a target one it already holds
@@ -1119,13 +1121,29 @@ history or the exposure average: `engine_integration_post_nonfinite_gpu`),
 and last the view's overlay layers, the draws render prep marks with `kPassOverlay` and keeps out of
 every other pass, drawn in their authored colour over whichever target
 holds the finished image, after FXAA and before the present:
-`engine_integration_overlay_layer_gpu`), GPU profiler, GPU memory accounting
+`engine_integration_overlay_layer_gpu`), GPU profiler (the renderer labels what
+it opens on the device with its view and its row of the frame pass table, `game:
+bloom`, which is the bgfx view's name in a graphics debugger's capture too, in
+every build configuration; bgfx times each view, on Vulkan those that only
+dispatch since a local fix (`engine_integration_compute_dispatch_gpu`), and
+`gpu_pass_timeline.h` credits every answer to the pass that had the view in the
+frame it is about and counts a frame once all of its answers are in, so the
+passes' times and what ran outside them make the frame's:
+`engine_unit_gpu_pass_timeline`,
+`engine_unit_render_device_times`, `engine_integration_gpu_pass_times_gpu`; the
+timers run only while `r_gpu_times` is set or the Profiler is open, since bgfx
+ends Vulkan's render pass at every view it times:
+`engine_unit_gpu_profiler_passes`; bgfx has none for Metal's passes, which are
+reported as unsupported), GPU memory accounting
 (the device counts the textures it holds, render targets' included, and the
 bytes bgfx sizes each one's storage at, and the buffers it holds, storage
 buffers' included, and the bytes their GPU storage takes, a vertex buffer's
 once a geometry realizes it and a stream buffer's never; the frame stats carry
 them to the Profiler's GPU textures and GPU buffers rows, the stats overlay and
-`gpu_memory`: `engine_unit_render_device_bgfx`), frame pass accounting (each
+`gpu_memory`: `engine_unit_render_device_bgfx`; beside them stands the driver's
+own count, where it gives one, of what this process has in use on Vulkan and
+Direct3D 12 and every process on Direct3D 11:
+`engine_integration_gpu_pass_times_gpu`), frame pass accounting (each
 render-target bind and compute pass takes one of the device's views, so a frame
 may open 254 passes and one past that draws nothing; the device counts each
 frame's passes and the peak, and the Profiler's Frame passes row and
@@ -1573,8 +1591,9 @@ recording items and the Stats toggle, while its image, the game's, takes no
 editor menu), Record Play and Replay (Edit menu, `demorec`, `demoplay` and
 `demostop`; recordings under the project data directory's `Recordings/`, the
 top bar showing REC or REPLAY), a stats overlay (the Scene view's Stats toggle)
-and a Profiler window (Window > Profiler) graphing the last 300 frames, both
-off by default, the Rendering window (Window > Rendering), each entry of the
+and a Profiler window (Window > Profiler) graphing the last 300 frames, with the
+CPU's scopes and the GPU's passes below (`engine_unit_editor_profiler_panel`),
+both off by default, the Rendering window (Window > Rendering), each entry of the
 renderer's settings table a property row on its section's card, a toggle a
 switch, a slider a track and a value box and a choice a menu, one another
 setting rules out greyed with what would bring it back

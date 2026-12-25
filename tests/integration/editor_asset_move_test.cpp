@@ -8,7 +8,8 @@
 // the renderer's entry followed the move too. A script, which a scene and
 // the project file name by its path, moves with both rewritten to its new
 // path and every other byte kept; when the project file cannot be
-// written, the scene is put back and the script moved back. A folder
+// written, the scene is put back and the script moved back, which is
+// skipped for a user no permission stops, as root is. A folder
 // moves the same way, rewriting what names anything in it. Moves that
 // would break something are refused with nothing changed: a path leaving
 // the project, nothing at the path, and a rename into another folder
@@ -33,6 +34,7 @@
 #include "editor_session.h"
 #include "engine/content/asset_identity.h"
 #include "engine/content/asset_sidecar.h"
+#include "engine/core/atomic_file.h"
 #include "engine/core/console.h"
 #include "engine/core/platform.h"
 #include "engine/editor/editor.h"
@@ -181,17 +183,22 @@ void check_refusals() {
   g_tests.check(project_tree() == before, "no refusal changed a file");
 }
 
-/// Moves the script, which the scene and the project file name by path:
-/// first with the project file unwritable, which puts everything back,
-/// then for real.
-void check_script_move() {
-  const std::uint64_t id =
-      engine::runtime::editor_asset_id_for_path("assets/props/hop.lua");
-  const std::string line = std::string("asset_move ") + kScript +
-                           " editor_asset_move_project/art/hop.lua";
+/// Runs the move `line` of the script with the project file unwritable: it
+/// is refused, and everything it had done is put back.
+void check_blocked_move(const std::string &line, std::uint64_t id) {
+  const std::string contents = project_naming("props");
   lock_project_file(true);
-  const engine::core::ConsoleResult blocked = run(line);
+  // Permissions stop no one who may write anything, as root may.
+  const bool locked = !engine::core::atomic_write_file(
+      kProjectFile, contents.data(), contents.size());
+  const engine::core::ConsoleResult blocked =
+      locked ? run(line) : engine::core::ConsoleResult{};
   lock_project_file(false);
+  if (!locked) {
+    g_tests.skip("a document that cannot be written puts back the ones "
+                 "written: this user may write anything");
+    return;
+  }
   g_tests.check(
       !blocked.ok &&
           (std::strstr(blocked.error, "could not be written") != nullptr) &&
@@ -204,6 +211,17 @@ void check_script_move() {
   g_tests.check(
       engine::runtime::editor_asset_id_for_path("assets/props/hop.lua") == id,
       "after it, the script still answers at its old path");
+}
+
+/// Moves the script, which the scene and the project file name by path:
+/// first with the project file unwritable, which puts everything back,
+/// then for real.
+void check_script_move() {
+  const std::uint64_t id =
+      engine::runtime::editor_asset_id_for_path("assets/props/hop.lua");
+  const std::string line = std::string("asset_move ") + kScript +
+                           " editor_asset_move_project/art/hop.lua";
+  check_blocked_move(line, id);
 
   const engine::core::ConsoleResult moved = run(line);
   g_tests.check(moved.ok && !fs::exists(kScript) &&

@@ -1,4 +1,6 @@
-// Implements gpu profiler behavior for the Engine renderer system.
+// Implements the GPU profiler over whichever timers the render device has:
+// its own per-pass ones, switched on while someone reads them, or a ring of
+// timestamp queries written around the marked passes.
 
 #include "engine/renderer/gpu_profiler.h"
 
@@ -6,9 +8,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 
+#include "engine/core/cvar.h"
 #include "engine/core/logging.h"
 #include "engine/renderer/render_device.h"
+#include "engine/renderer/render_view.h"
+#include "gpu_pass_scope.h"
 
 #if defined(ENGINE_TEST_HOOKS)
 #include "gpu_profiler_test_hooks.h"
@@ -20,6 +26,17 @@ namespace {
 
 constexpr std::size_t kPassCount = static_cast<std::size_t>(GpuPassId::Count);
 constexpr std::size_t kFrameLag = 2U;
+/// Frames one request keeps the device's pass timers on: half a second at 60
+/// a second, so a window that skips a frame does not restart them.
+constexpr std::uint32_t kRequestedFrames = 30U;
+
+/// What the device calls the passes each mark covers (GpuPassLabel::pass),
+/// by GpuPassId. A mark around a whole row of the frame pass table has the
+/// row's own name (frame_pass_table.cpp), so the two are one row of times.
+constexpr std::array<const char *, kPassCount> kPassNames{
+    "forward path",  "tonemap",      "g-buffer",      "deferred path",
+    "g-buffer view", "bloom",        "ssao",          "cascade shadows",
+    "auto exposure", "spot shadows", "point shadows", "decals"};
 
 struct QueryRange final {
   DeviceQueryHandle beginQuery{};
@@ -48,7 +65,15 @@ struct GpuProfilerState final {
   std::size_t writeFrame = 0U;
   std::size_t readFrame = 0U;
   std::array<QueryFrame, kFrameLag> queryFrames{};
+  /// What the queries measured, by pass.
   std::array<float, kPassCount> passDurationsMs{};
+  /// The frames for which a device that times its own passes goes on doing so
+  /// since the last request.
+  std::uint32_t requestedFrames = 0U;
+  core::CVarRef timesCvar{"r_gpu_times"};
+  /// The label each open mark replaced, which its end puts back.
+  std::array<GpuPassLabel, kPassCount> outerLabels =
+      std::array<GpuPassLabel, kPassCount>();
 #if defined(ENGINE_TEST_HOOKS)
   GpuProfilerDebugStats debugStats{};
 #endif
@@ -85,6 +110,32 @@ void count_dropped_frame() noexcept {}
 std::size_t pass_index(GpuPassId pass) noexcept {
   const std::size_t idx = static_cast<std::size_t>(pass);
   return (idx < kPassCount) ? idx : kPassCount;
+}
+
+/// Whether `dev` times its own passes, which makes the queries needless.
+bool times_own_passes(const RenderDevice *dev) noexcept {
+  return (dev != nullptr) && (dev->time_passes != nullptr) &&
+         (dev->gpu_times != nullptr);
+}
+
+/// Keeps `dev`'s pass timers on while someone reads them, and off otherwise.
+void switch_device_timers(const RenderDevice &dev) noexcept {
+  const bool requested = g_gpuProfiler.requestedFrames > 0U;
+  g_gpuProfiler.requestedFrames -= requested ? 1U : 0U;
+  dev.time_passes(requested || g_gpuProfiler.timesCvar.get_bool(false));
+}
+
+/// What the pass `dev` opened as `label` took in the newest frame it
+/// measured; 0 when that had none.
+float device_pass_ms(const RenderDevice &dev,
+                     const GpuPassLabel &label) noexcept {
+  for (const GpuPassTime &time : dev.gpu_times().passes) {
+    if ((std::strcmp(time.label.view, label.view) == 0) &&
+        (std::strcmp(time.label.pass, label.pass) == 0)) {
+      return time.lastMs;
+    }
+  }
+  return 0.0F;
 }
 
 bool query_range_ready(const RenderDevice *dev,
@@ -132,30 +183,39 @@ void resolve_read_frame(const RenderDevice *dev) noexcept {
   }
 }
 
-} // namespace
-
-/// Initializes the owning system for gpu profiler.
-bool initialize_gpu_profiler() noexcept {
-  if (g_gpuProfiler.initialized) {
-    return true;
+/// Releases `query` on `dev`, when there is one.
+void release_query(const RenderDevice &dev, DeviceQueryHandle query) noexcept {
+  if (query != kInvalidDeviceQuery) {
+    dev.destroy_timestamp_query(query);
   }
+}
 
-  g_gpuProfiler = GpuProfilerState{};
+/// Releases every query the ring holds.
+void release_query_ring(const RenderDevice *dev) noexcept {
+  if ((dev == nullptr) || (dev->destroy_timestamp_query == nullptr)) {
+    return;
+  }
+  for (QueryFrame &frame : g_gpuProfiler.queryFrames) {
+    for (QueryRange &range : frame.ranges) {
+      release_query(*dev, range.beginQuery);
+      release_query(*dev, range.endQuery);
+      range = QueryRange{};
+    }
+  }
+}
 
-  const RenderDevice *dev = render_device();
+/// Whether `dev` has timestamp queries to fill the ring with; logs why not.
+bool has_timestamp_queries(const RenderDevice *dev) noexcept {
   if ((dev == nullptr) || !dev->caps.timestampQueries) {
-    // Not a fault: the bgfx backend exposes no timestamp queries in its
-    // model, so on that device the per-pass GPU timings the Stats panel
-    // lists read 0 by design. Said once, at Info, naming the device.
+    // Not a fault: the null device draws nothing there is to time. Said
+    // once, at Trace, naming the device.
     char message[160] = {};
     std::snprintf(message, sizeof(message),
                   "GPU profiler: the %s render device exposes no timestamp "
                   "queries; per-pass GPU timings read 0",
                   (dev != nullptr) ? dev->name : "absent");
     core::log_message(core::LogLevel::Trace, "renderer", message);
-    g_gpuProfiler.initialized = true;
-    g_gpuProfiler.supported = false;
-    return true;
+    return false;
   }
   if ((dev->create_timestamp_query == nullptr) ||
       (dev->destroy_timestamp_query == nullptr) ||
@@ -167,14 +227,19 @@ bool initialize_gpu_profiler() noexcept {
     core::log_message(core::LogLevel::Warning, "renderer",
                       "GPU profiler unavailable: the device reports "
                       "timestamp queries but lacks their entry points");
-    g_gpuProfiler.initialized = true;
-    g_gpuProfiler.supported = false;
-    return true;
+    return false;
   }
+  return true;
+}
 
-  for (std::size_t frame = 0U; frame < kFrameLag; ++frame) {
-    for (std::size_t pass = 0U; pass < kPassCount; ++pass) {
-      QueryRange &range = g_gpuProfiler.queryFrames[frame].ranges[pass];
+/// Creates the ring's queries on `dev`; false, with none kept, when it has
+/// no timestamp queries or refuses one.
+bool create_query_ring(const RenderDevice *dev) noexcept {
+  if (!has_timestamp_queries(dev)) {
+    return false;
+  }
+  for (QueryFrame &frame : g_gpuProfiler.queryFrames) {
+    for (QueryRange &range : frame.ranges) {
       range.beginQuery = dev->create_timestamp_query();
       range.endQuery = dev->create_timestamp_query();
       if ((range.beginQuery == kInvalidDeviceQuery) ||
@@ -182,36 +247,33 @@ bool initialize_gpu_profiler() noexcept {
         core::log_message(
             core::LogLevel::Warning, "renderer",
             "GPU profiler disabled: failed to allocate query objects");
-        shutdown_gpu_profiler();
-        g_gpuProfiler.initialized = true;
-        g_gpuProfiler.supported = false;
-        return true;
+        release_query_ring(dev);
+        return false;
       }
     }
   }
-
-  g_gpuProfiler.initialized = true;
-  g_gpuProfiler.supported = true;
   return true;
 }
 
-/// Shuts down the owning system for gpu profiler.
-void shutdown_gpu_profiler() noexcept {
-  const RenderDevice *dev = render_device();
-  if ((dev != nullptr) && (dev->destroy_timestamp_query != nullptr)) {
-    for (QueryFrame &frame : g_gpuProfiler.queryFrames) {
-      for (QueryRange &range : frame.ranges) {
-        if (range.beginQuery != kInvalidDeviceQuery) {
-          dev->destroy_timestamp_query(range.beginQuery);
-        }
-        if (range.endQuery != kInvalidDeviceQuery) {
-          dev->destroy_timestamp_query(range.endQuery);
-        }
-        range = QueryRange{};
-      }
-    }
+} // namespace
+
+bool initialize_gpu_profiler() noexcept {
+  if (g_gpuProfiler.initialized) {
+    return true;
   }
 
+  g_gpuProfiler = GpuProfilerState{};
+  core::cvar_register_bool("r_gpu_times", false,
+                           "Time every pass on the GPU, for gpu_times and the "
+                           "Profiler window; costs a little GPU time itself");
+  const RenderDevice *dev = render_device();
+  g_gpuProfiler.supported = !times_own_passes(dev) && create_query_ring(dev);
+  g_gpuProfiler.initialized = true;
+  return true;
+}
+
+void shutdown_gpu_profiler() noexcept {
+  release_query_ring(render_device());
   g_gpuProfiler = GpuProfilerState{};
 }
 
@@ -220,11 +282,15 @@ void gpu_profiler_begin_frame() noexcept {
     static_cast<void>(initialize_gpu_profiler());
   }
 
+  const RenderDevice *dev = render_device();
+  if (times_own_passes(dev)) {
+    switch_device_timers(*dev);
+    return;
+  }
   if (!g_gpuProfiler.supported) {
     return;
   }
 
-  const RenderDevice *dev = render_device();
   resolve_read_frame(dev);
 
   g_gpuProfiler.writeFrame = (g_gpuProfiler.writeFrame + 1U) % kFrameLag;
@@ -249,19 +315,18 @@ void gpu_profiler_begin_frame() noexcept {
 
 void gpu_profiler_begin_pass(GpuPassId pass) noexcept {
   count_begin_mark(pass);
-  if (!g_gpuProfiler.supported || g_gpuProfiler.writeBlocked) {
-    return;
-  }
-
-  const RenderDevice *dev = render_device();
-  if ((dev == nullptr) || (dev->write_timestamp == nullptr)) {
-    return;
-  }
-
   const std::size_t idx = pass_index(pass);
   if (idx >= kPassCount) {
     return;
   }
+  const RenderDevice *dev = render_device();
+  g_gpuProfiler.outerLabels[idx] =
+      label_device_passes(dev, {nullptr, kPassNames[idx]});
+  if (!g_gpuProfiler.supported || g_gpuProfiler.writeBlocked ||
+      (dev == nullptr) || (dev->write_timestamp == nullptr)) {
+    return;
+  }
+
   QueryRange &range =
       g_gpuProfiler.queryFrames[g_gpuProfiler.writeFrame].ranges[idx];
   dev->write_timestamp(range.beginQuery);
@@ -270,19 +335,17 @@ void gpu_profiler_begin_pass(GpuPassId pass) noexcept {
 
 void gpu_profiler_end_pass(GpuPassId pass) noexcept {
   count_end_mark(pass);
-  if (!g_gpuProfiler.supported || g_gpuProfiler.writeBlocked) {
-    return;
-  }
-
-  const RenderDevice *dev = render_device();
-  if ((dev == nullptr) || (dev->write_timestamp == nullptr)) {
-    return;
-  }
-
   const std::size_t idx = pass_index(pass);
   if (idx >= kPassCount) {
     return;
   }
+  const RenderDevice *dev = render_device();
+  static_cast<void>(label_device_passes(dev, g_gpuProfiler.outerLabels[idx]));
+  if (!g_gpuProfiler.supported || g_gpuProfiler.writeBlocked ||
+      (dev == nullptr) || (dev->write_timestamp == nullptr)) {
+    return;
+  }
+
   QueryRange &range =
       g_gpuProfiler.queryFrames[g_gpuProfiler.writeFrame].ranges[idx];
   if (!range.beginIssued) {
@@ -292,13 +355,31 @@ void gpu_profiler_end_pass(GpuPassId pass) noexcept {
   range.submitted = true;
 }
 
-float gpu_profiler_pass_ms(GpuPassId pass) noexcept {
+float gpu_profiler_pass_ms(GpuPassId pass, RenderViewId view) noexcept {
   const std::size_t idx = pass_index(pass);
-  return (idx < kPassCount) ? g_gpuProfiler.passDurationsMs[idx] : 0.0F;
+  if (idx >= kPassCount) {
+    return 0.0F;
+  }
+  const RenderDevice *dev = render_device();
+  return times_own_passes(dev)
+             ? device_pass_ms(*dev, {render_view_name(render_view_index(view)),
+                                     kPassNames[idx]})
+             : g_gpuProfiler.passDurationsMs[idx];
 }
 
 bool gpu_profiler_supported() noexcept {
-  return g_gpuProfiler.initialized && g_gpuProfiler.supported;
+  return g_gpuProfiler.initialized &&
+         (g_gpuProfiler.supported ||
+          (gpu_profiler_times().state == GpuTimesState::Measured));
+}
+
+void gpu_profiler_request_times() noexcept {
+  g_gpuProfiler.requestedFrames = kRequestedFrames;
+}
+
+GpuTimes gpu_profiler_times() noexcept {
+  const RenderDevice *dev = render_device();
+  return times_own_passes(dev) ? dev->gpu_times() : GpuTimes{};
 }
 
 #if defined(ENGINE_TEST_HOOKS)

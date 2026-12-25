@@ -1,13 +1,14 @@
 // Implements running a frame pass table (frame_pass.h): every enabled
 // test is asked first, so each pass that runs knows what the passes after
 // it will read, then each pass runs in order, a pass set's with its state
-// and its state for the view in the flush context. Apart from the rest of
-// the mechanism, which the backend's state includes and which needs no
-// flush context.
+// and its state for the view in the flush context, and what it opens on the
+// device is labeled with its name. Apart from the rest of the mechanism,
+// which the backend's state includes and which needs no flush context.
 
 #include "frame_pass.h"
 
 #include "command_buffer_flush_internal.h"
+#include "gpu_pass_scope.h"
 
 #include <algorithm>
 #include <array>
@@ -77,6 +78,7 @@ void run_planned(std::span<const FramePass> passes, FramePassSet *set,
     }
     enter(ctx, states_of(set, i, ctx.backend.currentView));
     ctx.readLater = planned.readLater[i];
+    const GpuPassScope label(ctx.dev, {nullptr, passes[i].name});
     passes[i].run(ctx);
   }
   enter(ctx, {});

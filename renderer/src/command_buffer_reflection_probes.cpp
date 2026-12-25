@@ -30,6 +30,7 @@
 #include "engine/renderer/reflection_probes.h"
 #include "engine/renderer/render_settings.h"
 #include "engine/renderer/renderer_frame_stats.h"
+#include "gpu_pass_scope.h"
 #include "target_formats.h"
 
 namespace engine::renderer {
@@ -472,6 +473,7 @@ void bake_pending_reflection_probe(const OffscreenSceneInputs &inputs,
   const ReflectionProbeRequest *request = nullptr;
   ReflectionProbeSlot *slot = find_pending_slot(context, &request);
   if (slot != nullptr) {
+    const GpuPassScope label(inputs.dev, {nullptr, "reflection probe"});
     bake_probe(inputs, *slot, *request, skyCubemap, selected_sky_model(),
                skyIbl, context.reflectionProbeBakeGeneration);
   }

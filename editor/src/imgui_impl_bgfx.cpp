@@ -224,7 +224,7 @@ void ImGui_ImplBgfx_RenderDrawData(ImDrawData *drawData) {
     return;
   }
 
-  bgfx::setViewName(kImGuiViewId, "editor-imgui");
+  bgfx::setViewName(kImGuiViewId, "editor: interface");
   bgfx::setViewMode(kImGuiViewId, bgfx::ViewMode::Sequential);
   bgfx::setViewFrameBuffer(kImGuiViewId, BGFX_INVALID_HANDLE);
   bgfx::setViewRect(kImGuiViewId, 0, 0, static_cast<std::uint16_t>(fbWidth),
