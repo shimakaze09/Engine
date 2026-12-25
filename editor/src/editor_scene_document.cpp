@@ -27,8 +27,9 @@
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
 
-#include "editor_commands.h"
 #include "editor_asset_documents.h"
+#include "editor_commands.h"
+#include "editor_live_edit.h"
 #include "editor_session.h"
 
 namespace engine::editor {
@@ -571,12 +572,23 @@ void request_scene_open(const char *path) noexcept {
   arm_pending_action(PendingSceneAction::OpenPath, path);
 }
 
+namespace {
+
+/// Whether leaving the project would lose work. Leaving ends every document
+/// at once, so this covers the asset documents too; New/Open replace only
+/// the scene and leave an open asset (and its dirty state) untouched, so
+/// they gate on the scene alone. A value applied to the authored scene
+/// during Play is an edit the scene has only once Stop has restored it,
+/// which leaving does not wait for.
+bool leaving_loses_work() noexcept {
+  return scene_document_is_dirty() || any_asset_document_dirty() ||
+         (pending_apply_to_authored_count() > 0U);
+}
+
+} // namespace
+
 bool request_scene_quit() noexcept {
-  // Quit ends every document at once, so the gate covers the asset
-  // documents too; New/Open replace only the scene and leave an open
-  // asset (and its dirty state) untouched, so they gate on the scene
-  // alone.
-  if (!scene_document_is_dirty() && !any_asset_document_dirty()) {
+  if (!leaving_loses_work()) {
     return true;
   }
   arm_pending_action(PendingSceneAction::Quit, nullptr);
@@ -584,7 +596,7 @@ bool request_scene_quit() noexcept {
 }
 
 bool request_scene_project_switch(const char *path) noexcept {
-  if (!scene_document_is_dirty() && !any_asset_document_dirty()) {
+  if (!leaving_loses_work()) {
     return true;
   }
   arm_pending_action(PendingSceneAction::SwitchProject,

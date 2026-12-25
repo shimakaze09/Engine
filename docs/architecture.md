@@ -1635,7 +1635,9 @@ a sidecar identity a rebake keeps: `engine_unit_editor_nav_mesh_bake`), the
 entity clipboard (Copy, Paste, Paste As Child, built on the duplicate command),
 material editor, live edit (a value changed during Play is transient; Apply to
 Scene queues it for Stop to write as an undoable edit, and Cancel Apply or
-Revert withdraws it: `engine_unit_editor_live_edit`) and multi
+Revert withdraws it: `engine_unit_editor_live_edit`; quitting or leaving the
+project before that Stop asks about it as about any unsaved change:
+`engine_unit_editor_quit_play`) and multi
 edit, cameras, command history
 (bounded by a 256 MiB byte budget, not a count, as Unreal's undo buffer is, so
 any number of edits stays undoable until the commands held pass it; then the
