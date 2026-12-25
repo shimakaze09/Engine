@@ -170,6 +170,45 @@ int check_submit_at_capacity() {
   return 0;
 }
 
+/// Draws alike but for being mirrored: `submit` tells the mirrored ones by
+/// their matrix, whatever the caller said of them, and each kind makes one
+/// batch, since a batch is drawn with its front faces winding one way.
+int check_mirrored_draws_batch_apart() {
+  static engine::renderer::CommandBufferBuilder builder;
+  builder.reset();
+  // Every other one is mirrored, each along another axis.
+  constexpr engine::math::Vec3 kScales[] = {
+      {1.0F, 1.0F, 1.0F},  {-1.0F, 1.0F, 1.0F}, {1.0F, 1.0F, 1.0F},
+      {1.0F, -1.0F, 1.0F}, {1.0F, 1.0F, 1.0F},  {1.0F, 1.0F, -1.0F}};
+  constexpr std::uint32_t kCount = 6U;
+  for (std::uint32_t i = 0U; i < kCount; ++i) {
+    engine::renderer::DrawCommand command = make_command(kCount - i, i);
+    command.mesh.id = 9U;
+    command.modelMatrix = engine::math::compose_trs(
+        engine::math::Vec3(), engine::math::Quat(), kScales[i]);
+    command.mirrored = (i % 2U) == 0U;
+    if (!builder.submit(command)) {
+      return 170;
+    }
+  }
+  builder.sort_by_key();
+  engine::renderer::StaticMeshBatch batches[4]{};
+  const engine::renderer::CommandBufferView view = builder.view();
+  const std::size_t count = engine::renderer::build_static_mesh_batches(
+      view, 0U, view.count, batches, 4U);
+  if ((count != 2U) || (batches[0].count != 3U) || (batches[1].count != 3U)) {
+    return 171;
+  }
+  for (std::uint32_t i = 0U; i < kCount; ++i) {
+    const engine::renderer::DrawCommand &command = view.data[i];
+    const bool mirrored = (command.entity % 2U) == 1U;
+    if ((command.mirrored != mirrored) || (mirrored != (i >= 3U))) {
+      return 172;
+    }
+  }
+  return 0;
+}
+
 int check_static_mesh_batches() {
   static engine::renderer::CommandBufferBuilder builder;
   builder.reset();
@@ -1062,6 +1101,10 @@ int main() {
     return result;
   }
   result = check_static_mesh_batches();
+  if (result != 0) {
+    return result;
+  }
+  result = check_mirrored_draws_batch_apart();
   if (result != 0) {
     return result;
   }

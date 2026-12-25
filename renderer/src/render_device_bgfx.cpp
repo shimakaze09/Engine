@@ -781,6 +781,7 @@ void shutdown_render_device() noexcept {
   ctx.stats = DeviceDebugStats{};
   ctx.frameAppliesReset = false;
   ctx.currentState = RenderState{};
+  ctx.frontFace = FrontFace::CounterClockwise;
   ctx.currentProgram = 0U;
   ctx.currentView = 0U;
   ctx.viewsUsed = 0U;

@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include "draw_materials.h"
+#include "engine/math/transform.h"
 
 namespace engine::runtime {
 
@@ -42,7 +43,7 @@ void DrawKindScan::look(const DrawKindSources &sources,
     }
     for (std::size_t i = 0U; i < count; ++i) {
       const std::size_t before = m_sampleCount;
-      const bool fits = look_at(sources, found[i]);
+      const bool fits = look_at(sources, found[i], transforms[i]);
       m_nothingNew = (m_sampleCount == before) ? (m_nothingNew + 1U) : 0U;
       if (!fits) {
         m_nothingNew = 0U;
@@ -82,29 +83,34 @@ void DrawKindScan::start_over() noexcept {
   m_complete = false;
 }
 
-bool DrawKindScan::look_at(const DrawKindSources &sources,
-                           Entity entity) noexcept {
+bool DrawKindScan::look_at(const DrawKindSources &sources, Entity entity,
+                           const WorldTransform &transform) noexcept {
   const World &world = *sources.world;
+  // The instances of a scatter and of a foliage patch scale by positive
+  // factors, so the entity's own matrix decides for them all.
+  const bool mirrored = math::mirrors(transform.matrix);
   const MeshComponent *mesh = world.get_mesh_component_ptr(entity);
-  if ((mesh != nullptr) && !look_at_mesh(sources, entity, *mesh)) {
+  if ((mesh != nullptr) && !look_at_mesh(sources, entity, *mesh, mirrored)) {
     return false;
   }
   const MeshScatterComponent *scatter = world.get_mesh_scatter_ptr(entity);
   if ((scatter != nullptr) &&
       !look_at_asset(sources, scatter->meshAssetId,
                      scatter_material(sources.database, *scatter),
-                     (scatter->layers & sources.overlayMask) != 0U)) {
+                     {.overlay = (scatter->layers & sources.overlayMask) != 0U,
+                      .mirrored = mirrored})) {
     return false;
   }
   const FoliagePatchComponent *foliage =
       world.get_foliage_patch_component_ptr(entity);
-  return (foliage == nullptr) || look_at_foliage(sources, *foliage);
+  return (foliage == nullptr) || look_at_foliage(sources, *foliage, mirrored);
 }
 
 // A character is drawn in its bind pose until the first step of its
 // animation, so a posed mesh gives both kinds.
 bool DrawKindScan::look_at_mesh(const DrawKindSources &sources, Entity entity,
-                                const MeshComponent &component) noexcept {
+                                const MeshComponent &component,
+                                bool mirrored) noexcept {
   const World &world = *sources.world;
   DrawKindSample sample{};
   const renderer::GpuMesh *mesh =
@@ -118,6 +124,7 @@ bool DrawKindScan::look_at_mesh(const DrawKindSources &sources, Entity entity,
   const bool posed =
       mesh->hasSkin && (world.get_animation_component_ptr(entity) != nullptr);
   sample.use.overlay = (component.layers & sources.overlayMask) != 0U;
+  sample.use.mirrored = mirrored;
   const std::uint32_t sections = std::max(mesh->sectionCount, 1U);
   for (std::uint32_t section = 0U; section < sections; ++section) {
     sample.section = static_cast<std::uint8_t>(section);
@@ -136,15 +143,16 @@ bool DrawKindScan::look_at_mesh(const DrawKindSources &sources, Entity entity,
   return true;
 }
 
-bool DrawKindScan::look_at_foliage(
-    const DrawKindSources &sources,
-    const FoliagePatchComponent &foliage) noexcept {
+bool DrawKindScan::look_at_foliage(const DrawKindSources &sources,
+                                   const FoliagePatchComponent &foliage,
+                                   bool mirrored) noexcept {
   const renderer::Material material = foliage_material(foliage);
+  // Foliage is on the default render layer.
+  const DrawUse use{.overlay =
+                        (math::kRenderLayerDefault & sources.overlayMask) != 0U,
+                    .mirrored = mirrored};
   for (const content::AssetId id : foliage.meshAssetIds) {
-    // Foliage is on the default render layer.
-    if (!look_at_asset(sources, id, material,
-                       (math::kRenderLayerDefault & sources.overlayMask) !=
-                           0U)) {
+    if (!look_at_asset(sources, id, material, use)) {
       return false;
     }
   }
@@ -156,11 +164,11 @@ bool DrawKindScan::look_at_foliage(
 bool DrawKindScan::look_at_asset(const DrawKindSources &sources,
                                  content::AssetId id,
                                  const renderer::Material &material,
-                                 bool overlay) noexcept {
+                                 DrawUse use) noexcept {
   DrawKindSample sample{};
   const renderer::GpuMesh *mesh = loaded_mesh(sources, id, &sample.mesh);
   sample.material = material;
-  sample.use.overlay = overlay;
+  sample.use = use;
   return (mesh == nullptr) || add(sample, *mesh);
 }
 

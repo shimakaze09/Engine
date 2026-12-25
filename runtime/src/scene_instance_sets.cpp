@@ -8,6 +8,7 @@
 #include <new>
 
 #include "engine/core/hash.h"
+#include "engine/math/transform.h"
 #include "engine/renderer/render_device.h"
 #include "engine/runtime/mesh_scatter.h"
 #include "interpolated_transform.h"
@@ -161,6 +162,7 @@ void SceneInstanceSets::collect(const World &world,
           set.layers = scatter.layers;
           set.castShadows = scatter.castShadows;
           set.receiveShadows = scatter.receiveShadows;
+          set.mirrored = math::mirrors(model);
           m_sets[count++] = set;
           m_drawn[entity.index / 64U] |= 1ULL << (entity.index % 64U);
         });

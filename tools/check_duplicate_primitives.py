@@ -440,7 +440,7 @@ RULES: tuple[Rule, ...] = (
         # that draws every section with one material (#988).
         pattern=r"->draw_indexed(?:_instanced)?\s*\(",
         remedy="include mesh_draw.h and call draw_mesh_section or "
-        "draw_mesh_section_instanced with the command's section",
+        "draw_mesh_section_instanced with the draw command",
         # The particle quad and the decal box are their passes' own
         # geometry, not meshes.
         allowed=("renderer/src/particle_pass.cpp", "renderer/src/decal_pass.cpp"),

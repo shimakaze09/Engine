@@ -348,12 +348,18 @@ enum class BlendMode : std::uint8_t {
   AlphaColorOnly = 5,
 };
 
-/// Face-culling intent for subsequent draws. Front faces wind counter-
-/// clockwise in normalized device coordinates (y up).
+/// Face-culling intent for subsequent draws, naming a mesh's own sides: its
+/// front faces wind as set_front_face says.
 enum class CullMode : std::uint8_t {
   None = 0,
   Back = 1,
   Front = 2, // draws back faces alone: an inverted-hull outline
+};
+
+/// Which way front faces wind in normalized device coordinates (y up).
+enum class FrontFace : std::uint8_t {
+  CounterClockwise = 0, // as meshes are made
+  Clockwise = 1,        // as a model matrix that mirrors turns them
 };
 
 /// Stencil comparison: a fragment passes when (reference & readMask)
@@ -770,6 +776,11 @@ struct RenderDevice final {
 
   // State, viewport, clear.
   void (*apply_render_state)(const RenderState &state) noexcept = nullptr;
+  // Which way the front faces of the draws after this call wind;
+  // counter-clockwise until it says otherwise. It belongs to what is drawn
+  // and not to the pass, so apply_render_state leaves it as it is: whoever
+  // draws a mirrored mesh sets it for that draw and puts it back.
+  void (*set_front_face)(FrontFace face) noexcept = nullptr;
   void (*set_viewport)(std::int32_t x, std::int32_t y, std::int32_t w,
                        std::int32_t h) noexcept = nullptr;
   // Clips what the current pass clears and draws after this call to

@@ -1,11 +1,12 @@
 // Pins the draw lists the pipeline warm-up gives its hidden view
 // (warmup_draws.h): each kind goes in as one draw alone and two the
 // renderer batches into one instanced draw, fitted before the camera and
-// moving, in the order the flush wants them, with overlays in a list of
-// their own, and a kind too many is refused.
+// moving, a mirrored kind as the mirror image, in the order the flush wants
+// them, with overlays in a list of their own, and a kind too many is refused.
 
 #include "../test_harness.h"
 #include "engine/math/aabb.h"
+#include "engine/math/transform.h"
 #include "engine/math/vec3.h"
 #include "engine/renderer/command_buffer_builder.h"
 #include "engine/renderer/material.h"
@@ -134,6 +135,42 @@ void check_fit(TestContext &test) {
              "a mesh without an extent keeps its size");
 }
 
+/// A mirrored kind stands in the camera's view as the others do, though its
+/// mesh is off to a side of its own origin, and says that it is mirrored.
+void check_mirrored(TestContext &test) {
+  WarmupDraws draws{};
+  const GpuMesh mesh = wide_mesh();
+  DrawKindSample mirrored = sample_of(1U, ShadingModel::Pbr, 1.0F);
+  mirrored.use.mirrored = true;
+  static_cast<void>(draws.add(mirrored, mesh));
+  const CommandBufferView scene = draws.scene();
+  bool turned = scene.count == 3U;
+  for (std::uint32_t i = 0U; i < scene.count; ++i) {
+    const DrawCommand &draw = scene.data[i];
+    turned = turned && draw.mirrored &&
+             engine::math::mirrors(draw.modelMatrix) &&
+             engine::math::mirrors(draw.previousModelMatrix);
+  }
+  test.check(turned, "a mirrored kind's three draws are mirror images");
+  test.check(batch_sizes(scene) == std::vector<std::uint32_t>({1U, 2U}),
+             "one of them alone and two in a batch");
+  Vec3 center{};
+  Vec3 half{};
+  engine::math::transform_aabb(scene.data[0].modelMatrix, mesh.boundsCenter,
+                               mesh.boundsHalfExtents, &center, &half);
+  constexpr float kRounding = 1e-5F;
+  test.check((std::fabs(center.x) < kRounding) &&
+                 (std::fabs(center.y) < kRounding) &&
+                 (std::fabs(center.z) < kRounding) &&
+                 (std::fabs(half.x - 0.5F) < kRounding),
+             "before the camera, a metre across");
+  draws.clear();
+  static_cast<void>(draws.add(sample_of(1U, ShadingModel::Pbr, 1.0F), mesh));
+  test.check(!draws.scene().data[0].mirrored &&
+                 !engine::math::mirrors(draws.scene().data[0].modelMatrix),
+             "a plain kind is no mirror image");
+}
+
 /// Kinds arrive in the scan's order; the flush takes opaque draws first and
 /// binds one program for each run of them.
 void check_order(TestContext &test) {
@@ -183,6 +220,7 @@ int main() {
   TestContext test{};
   check_one_kind(test);
   check_fit(test);
+  check_mirrored(test);
   check_order(test);
   check_uses(test);
   return test.finish("warmup_draws");

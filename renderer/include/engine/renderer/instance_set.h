@@ -43,6 +43,10 @@ struct InstanceSetDraw final {
   std::uint32_t layers = 1U;
   bool castShadows = true;
   bool receiveShadows = true;
+  /// Whether every instance's matrix draws the mesh as its mirror image
+  /// (math::mirrors); an instance scales by a positive factor, so its set's
+  /// entity decides for them all.
+  bool mirrored = false;
 };
 
 /// A frame's sets. The array is the caller's and must outlive the flush.

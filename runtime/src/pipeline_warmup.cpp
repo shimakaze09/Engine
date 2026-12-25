@@ -29,7 +29,17 @@ constexpr std::uint32_t kMaxTries = 4U;
 /// The Warmup view's width and height in pixels.
 constexpr int kViewSize = 64;
 
-/// One particle of each blend mode, and a decal, where the camera looks.
+/// A decal whose box is mirrored, which its pass draws with the culling of a
+/// side the other way round.
+constexpr renderer::DecalDraw mirrored_decal() noexcept {
+  renderer::DecalDraw decal{};
+  decal.boxToWorld.columns[0].x = -1.0F;
+  decal.worldToBox.columns[0].x = -1.0F;
+  return decal;
+}
+
+/// One particle of each blend mode, and a decal beside a mirrored one, where
+/// the camera looks.
 constexpr renderer::ParticleInstance kParticle{
     {0.0F, 0.0F, 0.0F, 0.1F}, {1.0F, 1.0F, 1.0F, 1.0F}, {}};
 constexpr renderer::ParticleBatch kParticleBatches[] = {
@@ -37,8 +47,9 @@ constexpr renderer::ParticleBatch kParticleBatches[] = {
     {.blend = renderer::ParticleBlendMode::Additive, .instanceCount = 1U}};
 constexpr renderer::ParticleDrawList kParticles{kParticleBatches, 2U,
                                                 &kParticle, 1U};
-constexpr renderer::DecalDraw kDecal{};
-constexpr renderer::DecalDrawList kDecals{&kDecal, 1U};
+constexpr renderer::DecalDraw kDecalPair[] = {renderer::DecalDraw{},
+                                              mirrored_decal()};
+constexpr renderer::DecalDrawList kDecals{kDecalPair, 2U};
 
 /// The Warmup view: three metres in front of the origin, which every draw it
 /// is given fills.

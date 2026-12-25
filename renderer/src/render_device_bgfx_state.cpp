@@ -46,6 +46,23 @@ void bgfx_apply_render_state(const RenderState &state) noexcept {
   }
 }
 
+void bgfx_set_front_face(FrontFace face) noexcept {
+  device_context().frontFace = face;
+}
+
+/// The state the next draw is submitted with. bgfx culls by how a triangle
+/// winds alone, so where front faces wind clockwise the culling of a side
+/// goes out as that of the other.
+RenderState submitted_state(const BgfxDeviceContext &ctx) noexcept {
+  RenderState state = ctx.currentState;
+  if ((ctx.frontFace == FrontFace::Clockwise) &&
+      (state.cull != CullMode::None)) {
+    state.cull =
+        (state.cull == CullMode::Back) ? CullMode::Front : CullMode::Back;
+  }
+  return state;
+}
+
 /// The part of `a` inside `b`; zero width or height when they miss.
 BgfxPassRect intersect(BgfxPassRect a, BgfxPassRect b) noexcept {
   const int left = std::max<int>(a.x, b.x);
@@ -170,12 +187,11 @@ void set_pass_viewport(std::uint16_t view, BgfxPassRect rect) noexcept {
   bgfx::setViewRect(view, rect.x, rect.y, rect.width, rect.height);
 }
 
-void record_draw_pipeline(std::uint64_t vertexInput,
-                          PrimitiveTopology topology) noexcept {
+void record_draw_pipeline(std::uint64_t vertexInput, PrimitiveTopology topology,
+                          const RenderState &state) noexcept {
   BgfxDeviceContext &ctx = device_context();
-  const PipelineKey key =
-      make_pipeline_key(ctx.currentProgram, vertexInput, topology,
-                        ctx.currentState, ctx.passFormats);
+  const PipelineKey key = make_pipeline_key(ctx.currentProgram, vertexInput,
+                                            topology, state, ctx.passFormats);
   // A full table refuses the key, and the frame's count holds at its
   // capacity, as DeviceDebugStats::framePipelines says.
   static_cast<void>(ctx.framePipelineKeys.insert(pipeline_key_hash(key), 0U));
@@ -184,6 +200,7 @@ void record_draw_pipeline(std::uint64_t vertexInput,
 void fill_bgfx_state_entries(RenderDevice *device) noexcept {
   device->caps.stencil = device_has_stencil();
   device->apply_render_state = &bgfx_apply_render_state;
+  device->set_front_face = &bgfx_set_front_face;
   device->set_viewport = &bgfx_set_viewport;
   device->set_scissor = &bgfx_set_scissor;
   device->clear = &bgfx_clear;
@@ -196,9 +213,10 @@ BgfxProgramRecord *prepare_draw_submit(std::uint64_t vertexInput,
   if ((program == nullptr) || !apply_storage_bindings(*program)) {
     return nullptr;
   }
-  record_draw_pipeline(vertexInput, topology);
-  bgfx::setState(bgfx_detail::bgfx_state_bits(ctx.currentState, topology));
-  bgfx::setStencil(bgfx_detail::bgfx_stencil_bits(ctx.currentState.stencil));
+  const RenderState state = submitted_state(ctx);
+  record_draw_pipeline(vertexInput, topology, state);
+  bgfx::setState(bgfx_detail::bgfx_state_bits(state, topology));
+  bgfx::setStencil(bgfx_detail::bgfx_stencil_bits(state.stencil));
   ctx.passViewUsed = true;
   apply_staged_uniforms();
   apply_program_samplers(*program);

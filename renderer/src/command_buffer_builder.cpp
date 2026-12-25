@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <cstring>
 
+#include "engine/math/transform.h"
+
 namespace engine::renderer {
 namespace {
 
@@ -113,12 +115,14 @@ bool material_less(const Material &lhs, const Material &rhs) noexcept {
 
 /// Returns whether two adjacent draw commands can share one instance batch:
 /// a batch uploads its first command's render layers and shadow receiving
-/// too, which its lighting reads.
+/// too, which its lighting reads, and draws every instance's front faces
+/// winding one way.
 bool draw_commands_instance_compatible(const DrawCommand &lhs,
                                        const DrawCommand &rhs) noexcept {
   return (lhs.mesh == rhs.mesh) && (lhs.section == rhs.section) &&
          (lhs.layers == rhs.layers) &&
          (lhs.receiveShadows == rhs.receiveShadows) &&
+         (lhs.mirrored == rhs.mirrored) &&
          materials_equal(lhs.material, rhs.material) &&
          (lhs.foliageWindStrength == rhs.foliageWindStrength) &&
          (lhs.foliageWindFrequency == rhs.foliageWindFrequency);
@@ -146,13 +150,14 @@ bool draw_identity_less(const DrawCommand &lhs,
 /// Resets this object back to its reusable empty state.
 void CommandBufferBuilder::reset() noexcept { m_commandCount = 0U; }
 
-/// Submits work to the owning buffer or system.
 bool CommandBufferBuilder::submit(const DrawCommand &command) noexcept {
   if (m_commandCount >= kMaxDrawCommands) {
     return false;
   }
 
-  m_commands[m_commandCount] = command;
+  DrawCommand &added = m_commands[m_commandCount];
+  added = command;
+  added.mirrored = math::mirrors(command.modelMatrix);
   ++m_commandCount;
   return true;
 }
@@ -196,6 +201,9 @@ void CommandBufferBuilder::sort_by_key() noexcept {
               }
               if (lhs.foliageWindFrequency != rhs.foliageWindFrequency) {
                 return lhs.foliageWindFrequency < rhs.foliageWindFrequency;
+              }
+              if (lhs.mirrored != rhs.mirrored) {
+                return rhs.mirrored;
               }
               const std::uint64_t lhsDepth = draw_key_depth(lhs.sortKey);
               const std::uint64_t rhsDepth = draw_key_depth(rhs.sortKey);

@@ -107,7 +107,7 @@ bool draw_instanced(FrameFlushContext &ctx, ForwardDraws &draws,
   dev->bind_program(programs.instancedProgram);
   ++ctx.frameStats.drawCalls;
   ctx.frameStats.triangleCount += draw_mesh_section_instanced(
-      dev, mesh, ctx.commandBufferView.data[batch.first].section, batch.count);
+      dev, mesh, ctx.commandBufferView.data[batch.first], batch.count);
   dev->bind_program(draws.bound);
   return true;
 }

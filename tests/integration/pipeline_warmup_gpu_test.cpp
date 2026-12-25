@@ -2,15 +2,16 @@
 // its kind to be drawn when the camera turns to it (pipeline_warmup.cpp).
 //
 // One of each kind of draw stands behind the camera: the three shading
-// models, a pair that draws as one instanced batch, a see-through cube, a
-// cut-out, a posed character in two materials, swaying foliage, a scattered
-// mesh and a cube on the camera's overlay layer; a sun, a spot and a point
-// light cast shadows, the last two far from everything. The engine draws
-// that twice. With r_pipeline_warmup off, turning round and bringing the two
-// lights over makes the pipelines all these draw with, on the frames they
-// first show; with it on that makes none, and neither does moving every
-// object, which the velocity pass then draws. A backend that does not say
-// how many pipelines it made is a stated skip.
+// models, a pair that draws as one instanced batch, plain and mirrored, a
+// see-through cube, a cut-out, a posed character in two materials, swaying
+// foliage, a scattered mesh and a cube on the camera's overlay layer; a sun, a
+// spot and a point light cast shadows, the last two far from everything. The
+// engine draws that twice. With r_pipeline_warmup off, turning round, bringing
+// the two lights over and placing a decal and a mirrored one makes the
+// pipelines all these draw with, on the frames they first show; with it on
+// that makes none, and neither does moving every object, which the velocity
+// pass then draws. A backend that does not say how many pipelines it made is a
+// stated skip.
 
 #include "../environment.h"
 #include "../gpu_frame_capture.h"
@@ -118,11 +119,13 @@ void remove_cut_out() {
   }
 }
 
-/// Adds an object drawing `mesh` at `x` along the row behind the camera.
+/// Adds an object drawing `mesh` at `x` along the row behind the camera, or
+/// its mirror image above the row when `mirrored`.
 Entity add_object(World &world, Scene &scene, float x,
-                  const MeshComponent &mesh) {
+                  const MeshComponent &mesh, bool mirrored = false) {
   Transform transform{};
-  transform.position = Vec3(x, 0.0F, kRowZ);
+  transform.position = Vec3(x, mirrored ? 3.0F : 0.0F, kRowZ);
+  transform.scale.x = mirrored ? -1.0F : 1.0F;
   const Entity entity = world.create_scene_object(transform);
   if ((entity == kInvalidEntity) || !world.add_mesh_component(entity, mesh)) {
     return kInvalidEntity;
@@ -178,6 +181,11 @@ bool add_meshes(World &world, Scene &scene) {
     }
     x += 1.5F;
   }
+  const MeshComponent cube = mesh_of("builtin://cube", nullptr);
+  if ((add_object(world, scene, -1.0F, cube, true) == kInvalidEntity) ||
+      (add_object(world, scene, 1.0F, cube, true) == kInvalidEntity)) {
+    return false;
+  }
   return add_character(world, scene, 5.0F, nullptr) &&
          add_character(world, scene, 6.5F, "assets/materials/toon_example.mat");
 }
@@ -207,6 +215,23 @@ bool add_vegetation(World &world) noexcept {
   return (patch != kInvalidEntity) &&
          world.add_foliage_patch_component(patch, foliage) &&
          (field != kInvalidEntity) && world.add_mesh_scatter(field, scatter);
+}
+
+/// A decal around the row and, beside it, a mirrored one.
+bool add_decals(World &world) noexcept {
+  engine::runtime::DecalComponent decal{};
+  decal.materialAssetId = engine::content::make_asset_id_from_path(
+      "assets/materials/pbr_example.mat");
+  for (const float side : {1.0F, -1.0F}) {
+    Transform transform{};
+    transform.position = Vec3(4.0F * side, 0.0F, kRowZ);
+    transform.scale.x = side;
+    const Entity entity = world.create_scene_object(transform);
+    if ((entity == kInvalidEntity) || !world.add_decal(entity, decal)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /// The sun, and a spot and a point light that cast shadows where nothing is
@@ -281,13 +306,14 @@ bool draw_until_readied(engine::EnginePipeline &pipeline) noexcept {
   return !on;
 }
 
-/// Turns the camera to the row and brings the two lights over it.
+/// Turns the camera to the row, brings the two lights over it and places the
+/// decals, which a view draws wherever it looks.
 bool turn_round(World &world, const Scene &scene) noexcept {
   Transform over{};
   over.position = Vec3(0.0F, 4.0F, kRowZ);
   return world.add_transform(scene.camera, camera_pose(true)) &&
          world.add_transform(scene.spot, over) &&
-         world.add_transform(scene.point, over);
+         world.add_transform(scene.point, over) && add_decals(world);
 }
 
 /// Lifts every object a little on each of a few frames, so the velocity pass
@@ -395,9 +421,9 @@ int check_runs() {
     return result;
   }
   // The control: without the warm-up the scene does need pipelines of its
-  // own on the frame it comes into view, one for each of its ten kinds and
-  // more.
-  if (!off.shows || ((off.turned - off.away) < 10U)) {
+  // own on the frame it comes into view, one for each of its eleven kinds and
+  // each decal, and more.
+  if (!off.shows || ((off.turned - off.away) < 13U)) {
     std::fprintf(stderr, "FAIL: the turned view shows the scene, drawn with "
                          "pipelines the first view had no use for\n");
     return 15;

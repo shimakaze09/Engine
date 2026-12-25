@@ -38,6 +38,13 @@ inline float basis_determinant(const Mat4 &value) noexcept {
          c2.x * (c0.y * c1.z - c0.z * c1.y);
 }
 
+/// Whether a model matrix draws its mesh as its mirror image, which a
+/// negative scale on one axis or on all three does, its own or a parent's.
+/// The mesh's triangles then wind the other way round on screen.
+inline bool mirrors(const Mat4 &model) noexcept {
+  return basis_determinant(model) < 0.0F;
+}
+
 /// Largest |cosine| allowed between two basis axes of a matrix taken as
 /// TRS, and largest change of one between two matrices taken to shear alike:
 /// 1e-3 is about 0.06 degrees off square, far above the float round-off of

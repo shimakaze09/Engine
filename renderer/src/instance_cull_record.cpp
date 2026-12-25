@@ -4,6 +4,8 @@
 
 #include "instance_cull.h"
 
+#include "front_face.h"
+
 namespace engine::renderer {
 
 namespace {
@@ -251,6 +253,7 @@ void draw_listed_instances(const RenderDevice *dev,
   dev->bind_storage_buffer(units.instances, draw.instances,
                            StorageAccess::Read);
   dev->bind_storage_buffer(units.words, draw.words, StorageAccess::Read);
+  const FrontFaceScope frontFace(dev, draw.mirrored);
   dev->draw_indexed_indirect(geometry, draw.arguments, draw.view, 1U);
   unbind_units(dev, units.instances, units.words);
 }

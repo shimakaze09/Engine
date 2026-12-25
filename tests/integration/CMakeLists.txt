@@ -124,6 +124,19 @@ engine_add_test_executable(engine_integration_shadow_motion_gpu
 set_tests_properties(engine_integration_shadow_motion_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+engine_add_test_executable(engine_integration_mirrored_draw_gpu
+    SOURCES
+    mirrored_draw_gpu_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_mirrored_draw_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_integration_local_light_shadows_gpu
     SOURCES
     local_light_shadows_gpu_test.cpp

@@ -78,13 +78,15 @@ private:
   void start_over() noexcept;
   // Each of these looks at one thing an entity draws; false when a new kind
   // no longer fits.
-  bool look_at(const DrawKindSources &sources, Entity entity) noexcept;
+  bool look_at(const DrawKindSources &sources, Entity entity,
+               const WorldTransform &transform) noexcept;
   bool look_at_mesh(const DrawKindSources &sources, Entity entity,
-                    const MeshComponent &component) noexcept;
+                    const MeshComponent &component, bool mirrored) noexcept;
   bool look_at_foliage(const DrawKindSources &sources,
-                       const FoliagePatchComponent &foliage) noexcept;
+                       const FoliagePatchComponent &foliage,
+                       bool mirrored) noexcept;
   bool look_at_asset(const DrawKindSources &sources, content::AssetId id,
-                     const renderer::Material &material, bool overlay) noexcept;
+                     const renderer::Material &material, DrawUse use) noexcept;
   bool add(DrawKindSample sample, const renderer::GpuMesh &mesh) noexcept;
 
   std::bitset<kDrawKindCount> m_known{};

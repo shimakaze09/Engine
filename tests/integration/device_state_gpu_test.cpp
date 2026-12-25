@@ -12,7 +12,9 @@
 //   * Culling: two full-tile triangles, one wound each way, drawn in two
 //     colours. Front culling keeps the clockwise one alone, Back culling
 //     the counter-clockwise one alone; a wrong mapping or a winding the
-//     contract does not promise shows the other colour.
+//     contract does not promise shows the other colour. While the device
+//     takes clockwise triangles as front faces, as for a mirrored mesh,
+//     each keeps the other one alone.
 //   * Stencil: a Depth24Stencil8 target is cleared, a draw under a
 //     left-half scissor writes reference 1 without colour, and a draw
 //     testing Equal 1 colours only where it was written. The present
@@ -56,6 +58,8 @@ enum Tile : std::int32_t {
   kScissorDraw,
   kCullFront,
   kCullBack,
+  kTurnedCullFront,
+  kTurnedCullBack,
   kStencil,
   kTileCount,
 };
@@ -259,6 +263,15 @@ void record_culling(const r::RenderDevice &dev, const Probe &probe) noexcept {
   const r::RenderState back = flat(r::BlendMode::Disabled, r::CullMode::Back);
   draw(dev, probe, back, kCounterClockwise, kGreen);
   draw(dev, probe, back, kClockwise, kRed);
+
+  dev.set_front_face(r::FrontFace::Clockwise);
+  begin_tile(dev, kTurnedCullFront, kBlack);
+  draw(dev, probe, front, kCounterClockwise, kGreen);
+  draw(dev, probe, front, kClockwise, kRed);
+  begin_tile(dev, kTurnedCullBack, kBlack);
+  draw(dev, probe, back, kClockwise, kGreen);
+  draw(dev, probe, back, kCounterClockwise, kRed);
+  dev.set_front_face(r::FrontFace::CounterClockwise);
 }
 
 void record_stencil(const r::RenderDevice &dev, const Probe &probe) noexcept {
@@ -314,6 +327,8 @@ Levels expected(Tile tile, std::int32_t x, std::int32_t y) noexcept {
     return left ? Levels{255, 0, 0} : Levels{0, 0, 255};
   case kCullFront:
   case kCullBack:
+  case kTurnedCullFront:
+  case kTurnedCullBack:
   default:
     return {0, 255, 0};
   }
@@ -369,9 +384,16 @@ bool read_back(CapturedFrame *out) noexcept {
 
 int check_tiles(const CapturedFrame &frame, bool stencil) noexcept {
   constexpr std::array<const char *, kTileCount> kNames = {
-      "additive blend",  "premultiplied blend", "multiply blend",
-      "scissored clear", "scissored draw",      "front culling",
-      "back culling",    "stencil mask"};
+      "additive blend",
+      "premultiplied blend",
+      "multiply blend",
+      "scissored clear",
+      "scissored draw",
+      "front culling",
+      "back culling",
+      "front culling of turned faces",
+      "back culling of turned faces",
+      "stencil mask"};
   int failed = 0;
   for (std::int32_t tile = 0; tile < kTileCount; ++tile) {
     if ((tile == kStencil) && !stencil) {

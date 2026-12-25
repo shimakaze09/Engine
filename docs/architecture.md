@@ -947,7 +947,12 @@ writes: `engine_unit_editor_material_edit`), the `RenderDevice` contract with it
 bgfx and null backends (its pipeline state is depth, five blends, front or back
 culling, stencil into a Depth24Stencil8 target where `caps.stencil` says the
 device has one, and a scissor clipping a pass's clear and draws, each drawn and
-read back by `engine_integration_device_state_gpu`; the device
+read back by `engine_integration_device_state_gpu`; a pass culls a mesh's own
+sides, and the draw of a mirrored one, whose model matrix has a negative
+determinant, tells the device that its front faces wind the other way
+(`front_face.h`), so it batches apart from the plain ones
+(`engine_unit_command_buffer`) and every pass draws it the right way out:
+`engine_integration_mirrored_draw_gpu`; the device
 reports the frame a swapchain reset applies to, whose off-screen output has
 been seen not to land on Direct3D 12, and nothing rendered once and kept is
 taken from it: the cached shadow cascades and local maps, which are also never
@@ -1269,12 +1274,12 @@ pipeline warm-up (`pipeline_warmup.h`: a device makes a pipeline on the first
 draw that asks for it, and that frame waits while the driver compiles it, so a
 render-prep job looks through the World, some entities a frame and round after
 round, for the kinds of draw it holds, by shading program, blending, cut-out,
-vertex streams, skinning and overlay, and one draw of each new kind goes, alone
-and batched, through every pass of the renderer's Warmup view, one kind a
-frame; the particles and the decal go first, and all of it again once a setting
-changes the passes. A frame whose pass budget the other views have nearly used
-up draws none. `pipeline_warmup` reports it and `r_pipeline_warmup` turns
-it off: `engine_unit_draw_kind_scan`, `engine_unit_warmup_draws`,
+vertex streams, skinning, overlay and mirroring, and one draw of each new kind
+goes, alone and batched, through every pass of the renderer's Warmup view, one
+kind a frame; the particles and the decals go first, and all of it again once a
+setting changes the passes. A frame whose pass budget the other views have
+nearly used up draws none. `pipeline_warmup` reports it and `r_pipeline_warmup`
+turns it off: `engine_unit_draw_kind_scan`, `engine_unit_warmup_draws`,
 `engine_unit_pipeline_warmup`, `engine_integration_pipeline_warmup_gpu`), the
 start-up hold (`startup_hold.h`: a player with a device that draws keeps its
 window black, its mix held and its simulation at the first tick while its start

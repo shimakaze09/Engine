@@ -18,7 +18,7 @@ namespace engine::runtime {
 using DrawKind = std::uint16_t;
 
 /// One past the largest DrawKind.
-inline constexpr std::size_t kDrawKindCount = 1U << 15U;
+inline constexpr std::size_t kDrawKindCount = 1U << 16U;
 
 /// How a mesh is drawn, beside the material and the mesh themselves.
 struct DrawUse final {
@@ -28,6 +28,9 @@ struct DrawUse final {
   /// On one of the camera's overlay layers, so drawn over the finished image
   /// (renderer::kPassOverlay).
   bool overlay = false;
+  /// Drawn as its mesh's mirror image (renderer::DrawCommand::mirrored), so
+  /// with the culling of a side the other way round.
+  bool mirrored = false;
 };
 
 /// The kind a draw of `mesh` in `material` is of, used as `use` says: the

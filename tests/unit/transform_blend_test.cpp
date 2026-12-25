@@ -247,6 +247,21 @@ void check_determinant() noexcept {
                 "a flattened box has no volume");
 }
 
+/// EXPECTATION: a mesh is drawn as its mirror image where it or its parent is
+/// mirrored, not where both are or where it is only turned, and a flattened
+/// one is not its own mirror image.
+void check_mirrors() noexcept {
+  const Mat4 turn = turned(Vec3(1.0F, 2.0F, 3.0F), 50.0F);
+  const Mat4 mirror = scaled(1.0F, -1.0F, 1.0F);
+  g_tests.check(math::mirrors(math::mul(turn, mirror)) &&
+                    math::mirrors(math::mul(mirror, turn)),
+                "one mirror, the shape's own or its parent's");
+  g_tests.check(!math::mirrors(turn) &&
+                    !math::mirrors(math::mul(mirror, math::mul(turn, mirror))),
+                "no mirror, or two");
+  g_tests.check(!math::mirrors(scaled(2.0F, 0.0F, 4.0F)), "a flattened box");
+}
+
 /// EXPECTATION: the axes of a child turned 45 degrees under a parent three
 /// times as long stand at an angle whose cosine is 4/5, wherever the whole
 /// has turned; those of what does not shear are square.
@@ -280,6 +295,7 @@ int main() {
   check_flip();
   check_vanishing();
   check_determinant();
+  check_mirrors();
   check_axis_cosines();
   return g_tests.finish("transform_blend");
 }
