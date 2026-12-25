@@ -1,7 +1,10 @@
-// Implements the play state and transitions a frame reads
-// (play_transitions.h).
+// Implements the play state and transitions a frame reads, and the end of a
+// session with its run (play_transitions.h).
 
 #include "play_transitions.h"
+
+#include "engine/runtime/play_recording.h"
+#include "engine/scripting/scripting.h"
 
 namespace engine::runtime {
 
@@ -50,6 +53,12 @@ FrameTransitions take_play_transitions(const EditorBridge *bridge,
     taken.count = 1U;
   }
   return taken;
+}
+
+void end_session_with_run(std::uint64_t tickIndex,
+                          const World &world) noexcept {
+  observe_play_checkpoint(tickIndex, world);
+  scripting::dispatch_entity_scripts_end();
 }
 
 } // namespace engine::runtime

@@ -413,8 +413,6 @@ struct EnginePipeline::Impl final {
   runtime::StageFailureInjector stageFailures{};
   Clock::time_point previousFrameStart{};
   double wallFrameMs = 0.0;
-  // Set by the quit event; stage_play_transitions turns it into a Stop.
-  bool quitRequested = false;
   runtime::FrameRateWindow frameRate{};
   // Starts due so the first editor frame polls, then one poll per interval.
   double hotReloadDueSeconds = kHotReloadPollIntervalSeconds;
@@ -913,9 +911,7 @@ void EnginePipeline::Impl::teardown() noexcept {
 // --- Stage: input ----------------------------------------------------------
 
 void EnginePipeline::Impl::stage_input() noexcept {
-  if (runtime::pump_frame_input()) {
-    quitRequested = true;
-  }
+  runtime::pump_frame_input();
 }
 
 // --- Stage: play transitions -----------------------------------------------
@@ -1002,16 +998,14 @@ void EnginePipeline::Impl::stage_play_transitions() noexcept {
     }
   }
 
-  if (quitRequested && (playState != LoopPlayState::Stopped)) {
-    // A quit ends a live session after whatever the author did this
-    // frame, so a session that also started here gets its start hooks
-    // first. What scripts observe matches Stop: the end hooks run once
-    // and the frame continues as Stopped, so nothing of the session runs
-    // after them. Unlike Stop it does not recycle the scripting VM --
-    // teardown owns it from here, and a script's end hook can still be
-    // read afterwards.
+  if (!core::is_platform_running() && (playState != LoopPlayState::Stopped)) {
+    // A quit asked for by now ends a live session after whatever the author
+    // did this frame, so a session that also started here gets its start
+    // hooks first. What scripts observe matches Stop: the end hooks run
+    // once and the frame continues as Stopped, so nothing of the session
+    // runs after them.
     if (!sessionEnded) {
-      scripting::dispatch_entity_scripts_end();
+      runtime::end_session_with_run(clock.tickIndex, *world);
     }
     playState = LoopPlayState::Stopped;
   }
@@ -1827,6 +1821,11 @@ void EnginePipeline::Impl::stage_frame_cleanup() noexcept {
 
   if (!core::is_platform_running()) {
     running = false;
+  }
+  // The frame limit, or a quit asked for since this frame's transitions, as
+  // the editor's menus do.
+  if (!running && (playState != LoopPlayState::Stopped)) {
+    runtime::end_session_with_run(clock.tickIndex, *world);
   }
 }
 

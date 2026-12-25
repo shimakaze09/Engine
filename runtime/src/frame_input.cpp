@@ -47,8 +47,7 @@ InputEventRoute process_editor_input_event(const EditorBridge *bridge,
   return InputEventRoute::Gameplay;
 }
 
-bool pump_frame_input() noexcept {
-  bool quitRequested = false;
+void pump_frame_input() noexcept {
   core::begin_input_frame();
 
   const EditorBridge *bridge = editor_bridge();
@@ -65,17 +64,10 @@ bool pump_frame_input() noexcept {
                               (bridge->handle_quit_request == nullptr) ||
                               bridge->handle_quit_request();
       if (proceedNow) {
-        // A quit that ends a live play session dispatches on_end_play
-        // exactly like editor Stop and
-        // scene transitions. The editor's quit hook has already routed
-        // through the Stop flow (play state reads Stopped here, and
-        // stage_play_transitions dispatches later this frame); only a
-        // still-playing session — standalone runtime, or a bridge with no
-        // stop routing — takes this direct dispatch.
-        // A still-playing session ends in stage_play_transitions, as a
-        // Stop: the end hooks run there and no tick, physics step or
-        // collision callback of the session follows them.
-        quitRequested = true;
+        // A live play session ends in this frame's stage_play_transitions,
+        // by the Stop the editor's quit hook recorded or, still playing,
+        // by the quit: the end hooks run there and no tick, physics step
+        // or collision callback of the session follows them.
         core::request_platform_quit();
       }
       continue;
@@ -91,7 +83,6 @@ bool pump_frame_input() noexcept {
   // The game's cursor follows its focus as it stands after this frame's
   // events: a focus lost in them frees the cursor before any script runs.
   core::apply_game_cursor_mode(game_has_focus(bridge));
-  return quitRequested;
 }
 
 } // namespace engine::runtime

@@ -29,9 +29,9 @@ process_editor_input_event(const EditorBridge *bridge,
 
 /// Pumps this frame's platform events through the editor, if one is
 /// attached, into gameplay input, and applies the game's cursor mode for
-/// the focus that leaves. True when the events held a quit that should end
-/// the run; the platform's quit has then been requested. Main thread only,
-/// once per frame, before anything reads input.
-bool pump_frame_input() noexcept;
+/// the focus that leaves. Requests the platform's quit for a quit among
+/// them that the editor does not hold back. Main thread only, once per
+/// frame, before anything reads input.
+void pump_frame_input() noexcept;
 
 } // namespace engine::runtime

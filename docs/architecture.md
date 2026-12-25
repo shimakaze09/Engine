@@ -1282,7 +1282,10 @@ start hook asks for is made behind it, an agent's messages wait, and the frames
 it takes count toward no frame limit. The first frame shown takes one step. A
 start that is not ready within `app.startup_hold` seconds shows as it is, with
 a warning: `engine_unit_startup_hold`,
-`engine_integration_player_first_frame_gpu`), the
+`engine_integration_player_first_frame_gpu`), the play session
+(`play_transitions.h`: its scripts' end hooks run once, at Stop or with the
+run, whichever way the run ends short of a fatal error:
+`engine_integration_session_end_with_run`), the
 scene environment (the first sky light's environment map, loaded to the
 renderer's IBL cubemap when it changes), the reflection probes handed to the
 renderer each frame (the eight nearest the camera, captured again when a scene

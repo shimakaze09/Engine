@@ -1,6 +1,6 @@
 // Declares what a frame reads of the play state the editor keeps: the state
 // itself, and each change of it since the last frame, in the order the
-// author caused them.
+// author caused them; and how a run that ends in play ends its session.
 
 #pragma once
 
@@ -11,6 +11,8 @@
 #include "engine/runtime/editor_bridge.h"
 
 namespace engine::runtime {
+
+class World;
 
 /// Whether a play session runs, and whether it is paused.
 enum class LoopPlayState : std::uint8_t { Stopped, Playing, Paused };
@@ -36,5 +38,12 @@ struct FrameTransitions final {
 FrameTransitions take_play_transitions(const EditorBridge *bridge,
                                        LoopPlayState previous,
                                        LoopPlayState current) noexcept;
+
+/// Ends the play session of a run that ends with it in play or paused:
+/// on_end_play reaches every behaviour that began, as at Stop. A play
+/// recording takes the session's last state first, `tickIndex` ticks in, as
+/// a replay reaches it, since the hooks may change `world`. The scripting
+/// VM lives on until the teardown. Main thread, `world` in its Input phase.
+void end_session_with_run(std::uint64_t tickIndex, const World &world) noexcept;
 
 } // namespace engine::runtime
