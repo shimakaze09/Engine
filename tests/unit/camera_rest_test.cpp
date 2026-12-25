@@ -7,7 +7,10 @@
 // cameras never began, a hand-over under way crept on with every frame
 // drawn, and an arm changed its length only to come in before a wall, for
 // good. The arm's length now is found by its updates and never authored, so
-// a new arm starts at rest too.
+// a new arm starts at rest too. A speed of 0 is at rest in this sense as
+// well (#1703): a camera with no blend speed is cut to and an arm with no
+// lag speed has its length at once, where the one was never shown and the
+// other never came out again.
 
 #include "engine/core/logging.h"
 #include "engine/core/service_locator.h"
@@ -177,6 +180,105 @@ void check_live_camera_is_followed() noexcept {
                 "the view moves with it at once");
 }
 
+/// EXPECTATION: a camera with a blend speed of 0 is the whole view at the
+/// next evaluate, whether time passes or not, and gives the view up as
+/// quickly; and the evaluate that cut to it, and only that one, says so.
+void check_no_blend_speed() noexcept {
+  const rt::CameraEntry first = camera_at(8.0F);
+  rt::CameraEntry second = camera_at(-16.0F);
+  second.blendSpeed = 0.0F;
+  for (const float dt : {kStep, 0.0F}) {
+    rt::CameraManager cameras{};
+    g_tests.check(cameras.push_camera(kFirst, first, 1.0F) &&
+                      same_view(evaluated(cameras, dt), first) &&
+                      same_view(evaluated(cameras, dt), first) &&
+                      !cameras.view_cut() &&
+                      cameras.push_camera(kSecond, second, 2.0F),
+                  "a camera with no blend speed is preferred");
+    g_tests.check(same_view(evaluated(cameras, dt), second) &&
+                      (cameras.active_camera()->blendWeight == 1.0F) &&
+                      cameras.view_cut(),
+                  "it is cut to at once");
+    g_tests.check(same_view(evaluated(cameras, dt), second) &&
+                      !cameras.view_cut(),
+                  "and from then on followed like any other");
+  }
+
+  rt::CameraManager cameras{};
+  g_tests.check(cameras.push_camera(kSecond, second, 1.0F) &&
+                    same_view(evaluated(cameras, kStep), second) &&
+                    cameras.push_camera(kFirst, first, 2.0F) &&
+                    same_view(evaluated(cameras, kStep),
+                              between(second, first, kShare)) &&
+                    !cameras.view_cut(),
+                "a camera with a blend speed is still blended to from it");
+  g_tests.check(cameras.push_camera(kFirst, first, 0.0F) &&
+                    same_view(evaluated(cameras, kStep), second) &&
+                    cameras.view_cut(),
+                "and going back to it is a cut again");
+}
+
+/// EXPECTATION: a hand-over that takes no longer than the time passing is a
+/// cut, and one that takes any longer is not, not even where it ends.
+void check_what_is_a_cut() noexcept {
+  const rt::CameraEntry first = camera_at(8.0F);
+  rt::CameraManager cameras{};
+  static_cast<void>(evaluated(cameras, kStep));
+  g_tests.check(!cameras.view_cut(), "no camera is no cut");
+  g_tests.check(cameras.push_camera(kFirst, first, 1.0F) &&
+                    same_view(evaluated(cameras, kStep), first) &&
+                    cameras.view_cut(),
+                "the first camera is cut to");
+  cameras.cut();
+  g_tests.check(same_view(evaluated(cameras, 0.0F), first) &&
+                    cameras.view_cut(),
+                "and so is the live one after cut");
+
+  rt::CameraEntry quick = camera_at(-16.0F);
+  quick.blendSpeed = 1.0F / kStep;
+  g_tests.check(cameras.push_camera(kSecond, quick, 2.0F) &&
+                    same_view(evaluated(cameras, kStep), quick) &&
+                    cameras.view_cut(),
+                "a hand-over as long as the step is a cut");
+
+  g_tests.check(cameras.pop_camera(kFirst) && cameras.pop_camera(kSecond),
+                "both cameras go");
+  static_cast<void>(evaluated(cameras, kStep));
+  g_tests.check(!cameras.view_cut(), "no camera left is no cut");
+
+  // Added to the way there from that far off, the second's place is not
+  // itself any more; a cut takes it to the bit.
+  rt::CameraEntry distant = first;
+  distant.position.x = 1.0e6F;
+  quick.position.x = 0.1F;
+  g_tests.check(math::lerp(distant.position, quick.position, 1.0F).x !=
+                    quick.position.x,
+                "a way that ends beside the camera");
+  g_tests.check(cameras.push_camera(kFirst, distant, 1.0F) &&
+                    same_view(evaluated(cameras, kStep), distant) &&
+                    cameras.push_camera(kSecond, quick, 2.0F) &&
+                    same_view(evaluated(cameras, kStep), quick),
+                "and a cut that ends on it");
+  g_tests.check(cameras.view_cut(), "it was a cut");
+  cameras.clear();
+  g_tests.check(!cameras.view_cut(), "a cleared manager has made none");
+
+  quick = camera_at(-16.0F);
+  rt::CameraManager slower{};
+  quick.blendSpeed = 0.5F / kStep;
+  g_tests.check(slower.push_camera(kFirst, first, 1.0F) &&
+                    same_view(evaluated(slower, kStep), first) &&
+                    slower.push_camera(kSecond, quick, 2.0F),
+                "a hand-over of two steps is due");
+  g_tests.check(
+      same_view(evaluated(slower, kStep), between(first, quick, 0.5F)) &&
+          !slower.view_cut(),
+      "its first step stands between the two cameras");
+  g_tests.check(same_view(evaluated(slower, kStep), quick) &&
+                    !slower.view_cut(),
+                "and its last comes from there");
+}
+
 constexpr float kArmLength = 7.0F;
 constexpr float kShortArm = 3.0F;
 /// How near a sweep's hit is to the distance worked out by hand.
@@ -296,6 +398,28 @@ void check_wall_in_play() noexcept {
                 "with the wall gone it eases out to its length");
 }
 
+/// EXPECTATION: an arm with no lag speed is at rest after every update,
+/// whether time passed or not.
+void check_arm_without_lag() noexcept {
+  for (const float dt : {kStep, 0.0F}) {
+    Rig rig{};
+    if (!make_rig(&rig)) {
+      g_tests.fail("a rig");
+      return;
+    }
+    rig.arm().lagSpeed = 0.0F;
+    g_tests.check(rig.length_after(dt) == kArmLength, "it has its length");
+    rig.arm().armLength = kShortArm;
+    g_tests.check(rig.length_after(dt) == kShortArm, "a shorter one at once");
+    rig.arm().armLength = kArmLength;
+    g_tests.check(rig.length_after(dt) == kArmLength, "a longer one at once");
+    g_tests.check(rig.put_wall_up() && at_wall(rig.length_after(dt)),
+                  "a wall brings it in");
+    g_tests.check(rig.take_wall_down() && (rig.length_after(dt) == kArmLength),
+                  "and with the wall gone it is out again");
+  }
+}
+
 /// EXPECTATION: an arm whose Camera is off stands nowhere, so switching the
 /// Camera on again shows it at rest, not on its way from where it was.
 void check_camera_switched_off() noexcept {
@@ -412,8 +536,11 @@ int main() {
   check_cut();
   check_paused_hand_over();
   check_live_camera_is_followed();
+  check_no_blend_speed();
+  check_what_is_a_cut();
   check_first_update();
   check_wall_in_play();
+  check_arm_without_lag();
   check_camera_switched_off();
   check_world_at_rest();
   check_script();

@@ -97,6 +97,7 @@ engine_add_module_library(engine_runtime
     src/timer_manager.cpp
     src/world.cpp
     src/world_components.cpp
+    src/world_views.cpp
     src/world_post_volumes.cpp
     src/world_decals.cpp
     src/world_mesh_scatters.cpp

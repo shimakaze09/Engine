@@ -1,11 +1,13 @@
 // Declares the plain-data scene component types the runtime World stores
 // and the scripting bridge carries: names, tags, lights, scripts, meshes,
-// cameras and spring arms. They live below both modules, like the
-// transform and physics components, so scripting binds them without a
-// runtime header and the World re-exports them unchanged.
+// cameras and spring arms, with the ranges their values are held to. They
+// live below both modules, like the transform and physics components, so
+// scripting binds them without a runtime header and the World re-exports
+// them unchanged.
 
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -13,6 +15,7 @@
 #include "engine/core/asset_identity.h"
 #include "engine/core/mesh_asset.h"
 #include "engine/core/string_util.h"
+#include "engine/math/camera_lens.h"
 #include "engine/math/script_behaviours.h"
 #include "engine/math/vec3.h"
 
@@ -237,31 +240,6 @@ struct MaterialSlotsComponent final {
   std::uint64_t materialAssetIds[kSlots] = {};
 };
 
-/// Perspective vs orthographic projection selection for CameraComponent.
-/// Stored as a plain uint32 (not a scoped enum) so the field stays in the
-/// component's fully-generic reflected codec/editor path alongside its
-/// other numeric fields; this alias exists only for readable C++ compares.
-enum class CameraProjection : std::uint32_t { Perspective = 0U,
-                                              Orthographic = 1U };
-
-/// Number of CameraProjection values; a stored projection at or past it is
-/// one this build does not know, and every ingress refuses it.
-inline constexpr std::uint32_t kCameraProjectionCount = 2U;
-
-/// True when `projection` names a CameraProjection this build knows.
-[[nodiscard]] constexpr bool
-camera_projection_known(std::uint32_t projection) noexcept {
-  return projection < kCameraProjectionCount;
-}
-
-/// The one test for an orthographic projection, shared by the camera
-/// manager, the renderer and the scripting bridge so they cannot disagree.
-[[nodiscard]] constexpr bool
-projection_is_orthographic(std::uint32_t projection) noexcept {
-  return projection ==
-         static_cast<std::uint32_t>(CameraProjection::Orthographic);
-}
-
 /// First-class authored camera. Pose is never stored here: it
 /// comes from the entity's world transform (looks along the rotated -Z
 /// axis, up is the rotated +Y axis, matching SceneCaptureComponent's
@@ -286,7 +264,10 @@ struct CameraComponent final {
   float nearPlane = 0.1F;
   float farPlane = 100.0F;
   float priority = 0.0F;
-  float blendSpeed = 5.0F; ///< How fast CameraManager blends toward this.
+  /// How much of the view CameraManager gives this camera each second once
+  /// it is the preferred one: at 1 a hand-over to it takes a second. 0 cuts
+  /// to it at once.
+  float blendSpeed = 5.0F;
   bool active = true;
   /// The render layers the camera draws: a mesh shows only when its layers
   /// share a bit with this mask (Unity's Camera.cullingMask, Godot's
@@ -304,6 +285,45 @@ struct CameraComponent final {
   core::AssetRef postProfileRef{};
 };
 
+namespace detail {
+
+/// `value`, or 0 in place of a finite one below it.
+[[nodiscard]] inline float raised_to_zero(float value) noexcept {
+  return (std::isfinite(value) && (value < 0.0F)) ? 0.0F : value;
+}
+
+} // namespace detail
+
+/// What `camera` takes its picture with.
+[[nodiscard]] inline CameraLens
+lens_of(const CameraComponent &camera) noexcept {
+  return {camera.projection, camera.fovRadians, camera.orthographicSize,
+          camera.nearPlane, camera.farPlane};
+}
+
+/// True when the game can show `camera`: a valid lens (camera_lens_is_valid),
+/// a finite priority, and a finite blend speed of 0 or more.
+[[nodiscard]] inline bool
+camera_is_valid(const CameraComponent &camera) noexcept {
+  return camera_lens_is_valid(lens_of(camera)) &&
+         std::isfinite(camera.priority) && std::isfinite(camera.blendSpeed) &&
+         (camera.blendSpeed >= 0.0F);
+}
+
+/// `camera` with what the game could not show it with brought to the nearest
+/// it can (nearest_valid_lens; a negative blend speed to 0). What has no
+/// nearest stays for camera_is_valid to refuse.
+[[nodiscard]] inline CameraComponent
+nearest_valid_camera(CameraComponent camera) noexcept {
+  const CameraLens lens = nearest_valid_lens(lens_of(camera));
+  camera.fovRadians = lens.fovRadians;
+  camera.orthographicSize = lens.orthographicSize;
+  camera.nearPlane = lens.nearPlane;
+  camera.farPlane = lens.farPlane;
+  camera.blendSpeed = detail::raised_to_zero(camera.blendSpeed);
+  return camera;
+}
+
 /// SpringArmComponent::currentLength of an arm that stands nowhere yet.
 inline constexpr float kSpringArmNotPlaced = -1.0F;
 
@@ -319,10 +339,31 @@ struct SpringArmComponent final {
   math::Vec3 offset =
       math::Vec3(0.0F, 1.0F, 0.0F); ///< Entity-local pivot offset (scaled and
                                     ///< rotated into world space).
-  float lagSpeed = 8.0F;         ///< Smoothing interpolation rate.
+  /// How fast the arm stretches back to its length, as the rate per second
+  /// of an exponential approach. At 0 it does not lag: it is back at once.
+  float lagSpeed = 8.0F;
   float collisionRadius = 0.25F; ///< Sphere sweep radius.
   bool collisionEnabled = true;  ///< Sweep-clamp the arm against colliders.
 };
+
+/// True when every authored value of `arm` is finite, its lag speed and
+/// collision radius 0 or more.
+[[nodiscard]] inline bool
+spring_arm_is_valid(const SpringArmComponent &arm) noexcept {
+  return std::isfinite(arm.armLength) && std::isfinite(arm.offset.x) &&
+         std::isfinite(arm.offset.y) && std::isfinite(arm.offset.z) &&
+         std::isfinite(arm.lagSpeed) && (arm.lagSpeed >= 0.0F) &&
+         std::isfinite(arm.collisionRadius) && (arm.collisionRadius >= 0.0F);
+}
+
+/// `arm` with a negative lag speed or collision radius at 0. What is not
+/// finite stays for spring_arm_is_valid to refuse.
+[[nodiscard]] inline SpringArmComponent
+nearest_valid_spring_arm(SpringArmComponent arm) noexcept {
+  arm.lagSpeed = detail::raised_to_zero(arm.lagSpeed);
+  arm.collisionRadius = detail::raised_to_zero(arm.collisionRadius);
+  return arm;
+}
 
 /// Character controller (Unity's CharacterController, Godot's
 /// CharacterBody3D): its entity's own Capsule Collider, moved by a script's

@@ -115,42 +115,66 @@ struct GizmoGesture final {
 /// Process-wide gizmo gesture behind gizmo_track_gesture.
 static GizmoGesture g_gizmoGesture{};
 
+/// Drops what belongs to the old controller once another one is named: the
+/// cached binding and the place in its state machine.
+static void drop_old_controller(const runtime::AnimationComponent &before,
+                                runtime::AnimationComponent *after) noexcept {
+  if (std::strcmp(before.controllerPath, after->controllerPath) == 0) {
+    return;
+  }
+  after->controllerSlot = runtime::kInvalidAnimSlot;
+  after->currentState = 0U;
+  after->previousState = 0U;
+  after->stateTime = 0.0F;
+  after->previousStateTime = 0.0F;
+  after->blendRemaining = 0.0F;
+  after->blendDuration = 0.0F;
+}
+
+/// Typing a tensor is authoring it; unticking "authored" hands it back to
+/// the derivation.
+static void author_typed_inertia(const runtime::RigidBody &before,
+                                 runtime::RigidBody *after) noexcept {
+  const math::Vec3 &was = before.inverseInertia;
+  const math::Vec3 &now = after->inverseInertia;
+  if ((was.x != now.x) || (was.y != now.y) || (was.z != now.z)) {
+    after->inertiaAuthored = true;
+  }
+}
+
+/// `edited` renormalized, or `before` where it is zero.
+static math::Quat repaired_rotation(const math::Quat &before,
+                                    const math::Quat &edited) noexcept {
+  const float lengthSq = (edited.x * edited.x) + (edited.y * edited.y) +
+                         (edited.z * edited.z) + (edited.w * edited.w);
+  return (lengthSq > 1.0e-6F) ? math::normalize(edited) : before;
+}
+
 void sanitize_staged_component(ComponentEditType type,
                                const ComponentEditSnapshot &before,
                                ComponentEditSnapshot *after) noexcept {
-  if (type == ComponentEditType::Animation) {
-    if (std::strcmp(before.animation.controllerPath,
-                    after->animation.controllerPath) != 0) {
-      after->animation.controllerSlot = runtime::kInvalidAnimSlot;
-      after->animation.currentState = 0U;
-      after->animation.previousState = 0U;
-      after->animation.stateTime = 0.0F;
-      after->animation.previousStateTime = 0.0F;
-      after->animation.blendRemaining = 0.0F;
-      after->animation.blendDuration = 0.0F;
-    }
-    return;
-  }
-  if (type == ComponentEditType::RigidBody) {
-    // Typing a tensor is authoring it; unticking "authored" hands it back
-    // to the derivation.
-    const math::Vec3 &was = before.rigidBody.inverseInertia;
-    const math::Vec3 &now = after->rigidBody.inverseInertia;
-    if ((was.x != now.x) || (was.y != now.y) || (was.z != now.z)) {
-      after->rigidBody.inertiaAuthored = true;
-    }
-    return;
-  }
-  if (type == ComponentEditType::Transform) {
-    math::Quat &rotation = after->transform.rotation;
-    const float lengthSq =
-        (rotation.x * rotation.x) + (rotation.y * rotation.y) +
-        (rotation.z * rotation.z) + (rotation.w * rotation.w);
-    if (lengthSq > 1.0e-6F) {
-      rotation = math::normalize(rotation);
-    } else {
-      rotation = before.transform.rotation;
-    }
+  switch (type) {
+  case ComponentEditType::Animation:
+    drop_old_controller(before.animation, &after->animation);
+    break;
+  case ComponentEditType::RigidBody:
+    author_typed_inertia(before.rigidBody, &after->rigidBody);
+    break;
+  case ComponentEditType::Transform:
+    after->transform.rotation =
+        repaired_rotation(before.transform.rotation, after->transform.rotation);
+    break;
+  case ComponentEditType::Camera:
+    after->camera = math::nearest_valid_camera(after->camera);
+    break;
+  case ComponentEditType::SpringArm:
+    after->springArm = math::nearest_valid_spring_arm(after->springArm);
+    break;
+  case ComponentEditType::SceneCapture:
+    after->sceneCapture = runtime::nearest_valid_capture(after->sceneCapture);
+    break;
+  default:
+    break;
   }
 }
 

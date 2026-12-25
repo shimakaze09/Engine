@@ -22,33 +22,16 @@ bool finite_vec3(const math::Vec3 &v) noexcept {
 /// Validates a camera entry and its priority at the manager boundary.
 /// Every field evaluate() folds into frame state must be finite — one NaN
 /// contaminates blend state, the view/culling camera, and the audio
-/// listener until a clear resets it — and the documented range
-/// relationships hold: a positive near plane, far beyond near, a
-/// nonnegative blend speed, a projection this build knows, and a positive
-/// orthographic size when the entry selects the orthographic projection.
+/// listener until a clear resets it — and the lens one a picture can be
+/// taken with.
 bool camera_entry_valid(const CameraEntry &entry, float priority) noexcept {
-  if (!finite_vec3(entry.position) || !finite_vec3(entry.target) ||
-      !finite_vec3(entry.up)) {
-    return false;
-  }
-  if (!std::isfinite(entry.fovRadians) || !std::isfinite(entry.nearPlane) ||
-      !std::isfinite(entry.farPlane) ||
-      !std::isfinite(entry.orthographicSize) ||
-      !std::isfinite(entry.blendSpeed) || !std::isfinite(priority)) {
-    return false;
-  }
-  if (!(entry.nearPlane > 0.0F) || !(entry.farPlane > entry.nearPlane)) {
-    return false;
-  }
-  if (entry.blendSpeed < 0.0F) {
-    return false;
-  }
-  if (!math::camera_projection_known(entry.projection) ||
-      (math::projection_is_orthographic(entry.projection) &&
-       !(entry.orthographicSize > 0.0F))) {
-    return false;
-  }
-  return true;
+  const math::CameraLens lens{entry.projection, entry.fovRadians,
+                              entry.orthographicSize, entry.nearPlane,
+                              entry.farPlane};
+  return finite_vec3(entry.position) && finite_vec3(entry.target) &&
+         finite_vec3(entry.up) && math::camera_lens_is_valid(lens) &&
+         std::isfinite(priority) && std::isfinite(entry.blendSpeed) &&
+         (entry.blendSpeed >= 0.0F);
 }
 
 float clamp01(float v) noexcept {
@@ -59,6 +42,12 @@ float clamp01(float v) noexcept {
     return 1.0F;
   }
   return v;
+}
+
+/// How much of the view a camera with this blend speed gains or gives up in
+/// `dt` seconds; at a speed of 0 all of it, however little time passes.
+float share_in(float blendSpeed, float dt) noexcept {
+  return (blendSpeed > 0.0F) ? (blendSpeed * dt) : 1.0F;
 }
 
 } // namespace
@@ -214,6 +203,7 @@ void CameraManager::evaluate(float dt, CameraEntry *outCamera) noexcept {
     return;
   }
 
+  m_viewCut = false;
   const CameraEntry *best = active_camera();
   if (best == nullptr) {
     // Nothing is live, so the next camera has nothing to blend from: it
@@ -237,6 +227,8 @@ void CameraManager::cut() noexcept { m_hasEvaluated = false; }
 
 void CameraManager::advance_weights(const CameraEntry &live,
                                     float dt) noexcept {
+  m_viewCut = !m_hasEvaluated || ((live.blendWeight < 1.0F) &&
+                                  (share_in(live.blendSpeed, dt) >= 1.0F));
   for (auto &cam : m_cameras) {
     if (!cam.active) {
       continue;
@@ -245,7 +237,7 @@ void CameraManager::advance_weights(const CameraEntry &live,
     if (!m_hasEvaluated) {
       cam.blendWeight = isLive ? 1.0F : 0.0F;
     } else {
-      const float share = cam.blendSpeed * dt;
+      const float share = share_in(cam.blendSpeed, dt);
       cam.blendWeight = clamp01(cam.blendWeight + (isLive ? share : -share));
     }
   }
@@ -257,7 +249,7 @@ void CameraManager::approach(const CameraEntry &live, float dt) noexcept {
   if ((live.blendWeight < 1.0F) && !(dt > 0.0F)) {
     return;
   }
-  if (!m_hasEvaluated) {
+  if (m_viewCut) {
     m_currentPosition = live.position;
     m_currentTarget = live.target;
     m_currentUp = live.up;
@@ -320,6 +312,7 @@ void CameraManager::clear() noexcept {
     shake = CameraShakeEntry{};
   }
   m_hasEvaluated = false;
+  m_viewCut = false;
   m_currentProjection = 0U;
   m_currentCullingMask = math::kRenderLayersAll;
   m_currentOverlayMask = 0U;

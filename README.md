@@ -1021,6 +1021,18 @@ one now preferred, its spring arm as long as it comes to rest. In a paused
 game a blend from one camera to the next stands still
 (`engine_integration_pipeline_camera_rest`).
 
+A Camera, a Spring Arm and a Scene Capture hold only numbers a picture can
+be taken with. Any other, such as a far plane before the near one or a view
+of no height, becomes the nearest that works: in the Inspector as it is
+typed, so the field shows it (`engine_unit_editor_view_values`), and in a
+scene as it loads, with a warning that names the object, the value and what
+it became (`engine_unit_world_views`). `engine.add_camera_component` and
+`engine.set_camera_component_blend_speed` refuse one instead and return
+`false` (`engine_integration_camera_ingress_lua`). A speed of 0 is at once:
+a Spring Arm with a **Lag Speed** of 0 does not lag, and the game cuts to a
+Camera with a **Blend Speed** of 0, with no frame from between the two
+(`engine_unit_camera_rest`, `engine_integration_pipeline_camera_cut`).
+
 A mesh is on **render layers**, layer 0 by default, and a camera draws
 only the meshes on a layer in its **Culling Mask**, every layer by
 default, as Unity's layers and Godot's `layers` and `cull_mask` are; a

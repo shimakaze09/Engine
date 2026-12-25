@@ -341,7 +341,15 @@ know, such as a light type or camera projection from a newer build, is
 refused by name at load and at the World's ingress, never mapped to a
 default, and one predicate decides an orthographic projection for the
 camera manager, the renderer and Lua (`engine_unit_scene_serializer`,
-`engine_integration_camera`).
+`engine_integration_camera`). A number no picture can be taken with, such
+as a Camera's far plane before its near one, refuses no file: the World
+keeps the nearest that works, as it does for a collider's friction, and a
+Warning names the object, the value and both numbers
+(`engine_unit_world_views`). One rule, `camera_lens.h`, says which numbers
+those are for the World, the camera manager, the Inspector, which shows
+what a typed one became, and Lua, which refuses it
+(`engine_unit_camera_lens`, `engine_unit_editor_view_values`,
+`engine_integration_camera_ingress_lua`).
 
 The input log is the one binary document: a magic, an exact `u32`
 version, the steps, and a footer carrying the step count and an FNV-1a
@@ -741,10 +749,11 @@ default: `engine_unit_math_quat_ops`), the interpolation and smoothing laws
 every system shares (`interpolation.h`: scalar lerp and its inverse, remap,
 smoothstep, move_towards, the critically damped smooth_damp, exp_decay, which
 converges at the same rate whatever the step, as the spring arm's lag does, and
-angle wrapping: `engine_unit_math_interpolation`), ray tests (the ray-sphere
-test takes its discriminant from the closest approach and its roots in the
-stable form, so a thin sphere 10 km away misses a ray passing beside it, as
-physics raycasts against spheres and capsules rely on (`engine_unit_math`,
+angle wrapping: `engine_unit_math_interpolation`), the lens a picture can be
+taken with (`camera_lens.h`: `engine_unit_camera_lens`), ray tests (the
+ray-sphere test takes its discriminant from the closest approach and its roots
+in the stable form, so a thin sphere 10 km away misses a ray passing beside it,
+as physics raycasts against spheres and capsules rely on (`engine_unit_math`,
 `engine_unit_physics_query`)), component PODs.
 
 ### `content/`
@@ -1328,8 +1337,10 @@ draws: `engine_unit_spring_arm_view`; with no time passing, a stopped
 editor's Game view cuts each frame to the live camera with its arm at rest,
 which is what Play starts from, and a paused hand-over between two cameras
 stands still: `engine_integration_pipeline_camera_rest`,
-`engine_unit_camera_rest`), entity pool, mesh streaming callbacks and mesh
-reference resolution, frame pacing.
+`engine_unit_camera_rest`; a hand-over that takes no time is a cut, across
+which no frame stands between the two cameras:
+`engine_integration_pipeline_camera_cut`), entity pool, mesh streaming
+callbacks and mesh reference resolution, frame pacing.
 
 ### `editor/`
 

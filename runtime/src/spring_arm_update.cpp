@@ -15,10 +15,11 @@ namespace {
 
 /// The arm's length `dt` seconds on. It comes in at once before what stands
 /// in the way, so the camera never lags through geometry, and otherwise
-/// closes the same share of the gap per second whatever the step is.
+/// closes the same share of the gap per second whatever the step is; one
+/// with no lag speed does not lag at all.
 float length_after(const SpringArmComponent &arm, float resting,
                    float dt) noexcept {
-  if (!(arm.currentLength >= 0.0F)) {
+  if (!(arm.currentLength >= 0.0F) || !(arm.lagSpeed > 0.0F)) {
     return resting;
   }
   const float eased =

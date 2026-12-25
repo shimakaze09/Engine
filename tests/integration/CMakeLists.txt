@@ -38,6 +38,15 @@ engine_add_test_executable(engine_integration_pipeline_camera_rest
     integration
 )
 
+engine_add_test_executable(engine_integration_pipeline_camera_cut
+    SOURCES
+    pipeline_camera_cut_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    LABELS
+    integration
+)
+
 engine_add_test_executable(engine_integration_pipeline_paused_edit
     SOURCES
     pipeline_paused_edit_test.cpp

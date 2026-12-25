@@ -1321,9 +1321,12 @@ void EnginePipeline::Impl::evaluate_cameras_for_step(
     renderer::set_active_camera(runtime::camera_state_of(evaluated));
   }
 
-  previousCameraSample =
-      cameraSampleValid ? currentCameraSample : renderer::get_active_camera();
-  currentCameraSample = renderer::get_active_camera();
+  // A cut has no view to come from: frames drawn before the next step would
+  // stand on the way from the one camera to the other.
+  const renderer::CameraState seen = renderer::get_active_camera();
+  const bool carries = cameraSampleValid && !world->camera_manager().view_cut();
+  previousCameraSample = carries ? currentCameraSample : seen;
+  currentCameraSample = seen;
   cameraSampleValid = true;
 }
 
@@ -1335,10 +1338,8 @@ void EnginePipeline::Impl::stage_camera() noexcept {
   // from them, whatever an edit has just changed. Without one the editor
   // owns the only view and nothing is evaluated.
   if (!isPlaying && !isPaused) {
-    // Every stopped frame: the scene's Camera components publish only
-    // through this evaluation, so gating it on a camera already being
-    // published would keep a freshly loaded scene's camera from ever
-    // showing until play.
+    // Every stopped frame, whether or not a camera is published yet: only
+    // this evaluation publishes a freshly loaded scene's.
     if (editor_has_scene_view()) {
       runtime::cut_cameras(*world);
       evaluate_cameras_for_step(0.0F);
@@ -1369,9 +1370,8 @@ void EnginePipeline::Impl::stage_camera() noexcept {
   // would hold the camera still while the world moved on under it. Without a
   // valid pair to carry, or paused, where an edit to the live camera has to
   // show at once, it evaluates with no time passing, which holds a blend.
-  // A Camera appearing or going is published on its own frame, step or
-  // none, with no pair carried across (one side presents no camera): a wait
-  // for the next step left the Game view black at an uncapped frame rate.
+  // A Camera appearing or going is published on its own frame, step or none,
+  // with no pair to carry: until the next step the Game view would be black.
   if (gameCameraPresent != runtime::world_has_active_camera(*world)) {
     cameraSampleValid = false;
   }

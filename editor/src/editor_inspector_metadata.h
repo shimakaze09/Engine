@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 
 #include "engine/math/quat.h"
 #include "engine/math/vec3.h"
@@ -28,6 +29,11 @@ enum class InspectorWidget : std::uint8_t {
   Enum,         // an integer-backed field edited via a named combo box
 };
 
+/// FieldMetadata::max of a value with a least but no most. 0 there would
+/// open the range at its lower end too: ImGui holds a value to its minimum
+/// only when a greater maximum stands beside it.
+inline constexpr float kNoMaximum = std::numeric_limits<float>::max();
+
 /// The values of a switch in FieldMetadata::appliesWhenValues.
 inline constexpr std::uint32_t kWhenOff = 1U << 0U;
 inline constexpr std::uint32_t kWhenOn = 1U << 1U;
@@ -45,7 +51,7 @@ struct FieldMetadata final {
   const char *tooltip = nullptr;
   float speed = 0.0F; // 0 => widget's own default drag/slider speed
   float min = 0.0F;
-  float max = 0.0F; // min == max == 0 => unranged
+  float max = 0.0F; // min == max == 0 => unranged; see kNoMaximum
   InspectorWidget widget = InspectorWidget::Auto;
   bool advanced = false; // hidden unless the Inspector's Advanced view is on
   bool readOnly = false;

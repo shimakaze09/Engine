@@ -9,7 +9,7 @@
   "runtime/include/engine/runtime/world.h": 1272,
   "runtime/src/engine_pipeline.cpp": 1978,
   "runtime/src/scripting_bridge.cpp": 1171,
-  "runtime/src/world_components.cpp": 1506,
+  "runtime/src/world_components.cpp": 1339,
   "scripting/src/dap_server.cpp": 1009,
   "scripting/src/entity_script_bindings.cpp": 1426
  },
