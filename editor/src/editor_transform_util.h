@@ -68,23 +68,23 @@ inline bool local_point_under(const physics::PhysicsTransform *parent,
   return true;
 }
 
-/// A world rotation relative to `parent`'s world rotation, the product of
-/// the local rotations above it, as Unity's localRotation is: always unit
-/// length, whatever the parent's scale.
+/// The local rotation that gives an entity `worldRotation` below `parent`
+/// (none: the world), a mirrored one included (math::local_rotation): always
+/// unit length, whatever the parent's scale.
 inline math::Quat
 local_rotation_under(const physics::PhysicsTransform *parent,
                      const math::Quat &worldRotation) noexcept {
   return (parent == nullptr)
              ? math::normalize(worldRotation)
-             : math::normalize(
-                   math::mul(math::conjugate(parent->rotation), worldRotation));
+             : math::local_rotation(parent->rotation, parent->scale,
+                                    worldRotation);
 }
 
 /// The local transform that keeps `child`'s world pose under `parent`
 /// (none: a root), channel by channel as Unity's SetParent does: the
 /// position through the parent's inverse matrix, the rotation relative to
-/// the parent's world rotation, the scale divided by the parent's. Under a
-/// rotated, non-uniformly scaled parent the child is sheared, which no
+/// the parent's world rotation and mirror, the scale divided by the parent's.
+/// Under a rotated, non-uniformly scaled parent the child is sheared, which no
 /// local TRS can hold; position and rotation are still exact and the
 /// scale approximates it. False for a parent with a zero scale axis.
 inline bool

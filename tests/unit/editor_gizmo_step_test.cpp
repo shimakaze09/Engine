@@ -4,14 +4,19 @@
 // child leave its local scale exactly (1,1,1) and its rotation unit length
 // and a full turn; the old whole-matrix decomposition rewrote the scale
 // on the first drag. Moving the child sets only its position, through the
-// parent's inverse; scaling it stretches only the dragged axis.
+// parent's inverse; scaling it stretches only the dragged axis. Below a parent
+// mirrored along any of its axes a child turns the way the handle does (#1690).
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <memory>
+#include <new>
 
 #include "../test_harness.h"
 #include "editor_transform_util.h"
 #include "engine/math/transform.h"
+#include "engine/runtime/world.h"
 
 namespace {
 
@@ -32,7 +37,8 @@ child_pose(const engine::physics::PhysicsTransform &parent,
                 math::compose_trs(local.position, local.rotation, local.scale));
   pose.position = math::Vec3(pose.matrix.columns[3].x, pose.matrix.columns[3].y,
                              pose.matrix.columns[3].z);
-  pose.rotation = math::normalize(math::mul(parent.rotation, local.rotation));
+  pose.rotation =
+      math::child_rotation(parent.rotation, parent.scale, local.rotation);
   pose.scale =
       math::Vec3(parent.scale.x * local.scale.x, parent.scale.y * local.scale.y,
                  parent.scale.z * local.scale.z);
@@ -93,6 +99,64 @@ void check_rotate_keeps_scale() noexcept {
                 "one step turns the child 45 degrees");
 }
 
+/// The largest difference between two entries of the matrices.
+float furthest_apart(const math::Mat4 &a, const math::Mat4 &b) noexcept {
+  float furthest = 0.0F;
+  for (int column = 0; column < 4; ++column) {
+    const math::Vec4 off = math::sub(a.columns[column], b.columns[column]);
+    furthest = std::max({furthest, std::fabs(off.x), std::fabs(off.y),
+                         std::fabs(off.z), std::fabs(off.w)});
+  }
+  return furthest;
+}
+
+/// EXPECTATION: whichever of its parent's axes are mirrored, a turned child
+/// gets the very matrix the gizmo returned for it.
+void check_rotate_below_mirrors() noexcept {
+  std::unique_ptr<engine::runtime::World> world(new (std::nothrow)
+                                                    engine::runtime::World());
+  if (world == nullptr) {
+    g_tests.fail("a World");
+    return;
+  }
+  engine::runtime::Transform mirror{};
+  mirror.rotation = math::from_axis_angle(math::Vec3(0.0F, 0.0F, 1.0F), 0.4F);
+  const engine::runtime::Entity parent = world->create_scene_object(mirror);
+  engine::runtime::Transform seat{};
+  seat.position = math::Vec3(1.0F, 2.0F, 3.0F);
+  seat.rotation = math::from_axis_angle(math::Vec3(0.6F, 0.8F, 0.0F), 1.2F);
+  seat.parentId = world->persistent_id(parent);
+  const engine::runtime::Entity child = world->create_scene_object(seat);
+  const math::Mat4 step =
+      math::to_mat4(math::from_axis_angle(math::Vec3(0.0F, 0.6F, -0.8F), 0.6F));
+  for (unsigned axes = 0U; axes < 8U; ++axes) {
+    mirror.scale = math::Vec3(((axes & 1U) != 0U) ? -2.0F : 2.0F,
+                              ((axes & 2U) != 0U) ? -2.0F : 2.0F,
+                              ((axes & 4U) != 0U) ? -2.0F : 2.0F);
+    engine::physics::PhysicsTransform above{};
+    engine::physics::PhysicsTransform before{};
+    engine::physics::PhysicsTransform after{};
+    const bool posed = world->add_transform(parent, mirror) &&
+                       world->add_transform(child, seat) &&
+                       world->get_physics_transform(parent, &above) &&
+                       world->get_physics_transform(child, &before);
+    // ImGuizmo turns an object about its own place.
+    math::Mat4 wanted = math::mul(step, before.matrix);
+    wanted.columns[3] = before.matrix.columns[3];
+    engine::runtime::Transform turned{};
+    const bool converted =
+        posed &&
+        gizmo_step_to_local(GizmoChannel::Rotate, before.matrix, wanted, before,
+                            &above, seat, &turned) &&
+        world->add_transform(child, turned) &&
+        world->get_physics_transform(child, &after);
+    // Entries of up to 7 from a few products: some units in their last place.
+    g_tests.check(converted &&
+                      (furthest_apart(after.matrix, wanted) <= 1.0e-5F),
+                  "a child below a mirrored parent turns with the handle");
+  }
+}
+
 void check_translate_and_scale() noexcept {
   const engine::physics::PhysicsTransform parent = stretched_parent();
   engine::runtime::Transform local{};
@@ -130,6 +194,7 @@ void check_translate_and_scale() noexcept {
 
 int main() {
   check_rotate_keeps_scale();
+  check_rotate_below_mirrors();
   check_translate_and_scale();
   return g_tests.finish("editor_gizmo_step");
 }

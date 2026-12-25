@@ -9,13 +9,11 @@
 // Both subjects sit behind the camera. A slab there, with the sun behind
 // the camera too, must put its shadow on the floor in front. A capture
 // camera there, turned to face a red cube the player cannot see, must show
-// that cube on a panel in front of the player. The built-in meshes carry
-// no texture coordinates, so the panel shows a single texel of the
-// capture; the cube therefore fills the capture's whole view, and any
-// texel of it is red only if the capture drew what it faces. Then the
-// cube moves to render layer 1 and the capture's culling mask to layer 0
-// alone (#1492): the capture leaves the cube out and the panel loses its
-// red.
+// that cube on a panel in front of the player. The cube fills the
+// capture's whole view, so the middle of the panel is red only if the
+// capture drew what it faces. Then the cube moves to render layer 1 and the
+// capture's culling mask to layer 0 alone (#1492): the capture leaves the
+// cube out and the panel loses its red.
 
 #include "../gpu_scene_fixture.h"
 

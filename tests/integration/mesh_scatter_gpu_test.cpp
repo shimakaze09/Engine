@@ -45,6 +45,7 @@ using engine::runtime::Entity;
 using engine::runtime::kInvalidEntity;
 using engine::runtime::World;
 using engine::tests::CapturedFrame;
+using engine::tests::differing_pixels;
 
 constexpr const char *kRedPath = "assets/materials/scatter_red.mat";
 constexpr const char *kRedGuid = "4c5d6e7f-8091-42a3-b4c5-d6e7f8091a2b";
@@ -173,35 +174,6 @@ constexpr int kShadowTapDelta = (255 + 8) / 9;
 /// missing from the cascades, or misplaced, changes its whole shadow,
 /// thousands of pixels in this frame.
 constexpr std::size_t kMaxShadowEdgePixels = 256U;
-
-/// Pixels whose colour differs between `a` and `b` by more than `delta` in
-/// a channel; every pixel when their sizes differ.
-std::size_t differing_pixels(const CapturedFrame &a, const CapturedFrame &b,
-                             int delta = 0) noexcept {
-  if ((a.width != b.width) || (a.height != b.height)) {
-    return static_cast<std::size_t>(a.width) * a.height;
-  }
-  std::size_t differ = 0U;
-  for (std::uint32_t y = 0U; y < a.height; ++y) {
-    for (std::uint32_t x = 0U; x < a.width; ++x) {
-      bool same = true;
-      for (std::uint32_t c = 0U; c < 3U; ++c) {
-        const int d = a.channel(x, y, c) - b.channel(x, y, c);
-        same = same && (d <= delta) && (d >= -delta);
-      }
-      if (!same && (differ < 4U)) {
-        // Where and how they differ, for a failure on another device.
-        std::printf("  differs at (%u, %u): %d %d %d against %d %d "
-                    "%d\n",
-                    x, y, a.channel(x, y, 2U), a.channel(x, y, 1U),
-                    a.channel(x, y, 0U), b.channel(x, y, 2U),
-                    b.channel(x, y, 1U), b.channel(x, y, 0U));
-      }
-      differ += same ? 0U : 1U;
-    }
-  }
-  return differ;
-}
 
 /// The directional light's four cascades, each drawing the set once.
 constexpr std::uint32_t kShadowCascadeViews = 4U;
@@ -357,11 +329,9 @@ double panel_red(const CapturedFrame &frame) noexcept {
 /// and the camera (#1260). The capture's two metres square holds some 500
 /// of the instances, which cover nearly all of it, but on average 11 of
 /// the first kMeshScatterCpuInstances, the most the draw commands carry,
-/// which leave most of it on the white floor. The panel shows a single
-/// texel of the capture (the built-in meshes carry no texture
-/// coordinates), red with this seed only when the capture drew the set;
-/// and the set draws twice a frame, once for the camera and once for the
-/// capture.
+/// which leave most of it on the white floor. So the middle of the panel is
+/// red with this seed only when the capture drew the set; and the set draws
+/// twice a frame, once for the camera and once for the capture.
 int check_capture_sets(engine::EnginePipeline &pipeline, World &world,
                        engine::runtime::MeshScatterComponent &scatter) {
   scatter.count = 100000U;

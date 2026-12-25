@@ -10,6 +10,10 @@
 
 #include "engine/core/hash.h"
 #include "engine/core/logging.h"
+#include "engine/math/mat4.h"
+#include "engine/math/quat.h"
+#include "engine/math/vec3.h"
+#include "interpolated_transform.h"
 
 namespace engine::runtime {
 
@@ -24,18 +28,30 @@ void report_empty(Entity entity, const char *why) noexcept {
   core::log_message(core::LogLevel::Warning, "particles", message);
 }
 
-/// Where the emitter is: its entity's composed world position and
-/// rotation.
-ParticleEmitterPlacement placement_of_entity(
-    const World &world, Entity entity,
-    const ParticleEmitterComponent &emitter) noexcept {
+/// Where `entity`'s emitter is `alpha` of the way through the last step, by the
+/// matrix its mesh is drawn with: at the mesh's origin, turned so that +Y,
+/// along which its shapes open, points where the mesh's does and -Z as near
+/// the mesh's as that allows, mirrored and stretched as the mesh may be. The
+/// matrix of an object scaled to nothing points no way; its rotation does.
+ParticleEmitterPlacement placement_at(const World &world, Entity entity,
+                                      bool worldSpace, float alpha) noexcept {
   ParticleEmitterPlacement placement{};
-  placement.worldSpace = emitter.worldSpace;
+  placement.worldSpace = worldSpace;
   const WorldTransform *transform = world.get_world_transform_read_ptr(entity);
-  if (transform != nullptr) {
-    placement.position = transform->position;
-    placement.rotation = transform->rotation;
+  if (transform == nullptr) {
+    return placement;
   }
+  const math::Mat4 model =
+      interpolated_world_matrix(world, entity, *transform, alpha);
+  const math::Vec4 &place = model.columns[3];
+  placement.position = math::Vec3(place.x, place.y, place.z);
+  placement.rotation = transform->rotation;
+  const math::Vec3 up =
+      math::transform_vector(model, math::Vec3(0.0F, 1.0F, 0.0F));
+  const math::Vec3 ahead =
+      math::transform_vector(model, math::Vec3(0.0F, 0.0F, -1.0F));
+  static_cast<void>(math::look_rotation(math::cross(up, math::cross(ahead, up)),
+                                        up, &placement.rotation));
   return placement;
 }
 
@@ -202,7 +218,7 @@ void ParticleEmitters::sync(const World &world,
     entry->playRequested = false;
     start(catalog, *entry, emitter);
   }
-  entry->placement = placement_of_entity(world, entity, emitter);
+  entry->placement = placement_at(world, entity, emitter.worldSpace, 1.0F);
   if ((entry->systemSlot != 0U) && (entry->pool.capacity() > 0U)) {
     entry->pool.step(m_systems[entry->systemSlot - 1U].desc, entry->placement,
                      dt);
@@ -223,25 +239,32 @@ void ParticleEmitters::step(const World &world,
       [&](Entity entity, const ParticleEmitterComponent &emitter) noexcept {
         sync(world, catalog, entity, emitter, dt);
       });
-  build_draw_list();
 }
 
-bool ParticleEmitters::append_batch(const Entry &entry) noexcept {
-  const ParticleSystemDesc &desc = m_systems[entry.systemSlot - 1U].desc;
+bool ParticleEmitters::append_batch(const World &world, const Entry &entry,
+                                    float alpha) noexcept {
+  const float moment =
+      (world.get_previous_world_matrix(entry.entity) != nullptr) ? alpha : 1.0F;
+  const std::uint32_t shown = entry.pool.shown_count(moment);
   const std::size_t room = kMaxDrawnParticles - m_drawList.instanceCount;
-  const std::uint32_t count = static_cast<std::uint32_t>(
-      (entry.pool.alive_count() < room) ? entry.pool.alive_count() : room);
+  const auto count = static_cast<std::uint32_t>((shown < room) ? shown : room);
+  if (count == 0U) {
+    return shown == 0U;
+  }
+  const ParticleSystemDesc &desc = m_systems[entry.systemSlot - 1U].desc;
+  const ParticleEmitterPlacement placement =
+      placement_at(world, entry.entity, entry.placement.worldSpace, moment);
   renderer::ParticleBatch &batch = m_batches[m_drawList.batchCount];
   batch.texture = m_systems[entry.systemSlot - 1U].texture;
   batch.blend = draw_blend(desc.blend);
   batch.softness = desc.softness;
   batch.sheetColumns = desc.sheetColumns;
   batch.sheetRows = desc.sheetRows;
-  batch.center = entry.placement.position;
+  batch.center = placement.position;
   batch.firstInstance = static_cast<std::uint32_t>(m_drawList.instanceCount);
   batch.instanceCount = count;
   for (std::uint32_t i = 0U; i < count; ++i) {
-    const ParticleLook look = entry.pool.look(desc, entry.placement, i);
+    const ParticleLook look = entry.pool.look(desc, placement, i, moment);
     renderer::ParticleInstance &instance =
         m_instances[m_drawList.instanceCount + i];
     instance.positionSize = math::Vec4(look.position.x, look.position.y,
@@ -252,10 +275,11 @@ bool ParticleEmitters::append_batch(const Entry &entry) noexcept {
   }
   m_drawList.instanceCount += count;
   ++m_drawList.batchCount;
-  return count == entry.pool.alive_count();
+  return count == shown;
 }
 
-void ParticleEmitters::build_draw_list() noexcept {
+void ParticleEmitters::collect(const World &world, float alpha) noexcept {
+  sync_epoch(world);
   m_drawList = renderer::ParticleDrawList{};
   if (m_instances == nullptr) {
     return;
@@ -264,10 +288,13 @@ void ParticleEmitters::build_draw_list() noexcept {
   m_drawList.instances = m_instances;
   bool complete = true;
   for (const Entry &entry : m_entries) {
-    if (entry.used && (entry.systemSlot != 0U) &&
-        (entry.pool.alive_count() > 0U) &&
-        (m_drawList.instanceCount < kMaxDrawnParticles)) {
-      complete = append_batch(entry) && complete;
+    // Its entity may have gone since the step, and reading a component of a
+    // dead one is an error, so whether it has one is asked first.
+    ParticleEmitterComponent emitter{};
+    if ((entry.pool.alive_count() > 0U) &&
+        world.has_particle_emitter(entry.entity) &&
+        world.get_particle_emitter(entry.entity, &emitter) && emitter.enabled) {
+      complete = append_batch(world, entry, alpha) && complete;
     }
   }
   if (!complete && !m_drawOverflowReported) {

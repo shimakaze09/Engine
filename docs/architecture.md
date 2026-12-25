@@ -113,7 +113,12 @@ assumption stands.
 - User-facing objects are created through `create_scene_object` and always
   own a non-removable Transform; `create_entity` is the internal bare-ECS
   escape hatch. Spatial components and children consume the composed world
-  matrix.
+  matrix. The world position, rotation and scale beside it make it up again,
+  below a mirrored parent too and except where a stretched one shears its
+  child, so a camera and a spring arm, which go by the rotation, point the way
+  a model in their place does, as do a light and a particle emitter, which go
+  by the matrix (`engine_integration_mirrored_carrier`,
+  `engine_unit_particle_emitters`).
 - Dynamic rigid bodies must be hierarchy roots; descendant colliders form
   one compound body owned by their nearest rigid-body ancestor. Collision
   and queries consume the composed world pose.
@@ -148,11 +153,12 @@ the step's own that is waited out before the step commits
 (`runtime/src/simulation_step.h`). So the happens-before relation holds by
 construction for zero jobs, disabled physics, submission failure,
 catch-up steps and every worker count. Between steps, ending the step
-recomposes transforms and evaluates cameras and spring arms for the step
-just committed. After the last commit, transform propagation and that
-step's camera and spring-arm evaluation run on the main thread before any
-render-prep job; then render-prep jobs fill per-thread command buffers
-that are merged for the backend flush.
+recomposes transforms, then steps the particle emitters and evaluates
+spring arms and cameras for the step just committed. After the last
+commit, transform propagation and that step's emitters, spring arms and
+cameras run on the main thread before any render-prep job; then
+render-prep jobs fill per-thread command buffers that are merged for the
+backend flush.
 
 Work outside the job graph: asset streaming runs on its own four worker
 threads behind a mutex, and uploads happen on the main thread; the render
@@ -175,8 +181,8 @@ sequence, on any platform and at any worker count. That holds only
 because each of these does:
 
 - **One fixed step, one cadence.** Physics, transforms, animation,
-  spring arms and cameras evaluate per fixed step with the exact fixed
-  delta. A frame runs each of its steps whole before the next: Lua's
+  particles, spring arms and cameras evaluate per fixed step with the exact
+  fixed delta. A frame runs each of its steps whole before the next: Lua's
   `on_fixed_tick`, the navigation agents and animation, then that step's
   own job graph of transform update, physics and collision resolve
   (`runtime/src/simulation_step.h`), so a step's scripts read what the
@@ -721,7 +727,8 @@ Header-only vectors, matrices, quaternions, transforms, bounding volumes, TRS
 decomposition that refuses a sheared, singular or non-finite basis and returns
 a unit rotation, shared by the editor and the skeleton importer
 (`engine_unit_math`), the blend between an object's model matrices at two
-moments, sheared and mirrored ones included (`engine_unit_transform_blend`),
+moments, sheared and mirrored ones included, and the rotation of a child below
+a mirrored parent (`engine_unit_transform_blend`),
 the view frustum every system culls and picks with
 (`frustum.h`: planes under either clip depth convention, box, swept-box and
 sphere tests, sub-rectangle projections, projection to and from clip space),
@@ -1237,13 +1244,14 @@ destination, path and speed, held by the pipeline and stepped once per fixed
 step after the scripts' `on_fixed_tick`, in storage order, walking through its
 Character Controller when it has one: `engine_unit_nav_agent`,
 `engine_integration_lua_nav_agent`), particle emitters (each Particle Emitter's
-pool, held by the pipeline and stepped in the fixed step after the nav agents
-from its Particle System asset, deterministic and allocation-free per step, and
-laid out after each step as the renderer's particle draw list with each asset's
-texture; played, stopped, cleared and counted by scripts through the effects
-services the pipeline makes for its own emitters, and by the `particle_emitter`
-agent command, which the publishing run registers on them and takes back at
-teardown: `engine_unit_particle_emitters`, `engine_unit_particle_system`,
+pool, held by the pipeline and stepped once per fixed step from its Particle
+System asset, where the pose that step committed has the emitter, deterministic
+and allocation-free per step, and laid out for each frame as the renderer's
+particle draw list with each asset's texture; played, stopped, cleared and
+counted by scripts through the effects services the pipeline makes for its own
+emitters, and by the `particle_emitter` agent command, which the publishing run
+registers on them and takes back at teardown: `engine_unit_particle_emitters`,
+`engine_unit_particle_system`, `engine_integration_carried_particles`,
 `engine_integration_lua_particle_emitter`,
 `engine_player_mcp_particle_emitter`), camera Post Profiles (the profile each
 camera names and the grading LUT it names, loaded through the catalog the first
@@ -1299,7 +1307,11 @@ renderer each frame (the eight nearest the camera, captured again when a scene
 loads or its asset loads finish), skeletal animation, render interpolation
 (what a frame draws between two fixed steps stands at the blend of the matrices
 the two composed for it, so a child turned under a stretched or mirrored parent
-keeps its shape: `engine_integration_render_prep_between_steps`),
+keeps its shape: `engine_integration_render_prep_between_steps`; lights, foliage
+patches, scene captures and particle emitters stand at that blend too, so a
+lamp lights the scene from where its model is drawn, and each particle is drawn
+between its own last two places: `engine_integration_carried_between_steps`,
+`engine_integration_carried_particles`, `engine_integration_between_steps_gpu`),
 save slots (named per-project files, each a header with its format version,
 save time, payload length and checksum before the payload, so damage reads as
 corrupt; a slot that did not load is held from saves until discarded, which

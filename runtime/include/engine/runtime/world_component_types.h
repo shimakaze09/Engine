@@ -77,7 +77,11 @@ using engine::math::tag_set_remove;
 using engine::math::TagSetAdd;
 using engine::math::TagSetComponent;
 
-/// Propagated world-space transform plus its cached composite matrix.
+/// Propagated world-space transform plus its cached composite matrix. The
+/// matrix is what the hierarchy makes of the entity. The other three make it
+/// up again, below a mirrored parent too, except where a parent stretched along
+/// one axis shears an entity turned against it, which no rotation and scale
+/// can hold.
 struct WorldTransform final {
   math::Vec3 position = math::Vec3(0.0F, 0.0F, 0.0F);
   math::Quat rotation = math::Quat();

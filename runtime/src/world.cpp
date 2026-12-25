@@ -454,7 +454,7 @@ bool World::build_physics_transform(
     matrix = math::mul(
         math::compose_trs(local->position, local->rotation, local->scale),
         matrix);
-    rotation = math::normalize(math::mul(local->rotation, rotation));
+    rotation = math::child_rotation(local->rotation, local->scale, rotation);
     scale = math::Vec3(local->scale.x * scale.x, local->scale.y * scale.y,
                        local->scale.z * scale.z);
 
@@ -683,8 +683,8 @@ bool World::propagate_world_transforms() noexcept {
             world.position =
                 math::Vec3(world.matrix.columns[3].x, world.matrix.columns[3].y,
                            world.matrix.columns[3].z);
-            world.rotation = math::normalize(
-                math::mul(parentWorld->rotation, local->rotation));
+            world.rotation = math::child_rotation(
+                parentWorld->rotation, parentWorld->scale, local->rotation);
             world.scale = math::Vec3(parentWorld->scale.x * local->scale.x,
                                      parentWorld->scale.y * local->scale.y,
                                      parentWorld->scale.z * local->scale.z);

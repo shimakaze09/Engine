@@ -3,7 +3,9 @@
 // drawn between two fixed steps: its ends, a shape that turns as a whole, one
 // that turns under a stretched parent, one that only moves, and one that
 // flips, shrinks away or flattens. What the blend asks of a matrix is pinned
-// beside it: how far its axes are from square, and whether it mirrors.
+// beside it: how far its axes are from square, and whether it mirrors; so is
+// where a direction on the object points, a lamp's or a capture's, and how a
+// thing below a mirrored parent is turned and which way a view from it looks.
 
 #include "../test_harness.h"
 #include "engine/math/transform.h"
@@ -262,6 +264,128 @@ void check_mirrors() noexcept {
   g_tests.check(!math::mirrors(scaled(2.0F, 0.0F, 4.0F)), "a flattened box");
 }
 
+/// How far the direction `value`, whatever its length, is from `expected`.
+float direction_apart(const Vec3 &value, const Vec3 &expected) noexcept {
+  return math::length(
+      math::sub(math::normalize(value), math::normalize(expected)));
+}
+
+/// EXPECTATION: a direction on an object points where the object's matrix
+/// takes it. Straight down on a thing turned a quarter about z is to the
+/// right; to the left when its parent is mirrored; and three times as far
+/// across as down when the parent stretches a thing turned half as much.
+void check_turned_directions() noexcept {
+  const Vec3 down(0.0F, -1.0F, 0.0F);
+  const Vec3 z(0.0F, 0.0F, 1.0F);
+  const Quat quarter = math::from_axis_angle(z, 90.0F * kDegree);
+  const Quat eighth = math::from_axis_angle(z, 45.0F * kDegree);
+  const Mat4 plain = math::compose_trs(Vec3(4.0F, 5.0F, 6.0F), quarter,
+                                       Vec3(2.0F, 2.0F, 2.0F));
+  g_tests.check(
+      direction_apart(math::turned_direction(plain, quarter, down),
+                      Vec3(1.0F, 0.0F, 0.0F)) <= kRounding,
+      "as a plain thing is turned, wherever it stands and however large");
+  g_tests.check(direction_apart(math::turned_direction(
+                                    math::mul(scaled(-1.0F, 1.0F, 1.0F), plain),
+                                    quarter, down),
+                                Vec3(-1.0F, 0.0F, 0.0F)) <= kRounding,
+                "the other way under a mirrored parent");
+  g_tests.check(
+      direction_apart(math::turned_direction(math::mul(scaled(3.0F, 1.0F, 1.0F),
+                                                       math::to_mat4(eighth)),
+                                             eighth, down),
+                      Vec3(3.0F, -1.0F, 0.0F)) <= kRounding,
+      "toward the length of a stretched parent");
+}
+
+/// EXPECTATION: an object that is scaled to nothing, or whose matrix takes
+/// away just the axis the direction lies along, points it as it is turned; one
+/// that is merely tiny as its matrix says.
+void check_flattened_directions() noexcept {
+  const Vec3 down(0.0F, -1.0F, 0.0F);
+  const Quat quarter =
+      math::from_axis_angle(Vec3(0.0F, 0.0F, 1.0F), 90.0F * kDegree);
+  const Vec3 right(1.0F, 0.0F, 0.0F);
+  const Vec3 gone[] = {Vec3(0.0F, 0.0F, 0.0F), Vec3(1.0F, 0.0F, 1.0F)};
+  for (const Vec3 &scale : gone) {
+    const Mat4 flat = math::compose_trs(Vec3(), quarter, scale);
+    g_tests.check(direction_apart(math::turned_direction(flat, quarter, down),
+                                  right) <= kRounding,
+                  "flattened, as the rotation says");
+  }
+  const Mat4 tiny = math::mul(
+      scaled(-1.0F, 1.0F, 1.0F),
+      math::compose_trs(Vec3(), quarter, Vec3(1.0e-4F, 1.0e-4F, 1.0F)));
+  g_tests.check(direction_apart(math::turned_direction(tiny, quarter, down),
+                                Vec3(-1.0F, 0.0F, 0.0F)) <= kRounding,
+                "tiny, as the matrix says");
+}
+
+/// EXPECTATION (#1690): below a parent mirrored along any of its axes a
+/// child's world rotation and scale make up the matrix the two have together,
+/// the local rotation comes out of the world one again, and the rotation a
+/// view goes by looks along that matrix's -z with its +y up.
+void check_mirrored_children() noexcept {
+  const Quat parent =
+      math::from_axis_angle(Vec3(0.0F, 0.6F, 0.8F), 50.0F * kDegree);
+  const Quat local =
+      math::from_axis_angle(Vec3(0.6F, 0.0F, 0.8F), 70.0F * kDegree);
+  for (unsigned axes = 0U; axes < 8U; ++axes) {
+    const Vec3 mirror(((axes & 1U) != 0U) ? -1.0F : 1.0F,
+                      ((axes & 2U) != 0U) ? -1.0F : 1.0F,
+                      ((axes & 4U) != 0U) ? -1.0F : 1.0F);
+    const Mat4 together = math::mul(math::compose_trs(Vec3(), parent, mirror),
+                                    math::to_mat4(local));
+    const Quat world = math::child_rotation(parent, mirror, local);
+    g_tests.check(basis_apart(math::compose_trs(Vec3(), world, mirror),
+                              together) <= kRounding,
+                  "rotation and scale make up the matrix");
+    g_tests.check(
+        basis_apart(math::to_mat4(math::local_rotation(parent, mirror, world)),
+                    math::to_mat4(local)) <= kRounding,
+        "the local rotation comes out again");
+    const Quat facing = math::facing_rotation(world, mirror);
+    g_tests.check((direction_apart(math::forward(facing),
+                                   math::transform_vector(
+                                       together, Vec3(0.0F, 0.0F, -1.0F))) <=
+                   kRounding) &&
+                      (direction_apart(math::up(facing),
+                                       math::transform_vector(
+                                           together, Vec3(0.0F, 1.0F, 0.0F))) <=
+                       kRounding),
+                  "a view looks the way the model does");
+  }
+}
+
+/// EXPECTATION: without a mirror, or with all three axes mirrored, a child is
+/// turned to the bit as the product of the two rotations says, and a view goes
+/// by an unmirrored thing's rotation as it is.
+void check_plain_children() noexcept {
+  const auto same = [](const Quat &lhs, const Quat &rhs) noexcept {
+    return (lhs.x == rhs.x) && (lhs.y == rhs.y) && (lhs.z == rhs.z) &&
+           (lhs.w == rhs.w);
+  };
+  const Vec3 plain(2.0F, 1.0F, 3.0F);
+  const Vec3 inverted(-2.0F, -1.0F, -3.0F);
+  bool turned_alike = true;
+  bool looked_alike = true;
+  for (int i = 1; i <= 50; ++i) {
+    const float turn = static_cast<float>(i) * kDegree;
+    const Quat parent =
+        math::from_axis_angle(Vec3(0.0F, 0.6F, 0.8F), 7.0F * turn);
+    const Quat local =
+        math::from_axis_angle(Vec3(0.6F, 0.0F, 0.8F), 11.0F * turn);
+    const Quat product = math::normalize(math::mul(parent, local));
+    turned_alike = turned_alike &&
+                   same(math::child_rotation(parent, plain, local), product) &&
+                   same(math::child_rotation(parent, inverted, local), product);
+    looked_alike =
+        looked_alike && same(math::facing_rotation(product, plain), product);
+  }
+  g_tests.check(turned_alike, "the product of the two");
+  g_tests.check(looked_alike, "looked along as it is");
+}
+
 /// EXPECTATION: the axes of a child turned 45 degrees under a parent three
 /// times as long stand at an angle whose cosine is 4/5, wherever the whole
 /// has turned; those of what does not shear are square.
@@ -296,6 +420,10 @@ int main() {
   check_vanishing();
   check_determinant();
   check_mirrors();
+  check_turned_directions();
+  check_flattened_directions();
+  check_mirrored_children();
+  check_plain_children();
   check_axis_cosines();
   return g_tests.finish("transform_blend");
 }

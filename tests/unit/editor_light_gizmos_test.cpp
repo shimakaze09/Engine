@@ -3,9 +3,9 @@
 // the tangent of the half-angle from the axis, closed, with four edges
 // from the apex; an arrow runs its length along the aim with a four-stroke
 // head at the tip; degenerate input is refused untouched.
-// light_world_pose turns the authored aim by the entity's world rotation.
-// For a selected spot light, both cones are queued; for a point light,
-// its range sphere.
+// light_world_pose turns the authored aim as the entity's world matrix turns
+// its mesh. For a selected spot light, both cones are queued; for a point
+// light, its range sphere.
 
 #include "editor_light_gizmos.h"
 
@@ -117,6 +117,29 @@ void check_arrow(engine::tests::TestContext &t) noexcept {
           "an arrow with no aim is refused");
 }
 
+/// EXPECTATION: a lamp below a parent mirrored along x stands and aims as the
+/// mirror image of the lamp it is.
+void check_mirrored_pose(engine::tests::TestContext &t,
+                         engine::runtime::World &world) noexcept {
+  engine::runtime::Transform mirror{};
+  mirror.scale = Vec3(-1.0F, 1.0F, 1.0F);
+  const engine::runtime::Entity parent = world.create_scene_object(mirror);
+  engine::runtime::Transform seat{};
+  seat.position = Vec3(4.0F, 5.0F, 6.0F);
+  seat.rotation =
+      engine::math::from_axis_angle(Vec3(0.0F, 1.0F, 0.0F), 1.57079632679F);
+  seat.parentId = world.persistent_id(parent);
+  const engine::runtime::Entity lamp = world.create_scene_object(seat);
+  world.begin_transform_phase();
+  world.end_frame_phase();
+  // By itself it would aim down -x.
+  const engine::runtime::LightPose pose =
+      engine::runtime::light_world_pose(world, lamp, Vec3(0.0F, 0.0F, -1.0F));
+  t.check(near(pose.position, Vec3(-4.0F, 5.0F, 6.0F)) &&
+              near(pose.direction, Vec3(1.0F, 0.0F, 0.0F)),
+          "a lamp below a mirrored parent aims as its mirror image");
+}
+
 void check_pose_and_draw(engine::tests::TestContext &t,
                          engine::runtime::World &world) noexcept {
   // A quarter turn about +y turns an aim down -z to -x.
@@ -179,6 +202,7 @@ int main() {
     return 99;
   }
   check_pose_and_draw(t, *world);
+  check_mirrored_pose(t, *world);
   engine::core::shutdown_debug_draw();
   return t.finish("editor_light_gizmos");
 }

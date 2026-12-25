@@ -4,6 +4,8 @@
 
 #include "engine_frame_collect.h"
 
+#include "interpolated_transform.h"
+
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -11,7 +13,9 @@
 #include <cstdio>
 
 #include "engine/core/logging.h"
+#include "engine/math/mat4.h"
 #include "engine/math/quat.h"
+#include "engine/math/transform.h"
 #include "engine/math/vec3.h"
 #include "engine/runtime/light_pose.h"
 #include "engine/runtime/world.h"
@@ -83,9 +87,25 @@ count_mesh_asset_states(const renderer::AssetDatabase *assets) noexcept {
 
 namespace {
 
+/// The pose `entity`'s light, pointing along `direction`, shines from at
+/// `alpha` of the way through the fixed step.
+runtime::LightPose drawn_light_pose(const runtime::World &world,
+                                    runtime::Entity entity,
+                                    const math::Vec3 &direction,
+                                    float alpha) noexcept {
+  const runtime::WorldTransform *transform =
+      world.get_world_transform_read_ptr(entity);
+  if (transform == nullptr) {
+    return runtime::light_world_pose(world, entity, direction);
+  }
+  return runtime::light_pose(
+      runtime::interpolated_world_matrix(world, entity, *transform, alpha),
+      transform->rotation, direction);
+}
+
 /// Appends the directional and point LightComponents, in storage order,
 /// while the renderer's fixed arrays have room.
-void collect_light_components(const runtime::World &world,
+void collect_light_components(const runtime::World &world, float alpha,
                               renderer::SceneLightData &sceneLights) noexcept {
   const auto lightCount = world.component_count<LightComponent>();
   for (std::size_t li = 0U; li < lightCount; ++li) {
@@ -93,8 +113,8 @@ void collect_light_components(const runtime::World &world,
     if (lc == nullptr) {
       continue;
     }
-    const runtime::LightPose pose = runtime::light_world_pose(
-        world, world.light_entity_at(li), lc->direction);
+    const runtime::LightPose pose = drawn_light_pose(
+        world, world.light_entity_at(li), lc->direction, alpha);
     if ((lc->type == runtime::LightType::Directional) &&
         (sceneLights.directionalLightCount < renderer::kMaxDirectionalLights)) {
       auto &dl =
@@ -116,10 +136,10 @@ void collect_light_components(const runtime::World &world,
 
 } // namespace
 
-renderer::SceneLightData
-collect_scene_lights(const runtime::World &world) noexcept {
+renderer::SceneLightData collect_scene_lights(const runtime::World &world,
+                                              float alpha) noexcept {
   renderer::SceneLightData sceneLights{};
-  collect_light_components(world, sceneLights);
+  collect_light_components(world, alpha, sceneLights);
 
   // The first lights in storage order fill the renderer's fixed arrays.
   world.for_each<runtime::PointLightComponent>(
@@ -128,9 +148,8 @@ collect_scene_lights(const runtime::World &world) noexcept {
           return;
         }
         auto &pl = sceneLights.pointLights[sceneLights.pointLightCount++];
-        pl.position = runtime::light_world_pose(world, entity,
-                                                math::Vec3(0.0F, 0.0F, 0.0F))
-                          .position;
+        pl.position =
+            drawn_light_pose(world, entity, math::Vec3(), alpha).position;
         pl.color = plc.color;
         pl.intensity = plc.intensity;
         pl.radius = plc.radius;
@@ -144,7 +163,7 @@ collect_scene_lights(const runtime::World &world) noexcept {
         }
         auto &sl = sceneLights.spotLights[sceneLights.spotLightCount++];
         const runtime::LightPose pose =
-            runtime::light_world_pose(world, entity, slc.direction);
+            drawn_light_pose(world, entity, slc.direction, alpha);
         sl.position = pose.position;
         sl.direction = pose.direction;
         sl.color = slc.color;
@@ -208,7 +227,8 @@ probe_request(const runtime::World &world, runtime::Entity entity,
 
 // A probe's box is centred on its entity's world position, spans its
 // boxExtents (half sizes) along the world axes whatever the entity's
-// rotation, and its capture reaches `radius`.
+// rotation, and its capture reaches `radius`. A moving probe stands at the
+// fixed step's pose: each new place costs a bake, so it takes no blended ones.
 std::size_t collect_reflection_probes(const runtime::World &world,
                                       const math::Vec3 &cameraPosition,
                                       renderer::ReflectionProbeRequest *out,
@@ -267,9 +287,35 @@ std::size_t collect_reflection_probes(const runtime::World &world,
 // Scene capture collection
 // ---------------------------------------------------------------------------
 
+namespace {
+
+/// Puts `camera` where `entity` is drawn at `alpha` of the way through the
+/// fixed step, looking along the entity's -Z axis with its +Y axis up; at the
+/// origin for an entity without a world transform.
+void aim_capture(const runtime::World &world, runtime::Entity entity,
+                 float alpha, renderer::CameraState *camera) noexcept {
+  const runtime::WorldTransform *transform =
+      world.get_world_transform_read_ptr(entity);
+  const math::Mat4 model =
+      (transform != nullptr)
+          ? runtime::interpolated_world_matrix(world, entity, *transform, alpha)
+          : math::identity();
+  const math::Quat rotation =
+      (transform != nullptr) ? transform->rotation : math::Quat();
+  const math::Vec4 &place = model.columns[3];
+  camera->position = math::Vec3(place.x, place.y, place.z);
+  camera->target = math::add(
+      camera->position, math::normalize(math::turned_direction(
+                            model, rotation, math::Vec3(0.0F, 0.0F, -1.0F))));
+  camera->up = math::normalize(
+      math::turned_direction(model, rotation, math::Vec3(0.0F, 1.0F, 0.0F)));
+}
+
+} // namespace
+
 // Converts enabled SceneCaptureComponents (dense order) into renderer capture
-// requests; the capture camera looks along the world rotation's -Z axis.
-std::size_t collect_scene_captures(const runtime::World &world,
+// requests.
+std::size_t collect_scene_captures(const runtime::World &world, float alpha,
                                    renderer::SceneCaptureRequest *outRequests,
                                    std::size_t capacity) noexcept {
   if (outRequests == nullptr) {
@@ -285,18 +331,10 @@ std::size_t collect_scene_captures(const runtime::World &world,
       continue;
     }
 
-    const runtime::Entity captureEntity = world.scene_capture_entity_at(ci);
-    const runtime::WorldTransform *wt =
-        world.get_world_transform_read_ptr(captureEntity);
-    const math::Vec3 position =
-        (wt != nullptr) ? wt->position : math::Vec3(0.0F, 0.0F, 0.0F);
-    const math::Quat rotation = (wt != nullptr) ? wt->rotation : math::Quat();
-
     renderer::SceneCaptureRequest &request = outRequests[requestCount];
     request = renderer::SceneCaptureRequest{};
-    request.camera.position = position;
-    request.camera.target = math::add(position, math::forward(rotation));
-    request.camera.up = math::up(rotation);
+    aim_capture(world, world.scene_capture_entity_at(ci), alpha,
+                &request.camera);
     request.camera.fovRadians = capture->fovRadians;
     request.camera.nearPlane = capture->nearPlane;
     request.camera.farPlane = capture->farPlane;

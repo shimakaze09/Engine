@@ -7,6 +7,7 @@
 #include "engine/core/logging.h"
 #include "engine/math/interpolation.h"
 #include "engine/math/quat.h"
+#include "engine/math/transform.h"
 #include "engine/math/vec3.h"
 #include "engine/physics/physics_query.h"
 #include "engine/runtime/camera_component_update.h"
@@ -19,15 +20,15 @@ namespace engine::runtime {
 /// Advances spring-arm cameras. The pivot composes the hierarchy world
 /// transform with the entity-local offset (scaled, then rotated, matching
 /// T*R*S child composition; falls back to the local transform when no world
-/// transform exists). The camera trails along the world-rotated local +Z.
-/// When collision is enabled, a sphere sweep from the pivot (skipping the
-/// owning entity and its compound body) clamps the arm to the first hit so
-/// the camera never lags through geometry; lag smoothing still governs how
-/// the arm extends back toward the authored length. The arm places the
-/// active CameraComponent on the same entity, which supplies the lens
-/// (fov/near/far), priority and blend speed -- the authored third-person
-/// rig. Without an active Camera on the entity the arm publishes nothing:
-/// only a Camera renders the game.
+/// transform exists). The camera trails along the entity's +Z axis, mirrored
+/// with the entity (math::facing_rotation). When collision is enabled, a sphere
+/// sweep from the pivot (skipping the owning entity and its compound body)
+/// clamps the arm to the first hit so the camera never lags through geometry;
+/// lag smoothing still governs how the arm extends back toward the authored
+/// length. The arm places the active CameraComponent on the same entity, which
+/// supplies the lens (fov/near/far), priority and blend speed -- the authored
+/// third-person rig. Without an active Camera on the entity the arm publishes
+/// nothing: only a Camera renders the game.
 void update_spring_arm_cameras(World &world, float dt) noexcept {
   CameraManager &camMgr = world.camera_manager();
 
@@ -68,9 +69,8 @@ void update_spring_arm_cameras(World &world, float dt) noexcept {
                            worldPos.y + worldOffset.y,
                            worldPos.z + worldOffset.z);
 
-    const math::Vec3 localBack(0.0F, 0.0F, 1.0F);
-    const math::Vec3 armDir =
-        math::normalize(math::rotate_vector(localBack, worldRot));
+    const math::Vec3 armDir = math::normalize(
+        math::back(math::facing_rotation(worldRot, worldScale)));
 
     auto *armPtr = world.get_spring_arm_ptr(entity);
     if (armPtr == nullptr) {

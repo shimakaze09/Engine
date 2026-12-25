@@ -1,13 +1,14 @@
 // Verifies on the real render device that a mirrored object is drawn the
 // right way out and casts the shadow its plain twin casts (#1686), a turned
-// one under a mirrored parent while the game plays too (#1687).
+// one under a mirrored parent while the game plays too (#1687), and that a
+// lamp and the camera itself, hung on it, are mirrored with it (#1690).
 //
 // Everything a scene is about hangs under one entity. With that entity's
 // scale at -1 along x the scene is its own mirror image, and as the camera and
-// the lights stand in the plane it is mirrored in, so is the picture: it has
-// to be the plain scene's, read from right to left. A pass that draws a
-// mirrored mesh's wrong sides loses the leaves, which have only one, with
-// their shadows, and shows the insides of the boxes.
+// the lights stand in the plane it is mirrored in, or hang under the entity
+// too, so is the picture: it has to be the plain scene's, read from right to
+// left. A pass that draws a mirrored mesh's wrong sides loses the leaves, which
+// have only one, with their shadows, and shows the insides of the boxes.
 //
 // One of the boxes is mirrored by itself, so every scene draws both kinds of
 // one mesh in one material together. The plain picture is held to show its
@@ -17,6 +18,7 @@
 #include "../gpu_frame_points.h"
 #include "../gpu_scene_fixture.h"
 #include "../lit_ball.h"
+#include "../project_asset.h"
 
 #include "engine/content/asset_identity.h"
 #include "engine/core/simulation_clock.h"
@@ -25,16 +27,11 @@
 #include "engine/math/vec3.h"
 #include "engine/renderer/instance_set.h"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
 #include <string>
-#include <system_error>
 
 namespace {
 
@@ -195,6 +192,44 @@ bool build_spotlit(World &world, Entity root) noexcept {
          look(world, kEye, kTarget);
 }
 
+/// Lit by a lamp that hangs to one side and is turned to shine across.
+bool build_lamplit(World &world, Entity root) noexcept {
+  const Vec3 down(0.0F, -1.0F, 0.0F);
+  Transform at{};
+  at.position = Vec3(-1.6F, 3.4F, 2.2F);
+  at.rotation = engine::math::from_to(
+      down, engine::math::sub(Vec3(0.4F, 0.0F, 0.2F), at.position));
+  engine::runtime::SpotLightComponent light{};
+  light.direction = down;
+  light.intensity = 12.0F;
+  light.radius = 30.0F;
+  light.innerConeAngle = 0.45F;
+  light.outerConeAngle = 0.5F;
+  light.castShadow = true;
+  const Entity lamp = world.create_scene_object(under(world, root, at));
+  return add_things(world, root) && add_sun(world, 0.0F) &&
+         (lamp != kInvalidEntity) &&
+         world.add_spot_light_component(lamp, light) &&
+         look(world, kEye, kTarget);
+}
+
+/// Seen by a camera that hangs to one side and looks across.
+bool build_filmed(World &world, Entity root) noexcept {
+  if (!add_things(world, root) || !add_spot(world) ||
+      !look(world, Vec3(1.5F, 2.4F, 4.6F), kTarget)) {
+    return false;
+  }
+  Entity camera = kInvalidEntity;
+  world.for_each<engine::runtime::CameraComponent>(
+      [&camera](Entity entity,
+                const engine::runtime::CameraComponent &) noexcept {
+        camera = entity;
+      });
+  Transform at{};
+  return world.get_transform(camera, &at) &&
+         world.add_transform(camera, under(world, root, at));
+}
+
 bool build_bulblit(World &world, Entity root) noexcept {
   return add_things(world, root) && add_bulb(world) &&
          look(world, kEye, kTarget);
@@ -269,12 +304,14 @@ struct Scene final {
   std::size_t red; // the pixels its leaves or its decal cover, less a tenth
   const char *off = nullptr; // a console variable to draw it without
 };
-constexpr std::array<Scene, 8> kScenes = {{
+constexpr std::array<Scene, 10> kScenes = {{
     {"sun", "mirrored_sun", &build_sunlit, Shadow::Sun, 22000U},
     {"sun, forward path", "mirrored_forward", &build_sunlit, Shadow::Sun,
      22000U, "r_deferred"},
     {"spot light", "mirrored_spot", &build_spotlit, Shadow::Lamp, 22000U},
     {"point light", "mirrored_point", &build_bulblit, Shadow::Lamp, 22000U},
+    {"carried lamp", "mirrored_lamp", &build_lamplit, Shadow::None, 22000U},
+    {"carried camera", "mirrored_camera", &build_filmed, Shadow::None, 26000U},
     {"scene capture", "mirrored_capture", &build_captured, Shadow::None,
      12000U},
     {"scatter as a set", "mirrored_set", &build_scattered, Shadow::None,
@@ -298,29 +335,19 @@ bool take(engine::EnginePipeline &pipeline, World &world, const Scene &scene,
          engine::tests::capture_presented_frame(pipeline, path.c_str(), out);
 }
 
-/// The pixels of `plain` whose colour is not, but for rounding, that of the one
-/// as far on the other side of `mirrored`.
-std::size_t unlike(const CapturedFrame &plain,
-                   const CapturedFrame &mirrored) noexcept {
-  // Of 255 levels. Where both pictures show the same surface in the same light
-  // they round to within one of each other.
-  constexpr int kMostOff = 8;
-  if ((plain.width != mirrored.width) || (plain.height != mirrored.height)) {
-    return static_cast<std::size_t>(plain.width) * plain.height;
-  }
-  std::size_t count = 0U;
-  for (std::uint32_t y = 0U; y < plain.height; ++y) {
-    for (std::uint32_t x = 0U; x < plain.width; ++x) {
-      int off = 0;
+/// `frame` read from right to left.
+CapturedFrame mirror_image(const CapturedFrame &frame) {
+  CapturedFrame image = frame;
+  for (std::uint32_t y = 0U; y < frame.height; ++y) {
+    for (std::uint32_t x = 0U; x < frame.width; ++x) {
+      const std::size_t row = static_cast<std::size_t>(y) * frame.width;
       for (std::uint32_t c = 0U; c < 3U; ++c) {
-        const int here = plain.channel(x, y, c);
-        const int there = mirrored.channel(plain.width - 1U - x, y, c);
-        off = std::max(off, std::abs(here - there));
+        image.bgra[((row + x) * 4U) + c] =
+            frame.channel(frame.width - 1U - x, y, c);
       }
-      count += (off > kMostOff) ? 1U : 0U;
     }
   }
-  return count;
+  return image;
 }
 
 std::size_t red_pixels(const CapturedFrame &frame) noexcept {
@@ -362,6 +389,9 @@ bool check_scene(engine::EnginePipeline &pipeline, World &world,
   // pixels and shadow texels along edges fall on the other side of theirs. A
   // leaf, a box or a shadow that is missing is thousands of pixels.
   constexpr std::size_t kMostUnlike = 200U;
+  // Of 255 levels. Where both pictures show the same surface in the same light
+  // they round to within one of each other.
+  constexpr int kMostOff = 8;
   constexpr float kMostLight = 0.5F;
   const auto switch_to = [&scene](bool on) noexcept {
     if (scene.off != nullptr) {
@@ -383,7 +413,8 @@ bool check_scene(engine::EnginePipeline &pipeline, World &world,
     return false;
   }
   const std::size_t red = red_pixels(plain);
-  const std::size_t off = unlike(plain, mirrored);
+  const std::size_t off =
+      engine::tests::differing_pixels(plain, mirror_image(mirrored), kMostOff);
   std::printf("%s: %zu red pixels, %.0f%% of the light behind the leaf; %zu "
               "pixels unlike their mirror image\n",
               scene.name, red, static_cast<double>(100.0F * left), off);
@@ -400,25 +431,6 @@ bool check_scene(engine::EnginePipeline &pipeline, World &world,
     return false;
   }
   return true;
-}
-
-bool write_material() {
-  std::error_code ec{};
-  std::filesystem::create_directories("assets/materials", ec);
-  std::ofstream meta(std::string(kRedPath) + ".meta",
-                     std::ios::binary | std::ios::trunc);
-  meta << "{\"schemaVersion\": 1, \"guid\": \"" << kRedGuid << "\"}\n";
-  meta.close();
-  std::ofstream material(kRedPath, std::ios::binary | std::ios::trunc);
-  material << "{\"version\":4,\"albedo\":[0.9,0.04,0.04],\"roughness\":0.9}";
-  material.close();
-  return !ec && !meta.fail() && !material.fail();
-}
-
-void remove_material() {
-  std::error_code ec{};
-  std::filesystem::remove(kRedPath, ec);
-  std::filesystem::remove(std::string(kRedPath) + ".meta", ec);
 }
 
 int body(engine::EnginePipeline &pipeline, World &world) {
@@ -443,12 +455,11 @@ int main() {
   if (!engine::tests::enter_asset_root()) {
     return 1;
   }
-  const bool wrote = write_material();
-  const int result =
-      wrote ? engine::tests::run_gpu_scene_test("mirrored_draw_gpu", &body) : 8;
-  if (!wrote) {
+  const engine::tests::ProjectAsset red(
+      kRedPath, kRedGuid, engine::tests::plain_material_text(kRed));
+  if (!red.written()) {
     std::fprintf(stderr, "FAIL: the material could not be written\n");
+    return 8;
   }
-  remove_material();
-  return result;
+  return engine::tests::run_gpu_scene_test("mirrored_draw_gpu", &body);
 }

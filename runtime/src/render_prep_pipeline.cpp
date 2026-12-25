@@ -450,8 +450,8 @@ renderer::DrawCommand foliage_draw(const FoliagePatchComponent &foliage,
 
 /// Submits each instance of `foliage`, on the default render layer and
 /// casting shadows, that a pass wants: its LOD's mesh under the instance's
-/// offset and scale in the patch's transform, culled by bounds the wind
-/// sway can reach.
+/// offset and scale in the matrix the patch is drawn with, culled by bounds
+/// the wind sway can reach.
 void emit_foliage_draws(const RenderPrepChunkJobData &jobData,
                         renderer::CommandBufferBuilder &localBuffer,
                         Entity entity, const WorldTransform &transform,
@@ -464,6 +464,8 @@ void emit_foliage_draws(const RenderPrepChunkJobData &jobData,
         static_cast<std::uint32_t>(FoliagePatchComponent::kMaxInstances);
   }
 
+  const math::Mat4 patch = interpolated_world_matrix(
+      *jobData.world, entity, transform, jobData.interpolationAlpha);
   for (std::uint32_t instanceIndex = 0U; instanceIndex < instanceCount;
        ++instanceIndex) {
     const FoliageInstance &instance = foliage.instances[instanceIndex];
@@ -484,7 +486,7 @@ void emit_foliage_draws(const RenderPrepChunkJobData &jobData,
     const math::Mat4 instanceLocal =
         math::compose_trs(instance.offset, math::Quat(),
                           math::Vec3(safeScale, safeScale, safeScale));
-    const math::Mat4 model = math::mul(transform.matrix, instanceLocal);
+    const math::Mat4 model = math::mul(patch, instanceLocal);
     // Foliage is on the default render layer and casts shadows.
     DrawBounds draw{};
     renderer::draw_world_bounds(model, mesh->boundsCenter,
