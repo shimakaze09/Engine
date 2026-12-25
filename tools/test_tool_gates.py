@@ -1386,6 +1386,20 @@ def write_comment_fixture(root, rel, body):
     return root
 
 
+def test_source_comment_prefixes():
+    """A shell script opens with the shell's comment, and a bgfx shader
+    include, which has the same extension, with the shader language's."""
+    spec = importlib.util.spec_from_file_location(
+        "check_source_comments", TOOLS / "check_source_comments.py")
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    for path, prefix in ((".github/scripts/deps.sh", "#"),
+                         ("engine_assets/shaders/bgfx/surface.sh", "//"),
+                         ("tests/gpu_shaders/raster_scene.sh", "//")):
+        check(prefix in gate.comment_prefixes(Path(path)),
+              f"source comments: {path} opens with {prefix}")
+
+
 def test_comment_quality_gate():
     """The comment gate must flag every objective class — filler, doc
     comments attached to the wrong line, commented-out code, untracked
@@ -2664,6 +2678,7 @@ def main():
     test_dependency_pin_gate()
     test_content_attributes_gate()
     test_test_timing_gate()
+    test_source_comment_prefixes()
     test_comment_quality_gate()
     test_error_handling_gate()
     test_portable_fopen_gate()

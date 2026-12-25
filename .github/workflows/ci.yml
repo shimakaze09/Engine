@@ -227,13 +227,14 @@ jobs:
       # ---- Metal on the macOS runner's paravirtual Apple GPU, which draws
       # real frames. The whole gpu tier moves here once it passes on Metal
       # (#1297 holds what does not); until then this runs the suites that
-      # caught Metal's own defects. Release only, the macOS lane that cooks
-      # the metal profile.
+      # caught Metal's own defects, and the small-triangle probe, whose
+      # decision (0032) is about every backend. Release only, the macOS lane
+      # that cooks the metal profile.
       - name: Test Metal regressions on the runner's GPU
         if: matrix.os == 'macos-15' && matrix.config == 'Release'
         env:
           ENGINE_CVAR_r_bgfx_renderer: metal
-        run: ctest --test-dir build --output-on-failure --timeout 600 -R "^engine_integration_texture_system_bootstrap$"
+        run: ctest --test-dir build --output-on-failure --timeout 600 -R "^engine_integration_(texture_system_bootstrap|small_triangles_gpu)$"
 
       # ---- The frame the windowed coin_run play ended on, as the player
       # saw it: the test asserts only that it is a rendered picture, so a

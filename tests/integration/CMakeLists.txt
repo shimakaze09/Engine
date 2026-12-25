@@ -484,6 +484,27 @@ if(TARGET bgfx_shader_cook)
     set_tests_properties(engine_integration_storage_words_gpu PROPERTIES
         SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+    # Small triangles rasterized by a dispatch with 32-bit atomics, against
+    # the same arithmetic on the CPU and the hardware's own rasterizer.
+    engine_add_test_executable(engine_integration_small_triangles_gpu
+        SOURCES
+        small_triangles_gpu_test.cpp
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/renderer/src
+        PRIVATE_DEPS
+        engine_runtime
+        engine_renderer
+        engine_content
+        LABELS
+        gpu;integration
+    )
+    target_compile_definitions(engine_integration_small_triangles_gpu PRIVATE
+        ENGINE_TEST_SHADER_DIR="${_engine_test_shader_dir}")
+    add_dependencies(engine_integration_small_triangles_gpu
+        engine_test_shader_cook)
+    set_tests_properties(engine_integration_small_triangles_gpu PROPERTIES
+        SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
     # A dispatch culling a GPU instance set into one draw per instance,
     # drawn with the set as the instance stream.
     engine_add_test_executable(engine_integration_instances_indirect_gpu
