@@ -244,6 +244,19 @@ inline bool same_basis(const Mat4 &lhs, const Mat4 &rhs) noexcept {
   return same;
 }
 
+/// The rotation from the way `from` turns an object to the way `to` turns it,
+/// its model matrices a moment apart. None where both have the same basis, or
+/// where one is flattened and has no rotation.
+inline Quat turn_between(const Mat4 &from, const Mat4 &to) noexcept {
+  Quat turnFrom{};
+  Quat turnTo{};
+  if (same_basis(from, to) || !basis_rotation(from, &turnFrom) ||
+      !basis_rotation(to, &turnTo)) {
+    return Quat();
+  }
+  return normalize(mul(turnTo, conjugate(turnFrom)));
+}
+
 /// An object's model matrix `alpha`, 0 to 1, of the way from `from` to `to`,
 /// its matrices a moment apart: `from` and `to` themselves at the ends, to
 /// within float rounding, whatever a stretched or mirrored parent made of

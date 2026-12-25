@@ -11,6 +11,7 @@
 #include "engine/math/mat4.h"
 #include "engine/math/vec3.h"
 #include "engine/physics/collider.h"
+#include "engine/runtime/interpolated_transform.h"
 #include "engine/runtime/physics_bridge.h"
 
 namespace engine::editor {
@@ -220,8 +221,8 @@ void emit_shape(const runtime::Collider &collider,
 
 } // namespace
 
-void draw_collider_gizmo(const runtime::World &world,
-                         runtime::Entity entity) noexcept {
+void draw_collider_gizmo(const runtime::World &world, runtime::Entity entity,
+                         float alpha) noexcept {
   const runtime::Collider *collider = world.get_collider_ptr(entity);
   const runtime::WorldTransform *worldTransform =
       world.get_world_transform_read_ptr(entity);
@@ -229,8 +230,11 @@ void draw_collider_gizmo(const runtime::World &world,
     return;
   }
   physics::ColliderWorldGeometry geometry{};
-  if (runtime::collider_world_geometry(world, entity, *collider,
-                                       worldTransform->matrix, &geometry)) {
+  if (runtime::collider_world_geometry(
+          world, entity, *collider,
+          runtime::interpolated_world_matrix(world, entity, *worldTransform,
+                                             alpha),
+          &geometry)) {
     emit_shape(*collider, geometry);
   }
 }

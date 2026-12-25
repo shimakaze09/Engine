@@ -228,8 +228,8 @@
   },
   "editor/src/editor_panels_viewport.cpp": {
    "draw_scene_viewport_panel": {
-    "cognitive": [57],
-    "lines": [196]
+    "cognitive": [49],
+    "lines": [179]
    }
   },
   "editor/src/editor_project_files.cpp": {
@@ -888,11 +888,6 @@
    "register_engine_subsystem_services": {
     "lines": [139],
     "parameters": [7]
-   }
-  },
-  "runtime/src/spring_arm_update.cpp": {
-   "update_spring_arm_cameras": {
-    "lines": [78]
    }
   },
   "runtime/src/world.cpp": {

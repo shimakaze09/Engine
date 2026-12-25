@@ -336,6 +336,9 @@ struct EditorSession final {
   bool sceneViewShown = false;
   int sceneViewPixelWidth = 0;
   int sceneViewPixelHeight = 0;
+  // How far through the last fixed step the Scene image on screen shows the
+  // World, which what is drawn over it and picked in it goes by.
+  float sceneViewAlpha = 1.0F;
   // The Game panel: whether it was shown, focused and hovered last frame
   // (game input follows focus), and its image's screen rect, where the
   // in-game overlays anchor.

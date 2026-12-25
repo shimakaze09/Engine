@@ -1,111 +1,63 @@
-// Implements spring arm update behavior for the Engine runtime world.
+// Holds each authored third-person rig's camera behind its pivot: brings the
+// arm in before what stands in its way, eases it back out, and publishes the
+// view from its end into the World's CameraManager.
 
 #include "engine/runtime/spring_arm_update.h"
 
-#include <cmath>
-
-#include "engine/core/logging.h"
+#include "camera_view.h"
 #include "engine/math/interpolation.h"
-#include "engine/math/quat.h"
-#include "engine/math/transform.h"
-#include "engine/math/vec3.h"
-#include "engine/physics/physics_query.h"
-#include "engine/runtime/camera_component_update.h"
 #include "engine/runtime/camera_manager.h"
-#include "engine/runtime/physics_bridge.h"
 #include "engine/runtime/world.h"
 
 namespace engine::runtime {
 
-/// Advances spring-arm cameras. The pivot composes the hierarchy world
-/// transform with the entity-local offset (scaled, then rotated, matching
-/// T*R*S child composition; falls back to the local transform when no world
-/// transform exists). The camera trails along the entity's +Z axis, mirrored
-/// with the entity (math::facing_rotation). When collision is enabled, a sphere
-/// sweep from the pivot (skipping the owning entity and its compound body)
-/// clamps the arm to the first hit so the camera never lags through geometry;
-/// lag smoothing still governs how the arm extends back toward the authored
-/// length. The arm places the active CameraComponent on the same entity, which
-/// supplies the lens (fov/near/far), priority and blend speed -- the authored
-/// third-person rig. Without an active Camera on the entity the arm publishes
-/// nothing: only a Camera renders the game.
+namespace {
+
+/// The arm's length `dt` seconds on. It comes in at once before what stands
+/// in the way, so the camera never lags through geometry, and otherwise
+/// closes the same share of the gap per second whatever the step is.
+float length_after(const SpringArmComponent &arm, float resting,
+                   float dt) noexcept {
+  if (!(arm.currentLength >= 0.0F)) {
+    return resting;
+  }
+  const float eased =
+      math::exp_decay(arm.currentLength, resting, arm.lagSpeed, dt);
+  const bool blocked = resting < arm.armLength;
+  return (blocked && (resting < eased)) ? resting : eased;
+}
+
+} // namespace
+
+/// The arm places the active CameraComponent on the same entity, which
+/// supplies the lens (fov/near/far), priority and blend speed -- the
+/// authored third-person rig. Without an active Camera on the entity the arm
+/// publishes nothing: only a Camera renders the game.
 void update_spring_arm_cameras(World &world, float dt) noexcept {
-  CameraManager &camMgr = world.camera_manager();
+  CameraManager &cameras = world.camera_manager();
 
   world.for_each<SpringArmComponent>([&](core::Entity entity,
-                                         const SpringArmComponent &arm) {
-    // A spring arm places the entity's Camera; with no active Camera on
-    // the entity it renders nothing, as only a Camera renders the game.
-    const CameraComponent *camComp = world.get_camera_component_ptr(entity);
-    if ((camComp == nullptr) || !camComp->active) {
-      static_cast<void>(camMgr.pop_camera(entity));
+                                         const SpringArmComponent &) {
+    SpringArmComponent *arm = world.get_spring_arm_ptr(entity);
+    if (arm == nullptr) {
       return;
     }
-    math::Vec3 worldPos{};
-    math::Quat worldRot{};
-    math::Vec3 worldScale(1.0F, 1.0F, 1.0F);
-    const WorldTransform *worldTransform =
-        world.get_world_transform_read_ptr(entity);
-    if (worldTransform != nullptr) {
-      worldPos = worldTransform->position;
-      worldRot = worldTransform->rotation;
-      worldScale = worldTransform->scale;
-    } else {
-      math::Transform transform{};
-      if (!world.get_transform(entity, &transform)) {
-        return;
-      }
-      worldPos = transform.position;
-      worldRot = transform.rotation;
-      worldScale = transform.scale;
-    }
-
-    const math::Vec3 scaledOffset(arm.offset.x * worldScale.x,
-                                  arm.offset.y * worldScale.y,
-                                  arm.offset.z * worldScale.z);
-    const math::Vec3 worldOffset =
-        math::rotate_vector(scaledOffset, worldRot);
-    const math::Vec3 pivot(worldPos.x + worldOffset.x,
-                           worldPos.y + worldOffset.y,
-                           worldPos.z + worldOffset.z);
-
-    const math::Vec3 armDir = math::normalize(
-        math::back(math::facing_rotation(worldRot, worldScale)));
-
-    auto *armPtr = world.get_spring_arm_ptr(entity);
-    if (armPtr == nullptr) {
+    const CameraComponent *camera = world.get_camera_component_ptr(entity);
+    if ((camera == nullptr) || !camera->active) {
+      static_cast<void>(cameras.pop_camera(entity));
+      arm->currentLength = math::kSpringArmNotPlaced;
       return;
     }
-
-    float desiredLen = arm.armLength;
-    bool clipped = false;
-    if (arm.collisionEnabled && (desiredLen > 0.0F)) {
-      physics::SweepHit hit{};
-      if (sweep_sphere(world, pivot, arm.collisionRadius, armDir, desiredLen,
-                       &hit, 0xFFFFFFFFU, entity) &&
-          (hit.distance < desiredLen)) {
-        desiredLen = hit.distance;
-        clipped = true;
-      }
+    ArmLine line{};
+    if (!arm_line_of(world, entity, *arm, &line)) {
+      return;
     }
-
-    // An exponential approach, so the arm closes the same share of the gap
-    // per second whatever the fixed step is.
-    float nextLength = math::exp_decay(armPtr->currentLength, desiredLen,
-                                       arm.lagSpeed, dt);
-    if (clipped && (desiredLen < nextLength)) {
-      nextLength = desiredLen;
-    }
-    armPtr->currentLength = nextLength;
-
-    const float len = armPtr->currentLength;
-    const math::Vec3 camPos(pivot.x + armDir.x * len, pivot.y + armDir.y * len,
-                            pivot.z + armDir.z * len);
-
-    camMgr.push_camera(
+    arm->currentLength =
+        length_after(*arm, resting_length(world, entity, *arm, line), dt);
+    static_cast<void>(cameras.push_camera(
         entity,
-        camera_entry_of(*camComp, camPos, pivot, math::Vec3(0.0F, 1.0F, 0.0F)),
-        camComp->priority);
+        camera_entry_of(*camera, view_along_arm(line, arm->currentLength)),
+        camera->priority));
   });
 }
 

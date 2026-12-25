@@ -13,7 +13,7 @@
 #include "engine/math/mat4.h"
 #include "engine/math/quat.h"
 #include "engine/math/vec3.h"
-#include "interpolated_transform.h"
+#include "engine/runtime/interpolated_transform.h"
 
 namespace engine::runtime {
 

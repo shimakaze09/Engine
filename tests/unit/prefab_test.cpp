@@ -384,7 +384,8 @@ int verify_collider_prefab_round_trip() {
 }
 
 /// EXPECTATION: a SpringArmComponent survives the prefab round trip with
-/// every field intact (regression: prefabs silently dropped spring arms).
+/// every setting intact (regression: prefabs silently dropped spring arms),
+/// and without the length its arm had come to, which is run state (#1699).
 int verify_spring_arm_prefab_round_trip() {
   using namespace engine::runtime;
 
@@ -415,8 +416,8 @@ int verify_spring_arm_prefab_round_trip() {
     return 94;
   }
   SpringArmComponent loaded{};
-  if (!world->get_spring_arm(spawned, &loaded) ||
-      (loaded.armLength != 4.5F) || (loaded.currentLength != 3.25F) ||
+  if (!world->get_spring_arm(spawned, &loaded) || (loaded.armLength != 4.5F) ||
+      (loaded.currentLength != engine::math::kSpringArmNotPlaced) ||
       (loaded.offset.x != 0.5F) || (loaded.offset.y != 1.5F) ||
       (loaded.offset.z != -0.75F) || (loaded.lagSpeed != 7.0F) ||
       (loaded.collisionRadius != 0.35F) || !loaded.collisionEnabled) {

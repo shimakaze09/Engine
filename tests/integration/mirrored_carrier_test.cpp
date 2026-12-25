@@ -177,7 +177,7 @@ void check_views(rt::World &world, rt::Entity object,
                                                   drawn->target, drawn->up),
                 "the camera looks the way its model points");
   engine::renderer::CameraState shown{};
-  g_tests.check(rt::camera_component_pose(world, object, &shown) &&
+  g_tests.check(rt::camera_component_pose(world, object, 1.0F, &shown) &&
                     looks_along(matrix, shown.position, shown.target, shown.up),
                 "the camera's gizmo shows that view");
   engine::renderer::SceneCaptureRequest capture{};
@@ -186,7 +186,7 @@ void check_views(rt::World &world, rt::Entity object,
           looks_along(matrix, capture.camera.position, capture.camera.target,
                       capture.camera.up),
       "the scene capture looks the way its model points");
-  const rt::LightPose light = rt::light_world_pose(world, object, kAim);
+  const rt::LightPose light = rt::light_world_pose(world, object, kAim, 1.0F);
   g_tests.check(near(light.position, math::transform_point(matrix, Vec3())) &&
                     near(math::normalize(light.direction), on(matrix, kAim)),
                 "the light shines the way its model points");
@@ -260,7 +260,8 @@ void check_stretched_parent() noexcept {
   world->end_frame_phase();
   engine::renderer::CameraState view{};
   const Vec3 down(0.0F, -std::sin(0.5F), -std::cos(0.5F));
-  g_tests.check(added && rt::camera_component_pose(*world, object, &view) &&
+  g_tests.check(added &&
+                    rt::camera_component_pose(*world, object, 1.0F, &view) &&
                     near(math::sub(view.target, view.position), down),
                 "a stretched parent leaves the angle of a view alone");
 }

@@ -91,9 +91,10 @@ static_cast<void>(desc);
 // read_nav_mesh_surface_component.
 REFLECT_END()
 
+// Only the authored settings: currentLength is where the last update left
+// the arm, found again by the next one.
 REFLECT_TYPE(engine::runtime::SpringArmComponent)
 REFLECT_FIELD(armLength, Float)
-REFLECT_FIELD(currentLength, Float)
 REFLECT_FIELD(offset, Vec3)
 REFLECT_FIELD(lagSpeed, Float)
 REFLECT_FIELD(collisionRadius, Float)

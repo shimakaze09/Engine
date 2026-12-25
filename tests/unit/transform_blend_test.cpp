@@ -4,8 +4,9 @@
 // that turns under a stretched parent, one that only moves, and one that
 // flips, shrinks away or flattens. What the blend asks of a matrix is pinned
 // beside it: how far its axes are from square, and whether it mirrors; so is
-// where a direction on the object points, a lamp's or a capture's, and how a
-// thing below a mirrored parent is turned and which way a view from it looks.
+// where a direction on the object points, a lamp's or a capture's, how a thing
+// below a mirrored parent is turned and which way a view from it looks, and the
+// turn an object makes from one matrix to the other.
 
 #include "../test_harness.h"
 #include "engine/math/transform.h"
@@ -409,6 +410,39 @@ void check_axis_cosines() noexcept {
                 "leaning axes are not square ones");
 }
 
+/// EXPECTATION: whatever its shape, an object has made the turn that takes the
+/// one matrix to the other, wherever it went meanwhile; none when its basis is
+/// the same, and none to or from a flattened one, which is not turned any way.
+void check_turns_between() noexcept {
+  const Mat4 before = turned(Vec3(0.0F, 1.0F, 1.0F), 35.0F);
+  const Mat4 turn = turned(Vec3(1.0F, 2.0F, 3.0F), 50.0F);
+  const Vec3 axes[] = {Vec3(1.0F, 0.0F, 0.0F), Vec3(0.0F, 1.0F, 0.0F),
+                       Vec3(0.0F, 0.0F, 1.0F)};
+  for (std::size_t shape = 0U; shape < kShapes; ++shape) {
+    const Mat4 basis = math::mul(before, shapes()[shape].basis);
+    const Mat4 from = at(basis, Vec3(1.0F, 2.0F, 3.0F));
+    const Quat made = math::turn_between(
+        from, at(math::mul(turn, basis), Vec3(-4.0F, 0.0F, 9.0F)));
+    bool alike = true;
+    for (const Vec3 &axis : axes) {
+      alike = alike &&
+              (math::length(math::sub(math::rotate_vector(axis, made),
+                                      math::transform_vector(turn, axis))) <=
+               kRounding);
+    }
+    g_tests.check(alike, shapes()[shape].name);
+    const Quat none =
+        math::turn_between(from, at(basis, Vec3(7.0F, 8.0F, 9.0F)));
+    g_tests.check((none.x == 0.0F) && (none.y == 0.0F) && (none.z == 0.0F) &&
+                      (none.w == 1.0F),
+                  "what only moves has not turned");
+  }
+  const Mat4 flat = scaled(1.0F, 0.0F, 1.0F);
+  g_tests.check((math::turn_between(flat, turn).w == 1.0F) &&
+                    (math::turn_between(turn, flat).w == 1.0F),
+                "nor what is flat before or after");
+}
+
 } // namespace
 
 int main() {
@@ -425,5 +459,6 @@ int main() {
   check_mirrored_children();
   check_plain_children();
   check_axis_cosines();
+  check_turns_between();
   return g_tests.finish("transform_blend");
 }

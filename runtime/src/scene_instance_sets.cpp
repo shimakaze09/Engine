@@ -10,8 +10,8 @@
 #include "engine/core/hash.h"
 #include "engine/math/transform.h"
 #include "engine/renderer/render_device.h"
+#include "engine/runtime/interpolated_transform.h"
 #include "engine/runtime/mesh_scatter.h"
-#include "interpolated_transform.h"
 
 namespace engine::runtime {
 

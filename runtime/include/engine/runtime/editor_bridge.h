@@ -46,7 +46,12 @@ enum class AgentSceneOpen : std::uint8_t {
 struct EditorBridge final {
   bool (*initialize)() noexcept = nullptr;
   void (*shutdown)() noexcept = nullptr;
-  void (*new_frame)() noexcept = nullptr;
+  // Begins the editor's frame once the frame's scene is collected and
+  // before its views are drawn: the debug lines it queues are this frame's,
+  // those `render` queues the next one's. `interpolationAlpha` is how far
+  // through the last fixed step the views show the World
+  // (interpolated_world_matrix): 1, its end, while nothing plays.
+  void (*new_frame)(float interpolationAlpha) noexcept = nullptr;
   void (*render)(float frameMs, float utilizationPct) noexcept = nullptr;
   // Every polled platform event, before gameplay input sees it. The
   // editor hands event.native to its ImGui SDL3 backend.

@@ -102,7 +102,6 @@ int lua_engine_add_spring_arm(lua_State *state) noexcept {
   }
   runtime::SpringArmComponent arm{};
   arm.armLength = static_cast<float>(luaL_checknumber(state, 2));
-  arm.currentLength = arm.armLength;
   int arg = 3;
   if (!read_vec3_arg(state, &arg, &arm.offset)) {
     return luaL_argerror(state, 3, "an offset: a vec3 or three numbers");
@@ -119,7 +118,8 @@ int lua_engine_add_spring_arm(lua_State *state) noexcept {
 }
 
 // Engine.get_spring_arm(entityIndex) -> armLength, currentLength, offX, offY,
-// offZ, lagSpeed | nil
+// offZ, lagSpeed | nil. An arm that stands nowhere yet gives its armLength
+// for both lengths.
 int lua_engine_get_spring_arm(lua_State *state) noexcept {
   if (!runtime_bound()) {
     lua_pushnil(state);
@@ -135,8 +135,10 @@ int lua_engine_get_spring_arm(lua_State *state) noexcept {
     lua_pushnil(state);
     return 1;
   }
+  const bool placed = arm.currentLength >= 0.0F;
   lua_pushnumber(state, static_cast<double>(arm.armLength));
-  lua_pushnumber(state, static_cast<double>(arm.currentLength));
+  lua_pushnumber(
+      state, static_cast<double>(placed ? arm.currentLength : arm.armLength));
   lua_pushnumber(state, static_cast<double>(arm.offset.x));
   lua_pushnumber(state, static_cast<double>(arm.offset.y));
   lua_pushnumber(state, static_cast<double>(arm.offset.z));

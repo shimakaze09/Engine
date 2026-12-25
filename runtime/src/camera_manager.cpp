@@ -218,52 +218,63 @@ void CameraManager::evaluate(float dt, CameraEntry *outCamera) noexcept {
   if (best == nullptr) {
     // Nothing is live, so the next camera has nothing to blend from: it
     // cuts in, as a first camera does.
-    m_hasEvaluated = false;
+    cut();
     write_current(math::Vec3(0.0F, 0.0F, 0.0F), outCamera);
     return;
   }
 
+  advance_weights(*best, dt);
+  approach(*best, dt);
+  m_currentProjection = best->projection;
+  m_currentCullingMask = best->cullingMask;
+  m_currentOverlayMask = best->overlayMask;
+  m_hasEvaluated = true;
+
+  write_current(advance_shakes(dt), outCamera);
+}
+
+void CameraManager::cut() noexcept { m_hasEvaluated = false; }
+
+void CameraManager::advance_weights(const CameraEntry &live,
+                                    float dt) noexcept {
   for (auto &cam : m_cameras) {
     if (!cam.active) {
       continue;
     }
-    if (&cam == best) {
-      // A camera that cuts in is fully live at once; with no time passing
-      // (stopped, paused) a blend from zero would otherwise never start.
-      cam.blendWeight = m_hasEvaluated
-                            ? clamp01(cam.blendWeight + cam.blendSpeed * dt)
-                            : 1.0F;
+    const bool isLive = &cam == &live;
+    if (!m_hasEvaluated) {
+      cam.blendWeight = isLive ? 1.0F : 0.0F;
     } else {
-      cam.blendWeight = clamp01(cam.blendWeight - cam.blendSpeed * dt);
+      const float share = cam.blendSpeed * dt;
+      cam.blendWeight = clamp01(cam.blendWeight + (isLive ? share : -share));
     }
   }
+}
 
-  const float t = clamp01(best->blendWeight);
-
-  if (!m_hasEvaluated) {
-    m_currentPosition = best->position;
-    m_currentTarget = best->target;
-    m_currentUp = best->up;
-    m_currentFov = best->fovRadians;
-    m_currentNear = best->nearPlane;
-    m_currentFar = best->farPlane;
-    m_currentOrthoSize = best->orthographicSize;
-    m_hasEvaluated = true;
-  } else {
-    m_currentPosition = math::lerp(m_currentPosition, best->position, t);
-    m_currentTarget = math::lerp(m_currentTarget, best->target, t);
-    m_currentUp = math::lerp(m_currentUp, best->up, t);
-    m_currentFov = math::lerp(m_currentFov, best->fovRadians, t);
-    m_currentNear = math::lerp(m_currentNear, best->nearPlane, t);
-    m_currentFar = math::lerp(m_currentFar, best->farPlane, t);
-    m_currentOrthoSize =
-        math::lerp(m_currentOrthoSize, best->orthographicSize, t);
+void CameraManager::approach(const CameraEntry &live, float dt) noexcept {
+  // Each call moves the pose by the weight again, so a call in which no
+  // time passed would carry a hand-over on while the game stands still.
+  if ((live.blendWeight < 1.0F) && !(dt > 0.0F)) {
+    return;
   }
-  m_currentProjection = best->projection;
-  m_currentCullingMask = best->cullingMask;
-  m_currentOverlayMask = best->overlayMask;
-
-  write_current(advance_shakes(dt), outCamera);
+  if (!m_hasEvaluated) {
+    m_currentPosition = live.position;
+    m_currentTarget = live.target;
+    m_currentUp = live.up;
+    m_currentFov = live.fovRadians;
+    m_currentNear = live.nearPlane;
+    m_currentFar = live.farPlane;
+    m_currentOrthoSize = live.orthographicSize;
+    return;
+  }
+  const float t = live.blendWeight;
+  m_currentPosition = math::lerp(m_currentPosition, live.position, t);
+  m_currentTarget = math::lerp(m_currentTarget, live.target, t);
+  m_currentUp = math::lerp(m_currentUp, live.up, t);
+  m_currentFov = math::lerp(m_currentFov, live.fovRadians, t);
+  m_currentNear = math::lerp(m_currentNear, live.nearPlane, t);
+  m_currentFar = math::lerp(m_currentFar, live.farPlane, t);
+  m_currentOrthoSize = math::lerp(m_currentOrthoSize, live.orthographicSize, t);
 }
 
 math::Vec3 CameraManager::advance_shakes(float dt) noexcept {

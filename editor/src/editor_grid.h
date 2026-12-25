@@ -3,8 +3,9 @@
 // target, their spacing a power of ten that follows the zoom so a cell
 // always spans a similar share of the view, as the Unity, Unreal and
 // Godot scene grids do. The builder is a pure
-// function; the Scene panel queues its lines as depth-tested debug lines,
-// so geometry hides the grid and the Game view never shows it.
+// function; the Scene view's marks (editor_scene_marks.h) queue its lines as
+// depth-tested debug lines, so geometry hides the grid and the Game view never
+// shows it.
 
 #pragma once
 

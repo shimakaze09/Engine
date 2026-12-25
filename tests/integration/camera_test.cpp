@@ -1011,7 +1011,7 @@ bool test_camera_component_pose_query_matches_manager_push() noexcept {
   world->end_frame_phase();
 
   renderer::CameraState pose{};
-  if (!camera_component_pose(*world, entity, &pose)) {
+  if (!camera_component_pose(*world, entity, 1.0F, &pose)) {
     return false;
   }
 
@@ -1034,7 +1034,7 @@ bool test_camera_component_pose_query_matches_manager_push() noexcept {
 
   const Entity bare = world->create_entity();
   renderer::CameraState unused{};
-  return !camera_component_pose(*world, bare, &unused);
+  return !camera_component_pose(*world, bare, 1.0F, &unused);
 }
 
 /// Scene save/load round-trips a CameraComponent through the production

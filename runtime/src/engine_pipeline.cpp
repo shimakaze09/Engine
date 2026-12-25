@@ -1331,16 +1331,16 @@ void EnginePipeline::Impl::stage_camera() noexcept {
   world->begin_transform_phase();
 
   // Stopped, an editor with its own Scene view leaves the Game view to
-  // the scene's cameras, evaluated with no time passing, so the Game view
-  // shows what play will start from. Without one the editor owns the only
-  // view and nothing is evaluated. Paused, the game camera still follows
-  // edits, evaluated with no time passing below.
+  // the scene's cameras: each frame shows them at rest, as play will start
+  // from them, whatever an edit has just changed. Without one the editor
+  // owns the only view and nothing is evaluated.
   if (!isPlaying && !isPaused) {
     // Every stopped frame: the scene's Camera components publish only
     // through this evaluation, so gating it on a camera already being
     // published would keep a freshly loaded scene's camera from ever
     // showing until play.
     if (editor_has_scene_view()) {
+      runtime::cut_cameras(*world);
       evaluate_cameras_for_step(0.0F);
     }
     return;
@@ -1367,8 +1367,8 @@ void EnginePipeline::Impl::stage_camera() noexcept {
   // composed. A frame that ran no step only lets the render alpha carry the
   // view between the two samples, as it carries every entity: evaluating
   // would hold the camera still while the world moved on under it. Without a
-  // valid pair to carry, or paused, where an edit to a camera has to show at
-  // once, it evaluates with no time passing.
+  // valid pair to carry, or paused, where an edit to the live camera has to
+  // show at once, it evaluates with no time passing, which holds a blend.
   // A Camera appearing or going is published on its own frame, step or
   // none, with no pair carried across (one side presents no camera): a wait
   // for the next step left the Game view black at an uncapped frame rate.
@@ -1697,7 +1697,7 @@ void EnginePipeline::Impl::stage_render() noexcept {
 
   place_audio_listener();
   if ((bridge != nullptr) && (bridge->new_frame != nullptr)) {
-    bridge->new_frame();
+    bridge->new_frame(static_cast<float>(clock.renderAlpha));
   }
 
   renderer::set_scene_capture_requests(frameCaptureRequests.data(),

@@ -900,11 +900,13 @@ namespace {
 /// Keys earlier formats wrote that this build drops on purpose, matched
 /// against the end of a member's path. ReflectionProbeComponent's
 /// needsBake was a runtime dirty flag and brdfLutResolution a renderer
-/// constant; neither is authored state, so old scenes carrying them load
+/// constant, and SpringArmComponent's currentLength is where the arm last
+/// stood; none is authored state, so old scenes carrying them load
 /// silently.
 constexpr const char *kRetiredKeyPaths[] = {
     "components.ReflectionProbeComponent.needsBake",
     "components.ReflectionProbeComponent.brdfLutResolution",
+    "components.SpringArmComponent.currentLength",
 };
 
 constexpr std::size_t kUnreadKeysLogged = 32U;

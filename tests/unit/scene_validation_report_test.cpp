@@ -177,6 +177,21 @@ int main() {
     ctx.check(load(*world, retired, &report) && engine::tests::is_clean(report),
               "the retired probe fields load without a finding");
 
+    // Scenes saved while the arm's running length was one of its fields.
+    const std::string retiredArm =
+        "{\"version\":6,\"entities\":[{\"persistentId\":19,\"components\":{"
+        "\"SpringArmComponent\":{\"armLength\":4.5,\"currentLength\":"
+        "2.15}}}]}";
+    rt::SpringArmComponent arm{};
+    ctx.check(load(*world, retiredArm, &report) &&
+                  engine::tests::is_clean(report) &&
+                  world->get_spring_arm(
+                      world->find_entity_by_persistent_id(19U), &arm) &&
+                  (arm.armLength == 4.5F) &&
+                  (arm.currentLength == engine::math::kSpringArmNotPlaced),
+              "the retired arm length loads without a finding, and is not "
+              "taken for where the arm stands");
+
     const std::string authored =
         "{\"version\":6,\"gravity\":[0,-9.81,0],\"entities\":["
         "{\"persistentId\":20,\"components\":{\"name\":\"Crate\","

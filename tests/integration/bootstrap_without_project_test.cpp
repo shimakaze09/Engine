@@ -80,7 +80,7 @@ WorldSeen g_seen{};
 void capture_world(engine::runtime::World *world) noexcept { g_world = world; }
 
 /// Looks at the world once a frame has begun.
-void inspect_world() noexcept {
+void inspect_world(float) noexcept {
   if ((g_world == nullptr) || g_seen.seen) {
     return;
   }

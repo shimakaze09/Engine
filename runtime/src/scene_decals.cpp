@@ -7,7 +7,7 @@
 
 #include "engine/math/transform.h"
 #include "engine/renderer/material.h"
-#include "interpolated_transform.h"
+#include "engine/runtime/interpolated_transform.h"
 
 namespace engine::runtime {
 

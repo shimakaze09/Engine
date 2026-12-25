@@ -29,8 +29,9 @@ AudioSourceGizmoRadii
 audio_source_gizmo_radii(const runtime::AudioSourceComponent &source) noexcept;
 
 /// Queues, as this frame's debug shapes, the gizmo of `entity`'s Audio
-/// Source about its world position; nothing when it has none.
+/// Source about where its mesh is drawn `alpha` of the way through the last
+/// fixed step; nothing when it has none.
 void draw_audio_source_gizmo(const runtime::World &world,
-                             runtime::Entity entity) noexcept;
+                             runtime::Entity entity, float alpha) noexcept;
 
 } // namespace engine::editor

@@ -64,7 +64,7 @@ inline bool scene_view(engine::renderer::RenderViewDesc *outView) noexcept {
 /// calls EditorBridge::new_frame and ::render. Null draws none.
 inline void (*g_overlayNewFrame)() noexcept = nullptr;
 inline void (*g_overlayRender)() noexcept = nullptr;
-inline void overlay_new_frame() noexcept {
+inline void overlay_new_frame(float) noexcept {
   if (g_overlayNewFrame != nullptr) {
     g_overlayNewFrame();
   }

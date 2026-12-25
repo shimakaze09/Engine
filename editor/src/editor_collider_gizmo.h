@@ -9,9 +9,10 @@
 namespace engine::editor {
 
 /// Queues, as this frame's depth-tested debug lines, the wireframe of the
-/// collider on `entity`; nothing when it has no collider, no world
-/// transform, or geometry that cannot be built.
-void draw_collider_gizmo(const runtime::World &world,
-                         runtime::Entity entity) noexcept;
+/// collider on `entity` where its mesh is drawn `alpha` of the way through
+/// the last fixed step; nothing when it has no collider, no world transform,
+/// or geometry that cannot be built.
+void draw_collider_gizmo(const runtime::World &world, runtime::Entity entity,
+                         float alpha) noexcept;
 
 } // namespace engine::editor

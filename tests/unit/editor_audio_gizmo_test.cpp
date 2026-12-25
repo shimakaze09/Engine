@@ -70,7 +70,7 @@ void check_draw(engine::tests::TestContext &t,
 
   std::array<engine::core::DebugSphere, 8> spheres{};
   engine::core::debug_draw_tick();
-  engine::editor::draw_audio_source_gizmo(world, spatial);
+  engine::editor::draw_audio_source_gizmo(world, spatial, 1.0F);
   t.check((queued_spheres(spheres) == 2U) && (spheres[0].radius == 8.0F) &&
               (spheres[1].radius == 80.0F) &&
               (spheres[0].center.x == 11.0F) &&
@@ -79,11 +79,11 @@ void check_draw(engine::tests::TestContext &t,
               (spheres[1].center.x == 11.0F),
           "a spatial source queues both spheres about its world position");
   engine::core::debug_draw_tick();
-  engine::editor::draw_audio_source_gizmo(world, flat);
+  engine::editor::draw_audio_source_gizmo(world, flat, 1.0F);
   t.check((queued_spheres(spheres) == 1U) && (spheres[0].radius == 0.2F),
           "a flat source queues a marker");
   engine::core::debug_draw_tick();
-  engine::editor::draw_audio_source_gizmo(world, parent);
+  engine::editor::draw_audio_source_gizmo(world, parent, 1.0F);
   t.check(queued_spheres(spheres) == 0U,
           "an entity with no source queues nothing");
 }

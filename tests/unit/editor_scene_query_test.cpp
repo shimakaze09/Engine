@@ -6,7 +6,8 @@
 // same spot walks to the next hit behind the current pick, wrapping, and
 // any other click takes the nearest. A marquee takes every mesh and
 // collider its sub-rectangle frustum does not exclude. Lights and cameras
-// are screen icons, picked first and taken by a marquee by position. A
+// are screen icons, picked first and taken by a marquee by position, each
+// where a frame between two fixed steps shows it (#1693). A
 // right-click creates where its ray meets the ground within reach, and a
 // press is a click until it moves beyond the slop.
 
@@ -190,7 +191,7 @@ void check_box_select(engine::tests::TestContext &t, World &world) noexcept {
           false);
   Visited visited{};
   const std::size_t count = engine::editor::scene_box_select(
-      world, rightHalf, &fake_mesh_bounds, &record, &visited);
+      world, rightHalf, 1.0F, &fake_mesh_bounds, &record, &visited);
   t.check((count == 3U) && (visited.count == 3U), "the marquee takes three");
   t.check(visited_has(visited, rightMesh) &&
               visited_has(visited, rightCollider) &&
@@ -199,8 +200,9 @@ void check_box_select(engine::tests::TestContext &t, World &world) noexcept {
   t.check(!visited_has(visited, leftMesh) && !visited_has(visited, behind) &&
               !visited_has(visited, loading),
           "not what lies beside it or behind the camera, nor a loading mesh");
-  t.check(engine::editor::scene_box_select(world, rightHalf, &fake_mesh_bounds,
-                                           nullptr, nullptr) == 3U,
+  t.check(engine::editor::scene_box_select(world, rightHalf, 1.0F,
+                                           &fake_mesh_bounds, nullptr,
+                                           nullptr) == 3U,
           "a count needs no visitor");
 }
 
@@ -233,7 +235,7 @@ void check_icons(engine::tests::TestContext &t, World &world) noexcept {
       engine::math::perspective(1.57079632679F, 1.0F, 1.0F, 100.0F);
   std::array<engine::editor::SceneIcon, 8> icons{};
   const std::size_t count = engine::editor::scene_icons(
-      world, viewProjection, icons.data(), icons.size());
+      world, 1.0F, viewProjection, icons.data(), icons.size());
   t.check(count == 4U, "four icons are in view");
   const auto is_shown = [&icons, count](Entity entity) noexcept {
     for (std::size_t i = 0U; i < count; ++i) {
@@ -277,10 +279,48 @@ void check_icons(engine::tests::TestContext &t, World &world) noexcept {
                                             1.0F),
           false);
   static_cast<void>(engine::editor::scene_box_select(
-      world, rightHalf, &fake_mesh_bounds, &record, &visited));
+      world, rightHalf, 1.0F, &fake_mesh_bounds, &record, &visited));
   t.check(visited_has(visited, spot) && !visited_has(visited, camera) &&
               !visited_has(visited, aside),
           "a marquee takes the icons within it");
+}
+
+/// EXPECTATION: a light that a step carries from the middle of the view to its
+/// edge has its icon a quarter of the way there in a frame a quarter through
+/// the step, and a marquee takes it there and not where the step ends.
+void check_moving_icon(engine::tests::TestContext &t, World &world) noexcept {
+  const Entity light = place(world, Vec3(0.0F, 0.0F, -10.0F));
+  bool moved = world.add_point_light_component(
+      light, engine::runtime::PointLightComponent{});
+  world.begin_update_phase();
+  world.end_frame_phase();
+  engine::runtime::Transform there{};
+  there.position = Vec3(10.0F, 0.0F, -10.0F);
+  moved = world.add_transform(light, there) && moved;
+  world.begin_transform_phase();
+  world.end_frame_phase();
+  t.check(moved, "a light moves in a step");
+
+  // 90 degrees down -z: x = 2.5 at depth 10 projects to x = 0.25.
+  const engine::math::Mat4 viewProjection =
+      engine::math::perspective(1.57079632679F, 1.0F, 1.0F, 100.0F);
+  std::array<engine::editor::SceneIcon, 2> icons{};
+  t.check((engine::editor::scene_icons(world, 0.25F, viewProjection,
+                                       icons.data(), icons.size()) == 1U) &&
+              (icons[0].entity == light) && near(icons[0].ndc.x, 0.25F) &&
+              near(icons[0].ndc.y, 0.0F),
+          "its icon is on the way");
+  const engine::math::Frustum around =
+      engine::math::frustum_from_view_projection(
+          engine::math::sub_rect_projection(viewProjection, 0.2F, -0.1F, 0.3F,
+                                            0.1F),
+          false);
+  t.check(
+      (engine::editor::scene_box_select(world, around, 0.25F, &fake_mesh_bounds,
+                                        nullptr, nullptr) == 1U) &&
+          (engine::editor::scene_box_select(
+               world, around, 1.0F, &fake_mesh_bounds, nullptr, nullptr) == 0U),
+      "a marquee takes it there");
 }
 
 /// Icons are 32 px across at scale 1, grow with the UI scale and the
@@ -422,6 +462,11 @@ int main() {
     return 97;
   }
   check_icons(t, *iconWorld);
+  std::unique_ptr<World> stepWorld(new (std::nothrow) World());
+  if (stepWorld == nullptr) {
+    return 1;
+  }
+  check_moving_icon(t, *stepWorld);
   check_icon_metrics(t);
   check_ground_point(t);
   check_click_slop(t);

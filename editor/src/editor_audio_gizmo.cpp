@@ -7,6 +7,7 @@
 
 #include "engine/audio/audio.h"
 #include "engine/core/debug_draw.h"
+#include "engine/runtime/interpolated_transform.h"
 
 namespace engine::editor {
 
@@ -30,15 +31,13 @@ audio_source_gizmo_radii(const runtime::AudioSourceComponent &source) noexcept {
 }
 
 void draw_audio_source_gizmo(const runtime::World &world,
-                             runtime::Entity entity) noexcept {
+                             runtime::Entity entity, float alpha) noexcept {
   runtime::AudioSourceComponent source{};
   if (!world.get_audio_source(entity, &source)) {
     return;
   }
-  const runtime::WorldTransform *transform =
-      world.get_world_transform_read_ptr(entity);
   const math::Vec3 position =
-      (transform != nullptr) ? transform->position : math::Vec3();
+      runtime::interpolated_world_position(world, entity, alpha);
   const core::DebugVec3 center{position.x, position.y, position.z};
   if (!source.spatial) {
     core::debug_draw_sphere(center, kMarkerRadius, kFullVolumeColor);

@@ -304,11 +304,18 @@ struct CameraComponent final {
   core::AssetRef postProfileRef{};
 };
 
+/// SpringArmComponent::currentLength of an arm that stands nowhere yet.
+inline constexpr float kSpringArmNotPlaced = -1.0F;
+
 /// Spring arm component: drives a third-person camera boom that shortens on
-/// collision and smoothly interpolates length.
+/// collision and smoothly interpolates length. All but currentLength is
+/// authored; that is what the last update left, never serialized.
 struct SpringArmComponent final {
-  float armLength = 5.0F;     ///< Desired arm length (world units).
-  float currentLength = 5.0F; ///< Interpolated length after collision.
+  float armLength = 5.0F; ///< Desired arm length (world units).
+  /// Interpolated length after collision (world units). Negative until the
+  /// arm's first update, and again while its Camera is off: the next update
+  /// stands it at once at the length it comes to rest at.
+  float currentLength = kSpringArmNotPlaced;
   math::Vec3 offset =
       math::Vec3(0.0F, 1.0F, 0.0F); ///< Entity-local pivot offset (scaled and
                                     ///< rotated into world space).

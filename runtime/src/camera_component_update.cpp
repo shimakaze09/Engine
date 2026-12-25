@@ -3,51 +3,72 @@
 
 #include "engine/runtime/camera_component_update.h"
 
+#include "camera_view.h"
+#include "engine/math/mat4.h"
 #include "engine/math/quat.h"
 #include "engine/math/transform.h"
 #include "engine/math/vec3.h"
 #include "engine/runtime/camera_manager.h"
+#include "engine/runtime/interpolated_transform.h"
 #include "engine/runtime/world.h"
 
 namespace engine::runtime {
 
 namespace {
 
-/// Shared -Z-forward/+Y-up pose derivation (matches SceneCaptureComponent's
-/// convention -- see engine_frame_collect.cpp's collect_scene_captures) used
-/// by both update_persistent_cameras and the editor's camera_component_pose
-/// query, so the convention lives in exactly one place. The rotation is the
-/// one a view goes by (math::facing_rotation), so a camera on a mirrored
-/// object looks the way its model points. False when the entity carries
-/// neither a WorldTransform nor a local Transform.
-bool derive_pose_from_transform(const World &world, core::Entity entity,
-                                math::Vec3 *outPosition,
-                                math::Quat *outRotation) noexcept {
-  const WorldTransform *worldTransform =
-      world.get_world_transform_read_ptr(entity);
-  if (worldTransform != nullptr) {
-    *outPosition = worldTransform->position;
-    *outRotation =
-        math::facing_rotation(worldTransform->rotation, worldTransform->scale);
-    return true;
+/// The view of `entity`'s Camera as the last fixed step left it, which its
+/// update publishes, or would with the Camera on: from the end of its spring
+/// arm or, without one, from the entity. An arm that stands nowhere is taken
+/// at rest. False when the entity has no transform.
+bool stepped_view(const World &world, core::Entity entity,
+                  CameraView *outView) noexcept {
+  const SpringArmComponent *arm = world.get_spring_arm_ptr(entity);
+  if (arm == nullptr) {
+    return standing_view(world, entity, outView);
   }
-
-  Transform local{};
-  if (!world.get_transform(entity, &local)) {
+  ArmLine line{};
+  if (!arm_line_of(world, entity, *arm, &line)) {
     return false;
   }
-  *outPosition = local.position;
-  *outRotation = math::facing_rotation(local.rotation, local.scale);
+  const bool placed = arm->currentLength >= 0.0F;
+  *outView =
+      view_along_arm(line, placed ? arm->currentLength
+                                  : resting_length(world, entity, *arm, line));
   return true;
+}
+
+/// Takes `view`, as the last fixed step left it, back to where `entity` is
+/// drawn `alpha` of the way through that step: it moves and turns with the
+/// entity, except that an arm's camera stays level.
+void carry_back(const World &world, core::Entity entity, float alpha,
+                CameraView *view) noexcept {
+  const WorldTransform *step = world.get_world_transform_read_ptr(entity);
+  if ((step == nullptr) || !(alpha < 1.0F)) {
+    return;
+  }
+  // Turned back as the matrix is, not taken from it, which below a stretched
+  // parent would give the camera another pitch.
+  const math::Mat4 drawn =
+      interpolated_world_matrix(world, entity, *step, alpha);
+  const math::Quat turn = math::turn_between(step->matrix, drawn);
+  const math::Vec3 place(drawn.columns[3].x, drawn.columns[3].y,
+                         drawn.columns[3].z);
+  const auto carried = [&](const math::Vec3 &point) noexcept {
+    const math::Vec3 fromEntity = math::sub(point, step->position);
+    return math::add(place, math::rotate_vector(fromEntity, turn));
+  };
+  view->eye = carried(view->eye);
+  view->target = carried(view->target);
+  if (!world.has_spring_arm(entity)) {
+    view->up = math::rotate_vector(view->up, turn);
+  }
 }
 
 } // namespace
 
-/// Derives each authored camera's pose from its world transform (looking
-/// along the rotated -Z axis, up is the rotated +Y axis, matching
-/// SceneCaptureComponent's convention -- see engine_frame_collect.cpp's
-/// collect_scene_captures) and republishes it into CameraManager every
-/// frame so authored cameras blend/prioritize/shake exactly like Lua-pushed
+/// Derives each authored camera's pose from its world transform
+/// (standing_view) and republishes it into CameraManager every frame so
+/// authored cameras blend/prioritize/shake exactly like Lua-pushed
 /// ones. dt is accepted for signature symmetry with update_spring_arm_cameras
 /// (CameraManager's own evaluate() owns all time-based blending); the pose
 /// push itself is instantaneous.
@@ -70,17 +91,24 @@ void update_persistent_cameras(World &world, float dt) noexcept {
       return;
     }
 
-    math::Vec3 position(0.0F, 0.0F, 0.0F);
-    math::Quat rotation{};
-    if (!derive_pose_from_transform(world, entity, &position, &rotation)) {
+    CameraView view{};
+    if (!standing_view(world, entity, &view)) {
       return;
     }
-
-    const CameraEntry entry = camera_entry_of(
-        camera, position, math::add(position, math::forward(rotation)),
-        math::up(rotation));
-    static_cast<void>(camMgr.push_camera(entity, entry, camera.priority));
+    static_cast<void>(camMgr.push_camera(entity, camera_entry_of(camera, view),
+                                         camera.priority));
   });
+}
+
+void cut_cameras(World &world) noexcept {
+  world.camera_manager().cut();
+  world.for_each<SpringArmComponent>(
+      [&world](core::Entity entity, const SpringArmComponent &) noexcept {
+        SpringArmComponent *arm = world.get_spring_arm_ptr(entity);
+        if (arm != nullptr) {
+          arm->currentLength = math::kSpringArmNotPlaced;
+        }
+      });
 }
 
 core::Entity find_authored_active_camera(const World &world,
@@ -113,54 +141,17 @@ core::Entity find_authored_active_camera(const World &world,
   return best;
 }
 
-bool camera_component_pose(const World &world, core::Entity entity,
+bool camera_component_pose(const World &world, core::Entity entity, float alpha,
                            renderer::CameraState *outState) noexcept {
-  if (outState == nullptr) {
-    return false;
-  }
   const CameraComponent *camera = world.get_camera_component_ptr(entity);
-  if (camera == nullptr) {
+  CameraView view{};
+  if ((outState == nullptr) || (camera == nullptr) ||
+      !stepped_view(world, entity, &view)) {
     return false;
   }
-
-  math::Vec3 position(0.0F, 0.0F, 0.0F);
-  math::Quat rotation{};
-  if (!derive_pose_from_transform(world, entity, &position, &rotation)) {
-    return false;
-  }
-
-  renderer::CameraState state{};
-  state.position = position;
-  state.target = math::add(position, math::forward(rotation));
-  state.up = math::up(rotation);
-  state.fovRadians = camera->fovRadians;
-  state.nearPlane = camera->nearPlane;
-  state.farPlane = camera->farPlane;
-  state.projection = camera->projection;
-  state.orthographicSize = camera->orthographicSize;
-  state.cullingMask = camera->cullingMask;
-  state.overlayMask = camera->overlayMask;
-  *outState = state;
+  carry_back(world, entity, alpha, &view);
+  *outState = camera_state_of(camera_entry_of(*camera, view));
   return true;
-}
-
-CameraEntry camera_entry_of(const math::CameraComponent &camera,
-                            const math::Vec3 &position,
-                            const math::Vec3 &target,
-                            const math::Vec3 &up) noexcept {
-  CameraEntry entry{};
-  entry.position = position;
-  entry.target = target;
-  entry.up = up;
-  entry.fovRadians = camera.fovRadians;
-  entry.nearPlane = camera.nearPlane;
-  entry.farPlane = camera.farPlane;
-  entry.projection = camera.projection;
-  entry.orthographicSize = camera.orthographicSize;
-  entry.cullingMask = camera.cullingMask;
-  entry.overlayMask = camera.overlayMask;
-  entry.blendSpeed = camera.blendSpeed;
-  return entry;
 }
 
 renderer::CameraState camera_state_of(const CameraEntry &entry) noexcept {
