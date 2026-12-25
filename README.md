@@ -663,8 +663,10 @@ save, one entry per OS and configuration:
   asset metadata paths, asset identity, shader variants, document references,
   array value-initialization)
 - `clang-tidy` with warnings-as-errors
-- ASAN/UBSAN and TSAN sanitizer lanes, which build and run the unit suites
-  (`cmake --build build --target engine_unit_tests`)
+- ASAN/UBSAN and TSAN sanitizer lanes, which build and run the unit suites and
+  a set of integration suites, most of which drive the whole frame pipeline
+  with its worker threads (`cmake --build build --target
+  engine_sanitized_tests`, then the label `sanitized`)
 - Coverage with a minimum-threshold gate
 - Benchmark runs gated against `tests/benchmark/perf_baseline.json`
 - A final quality gate that requires all of the above

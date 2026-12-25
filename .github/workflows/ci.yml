@@ -754,7 +754,7 @@ jobs:
       # Every Debug test program links the whole engine, so all of them
       # under a sanitizer outgrow the runner's disk. Line tables only
       # (-g1): a report still names file and line. And only the programs
-      # this lane runs (engine_unit_tests).
+      # this lane runs (engine_sanitized_tests in tests/CMakeLists.txt).
       - name: Configure (ASAN+UBSAN)
         run: >
           cmake -S . -B build
@@ -766,7 +766,7 @@ jobs:
           -DENGINE_BUILD_TESTS=ON
 
       - name: Build
-        run: cmake --build build --parallel 4 --target engine_unit_tests
+        run: cmake --build build --parallel 4 --target engine_sanitized_tests
 
       - name: Test under sanitizers
         env:
@@ -774,6 +774,13 @@ jobs:
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
           LSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/sanitizer_suppressions/lsan.supp
         run: ctest --test-dir build --parallel 4 --output-on-failure --timeout 180 --label-exclude "gpu|integration|benchmark"
+
+      - name: Test the frame pipeline under sanitizers
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          LSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/sanitizer_suppressions/lsan.supp
+        run: ctest --test-dir build --parallel 4 --output-on-failure --timeout 400 --label-regex "^sanitized$" --no-tests=error
 
   # ---- TSAN (P1-M1-B3b) ----
   tsan:
@@ -815,12 +822,17 @@ jobs:
           -DENGINE_BUILD_TESTS=ON
 
       - name: Build
-        run: cmake --build build --parallel 4 --target engine_unit_tests
+        run: cmake --build build --parallel 4 --target engine_sanitized_tests
 
       - name: Test under TSAN
         env:
           TSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/sanitizer_suppressions/tsan.supp:halt_on_error=1:second_deadlock_stack=1
         run: ctest --test-dir build --parallel 4 --output-on-failure --timeout 180 --label-exclude "gpu|integration|benchmark"
+
+      - name: Test the frame pipeline under TSAN
+        env:
+          TSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/sanitizer_suppressions/tsan.supp:halt_on_error=1:second_deadlock_stack=1
+        run: ctest --test-dir build --parallel 4 --output-on-failure --timeout 400 --label-regex "^sanitized$" --no-tests=error
 
   # ---- Code coverage (P1-M1-B4a/B4b/B4c) ----
   coverage:
