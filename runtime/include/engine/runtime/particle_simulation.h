@@ -15,11 +15,14 @@
 
 namespace engine::runtime {
 
-/// One live particle. Position and velocity are in the emitter's
+/// One live particle. Positions and velocity are in the emitter's
 /// simulation space: the world for a world-space emitter, the emitter's
 /// own frame otherwise. Angles are in degrees.
 struct Particle final {
   math::Vec3 position{};
+  /// Where it was when the last step began; its spawn point before its
+  /// first whole step.
+  math::Vec3 previousPosition{};
   math::Vec3 velocity{};
   float age = 0.0F;
   float lifetime = 1.0F;
@@ -37,7 +40,8 @@ struct ParticleEmitterPlacement final {
   bool worldSpace = true;
 };
 
-/// What one particle looks like now, in world space, for render prep.
+/// What one particle looks like at one moment, in world space, for render
+/// prep.
 struct ParticleLook final {
   math::Vec3 position{};
   /// Billboard width, in metres.
@@ -84,7 +88,10 @@ public:
   /// stay.
   void play() noexcept;
   /// Removes every particle; the cycle continues.
-  void clear() noexcept { m_count = 0U; }
+  void clear() noexcept {
+    m_count = 0U;
+    m_newborn = 0U;
+  }
 
   bool emitting() const noexcept { return m_emitting; }
   /// True once a stopped or one-cycle emitter has no particle left.
@@ -96,10 +103,21 @@ public:
   /// Seconds into the emission cycle.
   float cycle_time() const noexcept { return m_time; }
 
-  /// What particle `index` (oldest first) looks like at `placement`.
+  /// How many of the particles, oldest first, are there `alpha`, 0 to 1, of
+  /// the way through the last step: all of them at 1. What a step emits
+  /// appears at its end.
+  std::uint32_t shown_count(float alpha) const noexcept {
+    return (alpha < 1.0F) ? (m_count - m_newborn) : m_count;
+  }
+
+  /// What particle `index` (oldest first) looks like at `placement`, `alpha`
+  /// of the way through the last step: at 1 as the step left it, at 0 as the
+  /// one before did. Its place is on the straight line between those two, so
+  /// one that bounced never shows below the ground; one the step emitted is
+  /// where that let it go.
   ParticleLook look(const ParticleSystemDesc &desc,
                     const ParticleEmitterPlacement &placement,
-                    std::uint32_t index) const noexcept;
+                    std::uint32_t index, float alpha = 1.0F) const noexcept;
 
   /// FNV-1a over every particle's bytes, the cycle time and the random
   /// state: equal pools hash equal, for determinism checks.
@@ -129,6 +147,10 @@ private:
   Particle *m_particles = nullptr;
   std::uint32_t m_capacity = 0U;
   std::uint32_t m_count = 0U;
+  /// How many of them, the newest, the last step emitted.
+  std::uint32_t m_newborn = 0U;
+  /// Seconds the last step took.
+  float m_stepSeconds = 0.0F;
   float m_time = 0.0F;
   /// The fraction of a particle the rate has owed since the last spawn.
   float m_emitCarry = 0.0F;

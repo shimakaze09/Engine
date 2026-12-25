@@ -3,7 +3,11 @@
 //
 // - an enabled emitter that plays on start emits at its entity, and one
 //   that does not waits for Play;
-// - below a mirrored parent it emits the way its model points;
+// - below a mirrored and stretched parent it emits the way its model points;
+// - between two steps its particles are carried by the matrix its entity's
+//   mesh is drawn with, and without a pose from before the step they are
+//   where it ended;
+// - an emitter that is disabled or gone shows nothing, step or none;
 // - disabling it, removing it or destroying its entity frees its pool;
 // - an asset that names nothing catalogued leaves the emitter empty;
 // - Stop lets particles live out their lives and Clear removes them;
@@ -16,16 +20,20 @@
 #include "../test_harness.h"
 
 #include "engine/content/asset_catalog.h"
+#include "engine/core/logging.h"
 #include "engine/core/vfs.h"
 #include "engine/math/mat4.h"
 #include "engine/math/quat.h"
 #include "engine/math/transform.h"
 #include "engine/math/vec3.h"
+#include "engine/math/vec4.h"
 #include "engine/runtime/particle_emitters.h"
 
+#include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <memory>
 #include <new>
 #include <system_error>
@@ -41,6 +49,9 @@ using engine::runtime::World;
 engine::tests::TestContext g_tests;
 
 constexpr float kStep = 1.0F / 64.0F;
+/// Some units in the last place of coordinates below 32, for places that went
+/// through a rotation or two.
+constexpr float kRounding = 2.0e-5F;
 const engine::core::AssetRef kSparkRef{
     engine::core::AssetGuid{0x5a5a5a5a5a5a5a5aULL, 0x1111222233334444ULL}, 0U};
 const engine::core::AssetRef kMissingRef{
@@ -245,8 +256,6 @@ void check_determinism(const engine::content::AssetCatalog *catalog) {
 bool strewn_along(const ParticleEmitters &emitters, Entity entity,
                   const engine::math::Vec3 &from,
                   const engine::math::Vec3 &way) {
-  // Some units in the last place of coordinates below 32.
-  constexpr float kRounding = 2.0e-5F;
   const rt::ParticlePool *pool = emitters.pool_of(entity);
   const rt::ParticleSystemDesc *desc = emitters.system_of(entity);
   if ((pool == nullptr) || (desc == nullptr) || (pool->alive_count() == 0U)) {
@@ -267,9 +276,9 @@ bool strewn_along(const ParticleEmitters &emitters, Entity entity,
   return along && left;
 }
 
-/// EXPECTATION (#1690): a turned emitter below a parent mirrored along any of
-/// its axes sends its sparks, which leave along +y, where the +y axis of a
-/// model in its place points.
+/// EXPECTATION (#1690): a turned emitter below a stretched parent mirrored
+/// along any of its axes sends its sparks, which leave along +y, where the +y
+/// axis of a model in its place points.
 void check_mirrored(World &world,
                     const engine::content::AssetCatalog *catalog) {
   using engine::math::Vec3;
@@ -279,8 +288,8 @@ void check_mirrored(World &world,
   const Entity parent = world.create_scene_object(mirror);
   for (unsigned axes = 0U; axes < 8U; ++axes) {
     mirror.scale = Vec3(((axes & 1U) != 0U) ? -2.0F : 2.0F,
-                        ((axes & 2U) != 0U) ? -2.0F : 2.0F,
-                        ((axes & 4U) != 0U) ? -2.0F : 2.0F);
+                        ((axes & 2U) != 0U) ? -1.0F : 1.0F,
+                        ((axes & 4U) != 0U) ? -0.5F : 0.5F);
     const Entity entity = make_emitter(world, kSparkRef, true);
     rt::Transform seat{};
     seat.position = Vec3(0.5F, 1.0F, -1.0F);
@@ -306,6 +315,174 @@ void check_mirrored(World &world,
     static_cast<void>(world.destroy_entity(entity));
   }
   static_cast<void>(world.destroy_entity(parent));
+}
+
+/// `model` with its axes a unit long.
+engine::math::Mat4 unscaled(engine::math::Mat4 model) noexcept {
+  for (std::size_t axis = 0U; axis < 3U; ++axis) {
+    engine::math::Vec4 &way = model.columns[axis];
+    way = engine::math::div(
+        way, engine::math::length(engine::math::Vec3(way.x, way.y, way.z)));
+  }
+  return model;
+}
+
+/// Whether the draw list is the `count` oldest particles of `entity`'s local
+/// space emitter where `model` has them, `alpha` of the way through the last
+/// step.
+bool carried_by(const ParticleEmitters &emitters, Entity entity,
+                const engine::math::Mat4 &model, float alpha,
+                std::uint32_t count) {
+  using engine::math::Vec3;
+  const rt::ParticlePool *pool = emitters.pool_of(entity);
+  const engine::renderer::ParticleDrawList &list = emitters.draw_list();
+  if ((pool == nullptr) || (count == 0U) || (pool->alive_count() < count) ||
+      (list.batchCount != 1U) || (list.instanceCount != count)) {
+    return false;
+  }
+  const engine::math::Mat4 frame = unscaled(model);
+  const auto near = [](const Vec3 &a, const Vec3 &b) noexcept {
+    return engine::math::length(engine::math::sub(a, b)) <= kRounding;
+  };
+  bool carried = near(list.batches[0].center,
+                      engine::math::transform_point(frame, Vec3()));
+  for (std::uint32_t i = 0U; i < count; ++i) {
+    const rt::Particle &particle = pool->particles()[i];
+    const engine::math::Vec4 &drawn = list.instances[i].positionSize;
+    carried = carried &&
+              near(Vec3(drawn.x, drawn.y, drawn.z),
+                   engine::math::transform_point(
+                       frame, engine::math::lerp(particle.previousPosition,
+                                                 particle.position, alpha)));
+  }
+  return carried;
+}
+
+/// EXPECTATION (#1692): the particles that travel with their emitter show, at
+/// every moment of a step, where the matrix of its entity's mesh has them,
+/// each as far on its own way, and the one the step emits shows at its end.
+/// Once the World holds no pose from before the step, all of them show where
+/// it ended, as the mesh does.
+void check_carried(World &world, const engine::content::AssetCatalog *catalog,
+                   const engine::core::AssetRef &ref,
+                   const engine::math::Vec3 &scale) {
+  using engine::math::Mat4;
+  using engine::math::Vec3;
+  rt::Transform pose{};
+  pose.position = Vec3(1.0F, 2.0F, 3.0F);
+  pose.rotation = engine::math::from_axis_angle(Vec3(0.0F, 0.6F, 0.8F), 0.7F);
+  pose.scale = scale;
+  const Entity parent = world.create_scene_object(pose);
+  const Entity entity = make_emitter(world, ref, true);
+  rt::Transform seat{};
+  seat.position = Vec3(0.5F, 1.0F, -1.0F);
+  seat.rotation = engine::math::from_axis_angle(Vec3(0.6F, 0.0F, 0.8F), 1.1F);
+  seat.parentId = world.persistent_id(parent);
+  ParticleEmitterComponent emitter{};
+  static_cast<void>(world.get_particle_emitter(entity, &emitter));
+  emitter.worldSpace = false;
+  g_tests.check(world.add_transform(entity, seat) &&
+                    world.add_particle_emitter(entity, emitter),
+                "an emitter rides on a carrier");
+  world.begin_transform_phase();
+  world.end_frame_phase();
+  ParticleEmitters emitters{};
+  step(emitters, world, catalog, 7);
+
+  world.begin_update_phase();
+  world.end_frame_phase();
+  pose.position = Vec3(2.0F, 1.5F, 3.5F);
+  pose.rotation = engine::math::from_axis_angle(Vec3(0.0F, 0.6F, 0.8F), 1.5F);
+  static_cast<void>(world.add_transform(parent, pose));
+  world.begin_transform_phase();
+  world.end_frame_phase();
+  step(emitters, world, catalog, 1);
+
+  const std::uint32_t all = alive(emitters, entity);
+  const Mat4 *before = world.get_previous_world_matrix(entity);
+  const Mat4 now = world.get_world_transform_read_ptr(entity)->matrix;
+  g_tests.check((all > 1U) && (before != nullptr),
+                "particles are under way when the carrier moves");
+  for (const float alpha : {0.0F, 0.25F, 0.9F}) {
+    emitters.collect(world, alpha);
+    g_tests.check(
+        (before != nullptr) &&
+            carried_by(emitters, entity,
+                       engine::math::interpolate_transform(*before, now, alpha),
+                       alpha, all - 1U),
+        "between two steps they are where the matrix of the mesh has them");
+  }
+  emitters.collect(world, 1.0F);
+  g_tests.check(carried_by(emitters, entity, now, 1.0F, all),
+                "and at the step's end, with the one it emitted");
+  world.clear_world_transform_history();
+  emitters.collect(world, 0.25F);
+  g_tests.check(carried_by(emitters, entity, now, 1.0F, all),
+                "with no pose from before the step they are where it ended");
+  static_cast<void>(world.destroy_entity(parent));
+}
+
+/// One way an emitter stops being one between two steps.
+struct Departure final {
+  const char *name;
+  void (*leave)(World &world, Entity entity);
+};
+constexpr Departure kDepartures[] = {
+    {"a disabled emitter shows nothing",
+     [](World &world, Entity entity) {
+       ParticleEmitterComponent emitter{};
+       static_cast<void>(world.get_particle_emitter(entity, &emitter));
+       emitter.enabled = false;
+       static_cast<void>(world.add_particle_emitter(entity, emitter));
+     }},
+    {"a removed emitter shows nothing",
+     [](World &world, Entity entity) {
+       static_cast<void>(world.remove_particle_emitter(entity));
+     }},
+    {"a destroyed entity's emitter shows nothing",
+     [](World &world, Entity entity) {
+       static_cast<void>(world.destroy_entity(entity));
+     }},
+    {"an emitter of replaced content shows nothing",
+     [](World &world, Entity) {
+       world.mark_content_replaced(world.content_epoch());
+     }},
+};
+
+/// A log sink that counts the errors into the int it is registered with.
+void count_errors(engine::core::LogLevel level, const char *, const char *,
+                  void *count) noexcept {
+  if (level == engine::core::LogLevel::Error) {
+    ++*static_cast<int *>(count);
+  }
+}
+
+/// EXPECTATION (#1692): a frame shows no particles of an emitter that has gone
+/// since the last step, as while play is paused, and finds nothing wrong in
+/// that.
+void check_departures(const engine::content::AssetCatalog *catalog) {
+  int errors = 0;
+  const bool counted = engine::core::log_register_sink(&count_errors, &errors);
+  for (const Departure &departure : kDepartures) {
+    std::unique_ptr<World> world(new (std::nothrow) World());
+    if (world == nullptr) {
+      g_tests.fail("allocate a world");
+      return;
+    }
+    ParticleEmitters emitters{};
+    const Entity entity = make_emitter(*world, kSparkRef, true);
+    step(emitters, *world, catalog, 8);
+    emitters.collect(*world, 1.0F);
+    const bool shown = emitters.draw_list().batchCount == 1U;
+    departure.leave(*world, entity);
+    emitters.collect(*world, 1.0F);
+    g_tests.check(shown && (emitters.draw_list().batchCount == 0U) &&
+                      (emitters.draw_list().instanceCount == 0U),
+                  departure.name);
+  }
+  engine::core::log_unregister_sink(&count_errors, &errors);
+  g_tests.check(counted && (errors == 0),
+                "a frame after an emitter has gone logs no error");
 }
 
 /// The batch drawn for the emitter at `height`, or null.
@@ -374,6 +551,7 @@ void check_draw_list(World &world,
     const Entity glowB = make_emitter(world, kGlowRef, true, 3.0F);
     const Entity idle = make_emitter(world, kGlowRef, false, 4.0F);
     step(emitters, world, catalog, 8);
+    emitters.collect(world, 1.0F);
     const engine::renderer::ParticleDrawList &list = emitters.draw_list();
     g_tests.check((list.batchCount == 3U) && (list.instanceCount == 10U),
                   "one batch per emitter with particles, one instance per "
@@ -420,7 +598,7 @@ int main() {
   std::unique_ptr<engine::content::AssetCatalog> catalog(
       new (std::nothrow) engine::content::AssetCatalog());
   if (ec || (world == nullptr) || (catalog == nullptr) ||
-      !engine::core::initialize_vfs() ||
+      !engine::core::initialize_logging() || !engine::core::initialize_vfs() ||
       !engine::core::mount("fx", scratch.string().c_str()) ||
       !register_assets(catalog.get()) || !save_glow_system()) {
     std::fprintf(stderr, "the emitter fixture could not be set up\n");
@@ -431,8 +609,15 @@ int main() {
   check_content_replaced(catalog.get());
   check_determinism(catalog.get());
   check_mirrored(*world, catalog.get());
+  check_carried(*world, catalog.get(), kGlowRef,
+                engine::math::Vec3(1.0F, 1.0F, 1.0F));
+  // Sparks keep to the +y axis, which a stretched parent shears no other into.
+  check_carried(*world, catalog.get(), kSparkRef,
+                engine::math::Vec3(-2.0F, 1.0F, 0.5F));
+  check_departures(catalog.get());
   check_draw_list(*world, catalog.get());
   engine::core::shutdown_vfs();
+  engine::core::shutdown_logging();
   fs::remove_all(scratch, ec);
   return g_tests.finish("particle_emitters");
 }

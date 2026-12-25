@@ -1430,10 +1430,14 @@ mixer's own model (`engine_unit_editor_audio_gizmo`).
 
 A Particle Emitter (Add Component > Effects) plays a Particle System asset
 (a `.particles` file) from its entity, as Unity's Particle System
-component does. Its particles are simulated on the CPU in the fixed step,
-after the step's scripts and nav agents, so a replay repeats them, and
+component does. Its particles are simulated on the CPU once per fixed step,
+from where the step has taken the entity, so a replay repeats them, and
 drawn in the Game and Scene views as camera-facing billboards after the
 scene's surfaces and before post-processing (#618 tracks GPU simulation).
+Between two steps a frame shows them on their way, as it does the entity's
+mesh, so they stay with an emitter that moves
+(`engine_integration_carried_particles`,
+`engine_integration_between_steps_gpu`).
 
 - **The asset.** Emission rate, up to eight bursts a cycle and the cycle's
   duration and looping; the spawn shape (point, sphere, cone or box);

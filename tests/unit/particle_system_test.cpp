@@ -8,12 +8,17 @@
 // - a pool emits at its rate and bursts, ages particles out, falls under
 //   gravity, bounces on the ground, replaces its oldest particle when full,
 //   carries a local-space emitter's particles along, and repeats bit for
-//   bit from the same seed.
+//   bit from the same seed;
+// - between two steps a particle looks as it does by then, never below the
+//   ground it bounced on, and what the step emits is not there yet.
 
 #include "../test_harness.h"
 
 #include "engine/core/json.h"
 #include "engine/core/vfs.h"
+#include "engine/math/scalar.h"
+#include "engine/math/vec3.h"
+#include "engine/math/vec4.h"
 #include "engine/runtime/particle_simulation.h"
 #include "engine/runtime/particle_system.h"
 
@@ -21,6 +26,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <limits>
 #include <string>
 #include <system_error>
@@ -466,6 +472,148 @@ void check_look() {
                 "sheet's third cell");
 }
 
+bool same_look(const rt::ParticleLook &a, const rt::ParticleLook &b) noexcept {
+  return (a.position.x == b.position.x) && (a.position.y == b.position.y) &&
+         (a.position.z == b.position.z) && (a.size == b.size) &&
+         (a.color.x == b.color.x) && (a.color.y == b.color.y) &&
+         (a.color.z == b.color.z) && (a.color.w == b.color.w) &&
+         (a.rotation == b.rotation) && (a.frame == b.frame);
+}
+
+/// One particle thrown up the +y axis that shrinks, fades, spins by four
+/// degrees and turns to its sheet's next cell in every step: all of it exact in
+/// binary but the fall.
+rt::ParticleSystemDesc thrown() noexcept {
+  rt::ParticleSystemDesc desc = still(0.0F);
+  desc.maxParticles = 4U;
+  desc.burstCount = 1U;
+  desc.bursts[0] = rt::ParticleBurst{0.0F, 1U};
+  desc.duration = 100.0F;
+  desc.shape = rt::ParticleShape::Box;
+  desc.boxSize = Vec3(0.0F, 0.0F, 0.0F);
+  desc.speed = rt::ParticleRange{8.0F, 8.0F};
+  desc.gravity = 1.0F;
+  desc.lifetime = rt::ParticleRange{1.0F, 1.0F};
+  desc.size = rt::ParticleRange{2.0F, 2.0F};
+  desc.angularVelocity = rt::ParticleRange{256.0F, 256.0F};
+  desc.sizeKeyCount = 2U;
+  desc.sizeKeys[0] = rt::ParticleSizeKey{0.0F, 1.0F};
+  desc.sizeKeys[1] = rt::ParticleSizeKey{1.0F, 0.0F};
+  desc.colorKeyCount = 2U;
+  desc.colorKeys[0] = rt::ParticleColorKey{0.0F, Vec4(1.0F, 1.0F, 1.0F, 1.0F)};
+  desc.colorKeys[1] = rt::ParticleColorKey{1.0F, Vec4(0.0F, 0.0F, 0.0F, 0.0F)};
+  desc.sheetColumns = 8U;
+  desc.sheetRows = 8U;
+  desc.sheetFrameRate = 64.0F;
+  return desc;
+}
+
+/// EXPECTATION (#1692): the last step shows a particle on its way. It starts
+/// with the look the step before left and ends with its own, to the bit, and a
+/// quarter through it the particle has gone a quarter of the way, lost a
+/// quarter of the step's size and colour and turned by a quarter of its spin.
+void check_between_steps() {
+  const rt::ParticleSystemDesc desc = thrown();
+  const rt::ParticleEmitterPlacement here{};
+  rt::ParticlePool pool{};
+  static_cast<void>(pool.reset(4U, 11U));
+  run(pool, desc, here, 8);
+  const rt::ParticleLook before = pool.look(desc, here, 0U);
+  run(pool, desc, here, 1);
+  const rt::ParticleLook after = pool.look(desc, here, 0U);
+  g_tests.check((after.position.y > before.position.y) &&
+                    (after.size < before.size) &&
+                    (after.rotation > before.rotation) &&
+                    (after.frame == (before.frame + 1U)),
+                "a step changes the whole look");
+  g_tests.check(same_look(pool.look(desc, here, 0U, 0.0F), before),
+                "a step starts with the look the one before left");
+  g_tests.check(same_look(pool.look(desc, here, 0U, 1.0F), after),
+                "and ends with its own");
+
+  const rt::ParticleLook quarter = pool.look(desc, here, 0U, 0.25F);
+  g_tests.check(quarter.position.y == engine::math::lerp(before.position,
+                                                         after.position, 0.25F)
+                                          .y,
+                "a quarter through it the particle has gone a quarter of the "
+                "way");
+  g_tests.check((quarter.size ==
+                 (before.size + ((after.size - before.size) * 0.25F))) &&
+                    (quarter.color.w ==
+                     (before.color.w +
+                      ((after.color.w - before.color.w) * 0.25F))) &&
+                    (quarter.frame == before.frame),
+                "and aged by a quarter of the step");
+  // 28 degrees before the step and 32 after it.
+  g_tests.check(quarter.rotation == (29.0F * (engine::math::kDetPi / 180.0F)),
+                "and turned by a quarter of its spin");
+}
+
+/// EXPECTATION (#1692): what a step emits appears at its end, whether that is
+/// all there is, nothing, or more than the pool holds.
+void check_shown() {
+  const rt::ParticleEmitterPlacement here{};
+  rt::ParticleSystemDesc steady = still(64.0F); // one a step
+  steady.maxParticles = 2U;
+  rt::ParticlePool pool{};
+  static_cast<void>(pool.reset(2U, 1U));
+  g_tests.check((pool.shown_count(0.0F) == 0U) && (pool.shown_count(1.0F) == 0U),
+                "an empty pool shows nothing");
+  rt::ParticleEmitterPlacement there{};
+  there.position = Vec3(3.0F, 2.0F, 1.0F);
+  run(pool, steady, there, 1);
+  g_tests.check((pool.shown_count(0.0F) == 0U) &&
+                    (pool.shown_count(0.999F) == 0U) &&
+                    (pool.shown_count(1.0F) == 1U),
+                "a step's first particle shows at its end");
+  const Vec3 begin = pool.look(steady, there, 0U, 0.5F).position;
+  const Vec3 end = pool.look(steady, there, 0U).position;
+  g_tests.check((begin.x == end.x) && (begin.y == end.y) &&
+                    (begin.z == end.z) && (end.x > 1.0F),
+                "and is where it was let go before that");
+  run(pool, steady, here, 2);
+  g_tests.check((pool.alive_count() == 2U) && (pool.shown_count(0.5F) == 1U) &&
+                    (pool.shown_count(1.0F) == 2U),
+                "a full pool shows what it kept until then");
+  pool.stop();
+  run(pool, steady, here, 1);
+  g_tests.check(pool.shown_count(0.0F) == 2U,
+                "a step that emits nothing shows every particle from its start");
+  pool.play();
+  run(pool, steady, here, 1);
+  pool.clear();
+  g_tests.check((pool.shown_count(0.0F) == 0U) && (pool.shown_count(1.0F) == 0U),
+                "a cleared pool shows nothing");
+}
+
+/// EXPECTATION (#1692): a particle that bounces is on or above the ground at
+/// every moment of the step it bounces in, though it leaves that step upwards
+/// from the ground.
+void check_bounce_between_steps() {
+  rt::ParticleSystemDesc desc = thrown();
+  desc.speed = rt::ParticleRange{0.0F, 0.0F};
+  desc.lifetime = rt::ParticleRange{100.0F, 100.0F};
+  desc.groundCollision = true;
+  desc.bounce = 0.75F;
+  rt::ParticleEmitterPlacement high{};
+  high.position = Vec3(0.0F, 2.0F, 0.0F);
+  rt::ParticlePool pool{};
+  static_cast<void>(pool.reset(4U, 3U));
+  int bounces = 0;
+  bool below = false;
+  for (int step = 0; step < 256; ++step) {
+    const float speed =
+        (pool.alive_count() > 0U) ? pool.particles()[0].velocity.y : 0.0F;
+    pool.step(desc, high, kStep);
+    bounces += ((speed < 0.0F) && (pool.particles()[0].velocity.y > 0.0F)) ? 1 : 0;
+    for (const float alpha : {0.0F, 0.25F, 0.5F, 0.75F, 1.0F}) {
+      below = below || (pool.look(desc, high, 0U, alpha).position.y < 0.0F);
+    }
+  }
+  g_tests.check((bounces >= 3) && !below,
+                "a bouncing particle never shows below the ground");
+}
+
 void check_determinism() {
   rt::ParticleSystemDesc desc = every_member_set();
   desc.looping = true;
@@ -505,6 +653,9 @@ int main() {
   check_motion();
   check_overflow_and_space();
   check_look();
+  check_between_steps();
+  check_shown();
+  check_bounce_between_steps();
   check_determinism();
   return g_tests.finish("particle_system");
 }

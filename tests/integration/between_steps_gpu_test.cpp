@@ -1,9 +1,9 @@
 // Verifies on the real render device that the picture of a moment between two
 // fixed steps is the one of that moment (#1689): everything that moves is
 // drawn on its way from the last step's pose to this one's, its lamps, its
-// plants and the view of its scene capture like its meshes. A lamp left where
-// the step ends is ahead of its own model, lights the floor from there and
-// throws the model's shadow to its side.
+// plants, its particles (#1692) and the view of its scene capture like its
+// meshes. A lamp left where the step ends is ahead of its own model, lights the
+// floor from there and throws the model's shadow to its side.
 //
 // What a scene is about rides on a carrier that slides and turns in one step,
 // and the clock is held halfway through that step. The picture has to be the
@@ -13,7 +13,7 @@
 
 #include "../gpu_scene_fixture.h"
 #include "../lit_ball.h"
-#include "../plain_material.h"
+#include "../project_asset.h"
 
 #include "engine/content/asset_identity.h"
 #include "engine/core/engine_stats.h"
@@ -40,6 +40,10 @@ using engine::tests::CapturedFrame;
 constexpr const char *kRedPath = "assets/materials/between_steps_red.mat";
 constexpr const char *kRedGuid = "b3e4f7a1-0c58-4d2b-8a96-5f1d7c30e942";
 constexpr Vec3 kRed(0.9F, 0.04F, 0.04F);
+constexpr const char *kDotsPath = "assets/between_steps_dots.particles";
+constexpr const char *kDotsGuid = "7e19c4b2-6a3d-4f58-9b07-2d8e5fa1c463";
+constexpr engine::tests::StillDots kDots{
+    .atOnce = 60, .spread = 0.5F, .size = 0.15F, .color = kRed};
 
 constexpr Vec3 kEye(0.0F, 2.6F, 5.0F);
 constexpr Vec3 kTarget(0.0F, 0.6F, 0.0F);
@@ -249,13 +253,26 @@ bool build_painted(World &world, const Ride &ride) noexcept {
          look(world);
 }
 
+/// A cloud of dots that ride along with their emitter.
+bool build_sparkling(World &world, const Ride &ride) noexcept {
+  engine::runtime::ParticleEmitterComponent dots{};
+  dots.seed = 7U;
+  dots.worldSpace = false;
+  const Entity cloud = add_other(
+      world, ride, standing(Vec3(-0.6F, 1.0F, 0.8F), Vec3(1.0F, 1.0F, 1.0F)));
+  return engine::content::parse_asset_guid(kDotsGuid, &dots.systemRef.guid) &&
+         add_things(world, ride) && (cloud != kInvalidEntity) &&
+         world.add_particle_emitter(cloud, dots) &&
+         add_sun(world, Transform{}, 3.0F) && look(world);
+}
+
 struct Scene final {
   const char *name;
   const char *picture; // the start of its pictures' file names
   bool (*build)(World &world, const Ride &ride) noexcept;
   const char *off = nullptr; // a console variable to draw it without
 };
-constexpr std::array<Scene, 8> kScenes = {{
+constexpr std::array<Scene, 9> kScenes = {{
     {"sun", "between_sun", &build_sunlit},
     {"spot light", "between_spot", &build_spotlit},
     {"point light", "between_point", &build_bulblit},
@@ -265,6 +282,7 @@ constexpr std::array<Scene, 8> kScenes = {{
     {"scatter as draws", "between_scatter", &build_scattered,
      "r_instance_sets"},
     {"decal", "between_decal", &build_painted},
+    {"particles", "between_particles", &build_sparkling},
 }};
 
 bool settle(engine::EnginePipeline &pipeline) noexcept {
@@ -382,9 +400,12 @@ int main() {
   if (!engine::tests::enter_asset_root()) {
     return 1;
   }
-  const engine::tests::PlainMaterial red(kRedPath, kRedGuid, kRed);
-  if (!red.written()) {
-    std::fprintf(stderr, "FAIL: the material could not be written\n");
+  const engine::tests::ProjectAsset red(
+      kRedPath, kRedGuid, engine::tests::plain_material_text(kRed));
+  const engine::tests::ProjectAsset dots(kDotsPath, kDotsGuid,
+                                         engine::tests::still_dots_text(kDots));
+  if (!red.written() || !dots.written()) {
+    std::fprintf(stderr, "FAIL: the test's assets could not be written\n");
     return 8;
   }
   return engine::tests::run_gpu_scene_test("between_steps_gpu", &body);

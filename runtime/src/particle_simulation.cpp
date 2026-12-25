@@ -73,6 +73,8 @@ void ParticlePool::release() noexcept {
   m_particles = nullptr;
   m_capacity = 0U;
   m_count = 0U;
+  m_newborn = 0U;
+  m_stepSeconds = 0.0F;
   m_time = 0.0F;
   m_emitCarry = 0.0F;
   m_emitting = false;
@@ -149,6 +151,7 @@ void ParticlePool::advance(const ParticleSystemDesc &desc,
       continue;
     }
     p.velocity = math::mul(math::add(p.velocity, math::mul(gravity, dt)), keep);
+    p.previousPosition = p.position;
     p.position = math::add(p.position, math::mul(p.velocity, dt));
     p.rotation += p.angularVelocity * dt;
     m_particles[kept] = p;
@@ -220,6 +223,7 @@ Particle ParticlePool::make_particle(
     particle.velocity =
         math::rotate_vector(particle.velocity, placement.rotation);
   }
+  particle.previousPosition = particle.position;
   particle.lifetime = next_in(desc.lifetime);
   particle.startSize = next_in(desc.size);
   particle.rotation = next_in(desc.rotation);
@@ -241,6 +245,7 @@ void ParticlePool::spawn(const ParticleSystemDesc &desc,
     m_particles[m_count] = make_particle(desc, placement);
     ++m_count;
   }
+  m_newborn = count;
 }
 
 void ParticlePool::step(const ParticleSystemDesc &desc,
@@ -249,6 +254,7 @@ void ParticlePool::step(const ParticleSystemDesc &desc,
   if ((m_particles == nullptr) || (dt <= 0.0F)) {
     return;
   }
+  m_stepSeconds = dt;
   const math::Vec3 down(0.0F, -kStandardGravity * desc.gravity, 0.0F);
   advance(desc,
           placement.worldSpace ? down
@@ -268,22 +274,28 @@ void ParticlePool::step(const ParticleSystemDesc &desc,
 
 ParticleLook ParticlePool::look(const ParticleSystemDesc &desc,
                                 const ParticleEmitterPlacement &placement,
-                                std::uint32_t index) const noexcept {
+                                std::uint32_t index,
+                                float alpha) const noexcept {
   const Particle &p = m_particles[index];
-  const float t = clamp_unit(p.age / p.lifetime);
+  const bool ended = alpha >= 1.0F;
+  const float toGo = ended ? 0.0F : ((1.0F - alpha) * m_stepSeconds);
+  const float age = (p.age > toGo) ? (p.age - toGo) : 0.0F;
+  const float t = clamp_unit(age / p.lifetime);
+  const math::Vec3 place =
+      ended ? p.position : math::lerp(p.previousPosition, p.position, alpha);
   ParticleLook look{};
   look.position =
       placement.worldSpace
-          ? p.position
+          ? place
           : math::add(placement.position,
-                      math::rotate_vector(p.position, placement.rotation));
+                      math::rotate_vector(place, placement.rotation));
   look.size = p.startSize * particle_size_scale_at(desc, t);
   look.color = particle_color_at(desc, t);
-  look.rotation = p.rotation * kDegreesToRadians;
+  look.rotation = (p.rotation - (p.angularVelocity * toGo)) * kDegreesToRadians;
   const std::uint32_t cells = desc.sheetColumns * desc.sheetRows;
   if (cells > 1U) {
     const float position = (desc.sheetFrameRate > 0.0F)
-                               ? (p.age * desc.sheetFrameRate)
+                               ? (age * desc.sheetFrameRate)
                                : (t * static_cast<float>(cells));
     const auto frame = static_cast<std::uint32_t>(position);
     look.frame = (desc.sheetFrameRate > 0.0F)
@@ -297,7 +309,8 @@ std::uint64_t ParticlePool::state_hash() const noexcept {
   std::uint64_t hash = core::kFnv1a64Offset;
   for (std::uint32_t i = 0U; i < m_count; ++i) {
     const Particle &p = m_particles[i];
-    hash = hash_vec3(hash_vec3(hash, p.position), p.velocity);
+    hash = hash_vec3(hash_vec3(hash, p.position), p.previousPosition);
+    hash = hash_vec3(hash, p.velocity);
     hash = hash_float(hash_float(hash, p.age), p.lifetime);
     hash = hash_float(hash_float(hash, p.startSize), p.rotation);
     hash = hash_float(hash, p.angularVelocity);

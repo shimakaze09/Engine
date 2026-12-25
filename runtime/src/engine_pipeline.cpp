@@ -312,7 +312,7 @@ struct EnginePipeline::Impl final {
   /// The voices playing the World's AudioSource components during play.
   runtime::AudioSources audioSources{};
   /// The particles of the World's ParticleEmitter components during play,
-  /// stepped in run_fixed_tick_scripts; its pools free with this Impl.
+  /// stepped in follow_fixed_step; its pools free with this Impl.
   runtime::ParticleEmitters particleEmitters{
       runtime::production_particle_textures()};
   /// The Post Profiles the game camera finishes its view with.
@@ -367,10 +367,10 @@ struct EnginePipeline::Impl final {
   // Draw-command overflow is reported once per run, not once per frame.
   bool droppedDrawsLogged = false;
   std::uint32_t lastDroppedDrawCommands = 0U;
-  // Lights, captures and decals are collected right after render prep, in
-  // the same mutation epoch as the draw list, so a submission never carries
-  // draws from one side of the post-frame flush and lights from the other,
-  // nor a draw naming an index the flush recycled.
+  // Lights, captures, particles and decals are collected right after render
+  // prep, in the same mutation epoch as the draw list, so a submission never
+  // carries draws from one side of the post-frame flush and lights from the
+  // other, nor a draw naming an index the flush recycled.
   renderer::SceneLightData frameSceneLights{};
   runtime::SceneDecals frameDecals{};
   runtime::SceneInstanceSets frameInstanceSets{};
@@ -476,11 +476,13 @@ struct EnginePipeline::Impl final {
   void run_fixed_tick_scripts() noexcept;
   void step_animation() noexcept;
   void stage_camera() noexcept;
-  /// Advances spring arms, authored cameras and the camera blend by one
-  /// fixed step against the World's composed transforms as they stand, and
-  /// pushes the result onto the interpolation pair. Runs once per fixed
-  /// step, with the transforms of that step: between steps for every step
-  /// but a frame's last, and from the camera stage for the last.
+  /// What goes by the pose a fixed step ended in, once that is composed: the
+  /// particles its emitters let go, which a replay repeats, and the cameras.
+  /// Runs between steps, and in the camera stage for a frame's last step.
+  void follow_fixed_step() noexcept;
+  /// Advances spring arms, authored cameras and the camera blend by
+  /// `deltaSeconds` against the World's composed transforms as they stand,
+  /// and pushes the result onto the interpolation pair.
   void evaluate_cameras_for_step(float deltaSeconds) noexcept;
   bool stage_render_prep_graph() noexcept;
   /// Takes the graph's count of draws that did not fit, reporting the first
@@ -1263,10 +1265,10 @@ bool EnginePipeline::Impl::run_fixed_step(std::uint32_t step) noexcept {
   const auto deltaSeconds = static_cast<float>(core::kFixedDeltaSeconds);
   if (step > 0U) {
     // The step before this one committed its pose without recomposing
-    // it; that pose is what its camera is evaluated against and what this
+    // it; that pose is what its emitters and cameras go by and what this
     // step's gameplay reads.
     world->end_update_phase();
-    evaluate_cameras_for_step(deltaSeconds);
+    follow_fixed_step();
   }
   static_cast<void>(core::advance_input_step());
   RUN_STAGE(Scripting, run_fixed_tick_scripts());
@@ -1282,9 +1284,6 @@ void EnginePipeline::Impl::run_fixed_tick_scripts() noexcept {
   // Agents walk after the step's scripts, so a destination a script sets
   // in on_fixed_tick is acted on in the same step.
   navAgents.step(*world, sceneNavigation, deltaSeconds);
-  // Emitters follow the step's scripted motion; their particles are part
-  // of the step, so a replay repeats them.
-  particleEmitters.step(*world, assetCatalog.get(), deltaSeconds);
   scripting::flush_deferred_mutations();
 }
 
@@ -1304,6 +1303,12 @@ void EnginePipeline::Impl::step_animation() noexcept {
 // camera evaluation so render prep culls with this frame's camera; the
 // per-frame cadence contract above stage_scripting applies)
 // ---------------------------------------------------------------------------
+
+void EnginePipeline::Impl::follow_fixed_step() noexcept {
+  const auto deltaSeconds = static_cast<float>(core::kFixedDeltaSeconds);
+  particleEmitters.step(*world, assetCatalog.get(), deltaSeconds);
+  evaluate_cameras_for_step(deltaSeconds);
+}
 
 void EnginePipeline::Impl::evaluate_cameras_for_step(
     float deltaSeconds) noexcept {
@@ -1358,17 +1363,12 @@ void EnginePipeline::Impl::stage_camera() noexcept {
     }
   }
 
-  // The camera advances with the simulation: once per fixed step, with the
-  // fixed delta, against that step's transforms. The steps before the last
-  // were evaluated inside the graph; this is the last one's, now that its
-  // transforms are composed. A frame that ran no step leaves the camera
-  // and the sample pair alone and lets the render alpha carry the view
-  // between them, as it carries every entity: evaluating here anyway
-  // would collapse the pair onto one pose and hold the camera still for a
-  // frame while the world kept moving under it. Without a valid pair
-  // there is nothing to carry, so that frame still evaluates, with no
-  // time passing. A paused frame evaluates the same way: nothing moves
-  // under it, and an edit to a camera shows at once.
+  // The last step's particles and cameras, now that its transforms are
+  // composed. A frame that ran no step only lets the render alpha carry the
+  // view between the two samples, as it carries every entity: evaluating
+  // would hold the camera still while the world moved on under it. Without a
+  // valid pair to carry, or paused, where an edit to a camera has to show at
+  // once, it evaluates with no time passing.
   // A Camera appearing or going is published on its own frame, step or
   // none, with no pair carried across (one side presents no camera): a wait
   // for the next step left the Game view black at an uncapped frame rate.
@@ -1376,7 +1376,7 @@ void EnginePipeline::Impl::stage_camera() noexcept {
     cameraSampleValid = false;
   }
   if (clock.stepsThisFrame > 0U) {
-    evaluate_cameras_for_step(static_cast<float>(core::kFixedDeltaSeconds));
+    follow_fixed_step();
   } else if (!cameraSampleValid || !isPlaying) {
     evaluate_cameras_for_step(0.0F);
   }
@@ -1575,10 +1575,11 @@ bool EnginePipeline::Impl::request_scene_view(
   return true;
 }
 
-/// Gives `view` the frame's decals, instance sets and fog, which both
-/// views draw.
+/// Gives `view` the frame's particles, decals, instance sets and fog, which
+/// both views draw.
 void EnginePipeline::Impl::attach_scene_lists(
     renderer::RenderViewDesc *view) const noexcept {
+  view->particles = &particleEmitters.draw_list();
   view->decals = &frameDecals.draw_list();
   view->instanceSets = &frameInstanceSets.draw_list();
   view->fog = frameHasFog ? &frameFog : nullptr;
@@ -1589,6 +1590,7 @@ void EnginePipeline::Impl::attach_scene_lists(
 void EnginePipeline::Impl::collect_frame_scene_data() noexcept {
   const float alpha = isPlaying ? static_cast<float>(clock.renderAlpha) : 1.0F;
   frameSceneLights = collect_scene_lights(*world, alpha);
+  particleEmitters.collect(*world, alpha);
   frameDecals.collect(*world, assetDatabase.get(), alpha);
   frameHasFog = runtime::find_scene_fog(*world, &frameFog);
   frameInstanceSets.collect(*world, assetDatabase.get(), alpha,
@@ -1717,10 +1719,8 @@ void EnginePipeline::Impl::stage_render() noexcept {
   gameView.preparesFrame = gameShown || sceneViewThisFrame;
   gameView.presents = !startupHold.holds();
   gameView.drawOverlays = !sceneViewThisFrame;
-  gameView.particles = &particleEmitters.draw_list();
   attach_scene_lists(&gameView);
   gameView.post = cameraPost.game_view_settings(*world, assetCatalog.get());
-  sceneView.particles = gameView.particles;
   renderer::flush_renderer_view(
       gameView, commandBuffer->view(), meshRegistry.get(),
       static_cast<float>(clock.simulationSeconds), frameSceneLights,

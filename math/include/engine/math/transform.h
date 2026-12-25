@@ -89,10 +89,9 @@ inline Quat local_rotation(const Quat &parentRotation, const Vec3 &parentScale,
 }
 
 /// The rotation that points -Z and +Y where they point on the mesh of an
-/// object with this world rotation and scale. It is what a view or a spray of
-/// particles goes by, which has a way ahead and a way up but no mirror image
-/// of its own: a mirror along either axis turns that one round, and one along
-/// X changes nothing.
+/// object with this world rotation and scale. It is what a view goes by, which
+/// has a way ahead and a way up but no mirror image of its own: a mirror along
+/// either axis turns that one round, and one along X changes nothing.
 constexpr Quat facing_rotation(const Quat &rotation,
                                const Vec3 &scale) noexcept {
   const bool over = scale.y < 0.0F;

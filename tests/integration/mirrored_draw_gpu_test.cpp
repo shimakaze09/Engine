@@ -18,7 +18,7 @@
 #include "../gpu_frame_points.h"
 #include "../gpu_scene_fixture.h"
 #include "../lit_ball.h"
-#include "../plain_material.h"
+#include "../project_asset.h"
 
 #include "engine/content/asset_identity.h"
 #include "engine/core/simulation_clock.h"
@@ -455,7 +455,8 @@ int main() {
   if (!engine::tests::enter_asset_root()) {
     return 1;
   }
-  const engine::tests::PlainMaterial red(kRedPath, kRedGuid, kRed);
+  const engine::tests::ProjectAsset red(
+      kRedPath, kRedGuid, engine::tests::plain_material_text(kRed));
   if (!red.written()) {
     std::fprintf(stderr, "FAIL: the material could not be written\n");
     return 8;

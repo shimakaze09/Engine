@@ -2,10 +2,11 @@
 // starts each enabled emitter that plays on start, steps every emitter's
 // particles at the fixed step from its entity's world transform, and
 // forgets an emitter when its component or entity goes or the World's
-// content is replaced, and lays every live particle out as the renderer's
-// ParticleDrawList. Scripts and agents play, stop and clear an emitter
-// through command(). The particle pools, the loaded Particle System assets
-// and their textures are runtime state held here, never in the component.
+// content is replaced, and lays the particles out for each frame as the
+// renderer's ParticleDrawList, on their way between two steps as the meshes
+// are. Scripts and agents play, stop and clear an emitter through
+// command(). The particle pools, the loaded Particle System assets and
+// their textures are runtime state held here, never in the component.
 
 #pragma once
 
@@ -41,17 +42,29 @@ public:
   /// as the header says, loading each asset through `catalog` (its
   /// AssetRef's catalogued path) the first time an emitter needs it. An
   /// asset that names nothing catalogued, or will not load, is reported
-  /// once per emitter, and the emitter stays empty. Main thread, after
-  /// the step's scripts; allocates only when an emitter starts.
+  /// once per emitter, and the emitter stays empty. Main thread, once the
+  /// World's transforms are composed for the pose the step ends in, so
+  /// particles leave their emitter where it is by then; allocates only
+  /// when an emitter starts.
   void step(const World &world, const content::AssetCatalog *catalog,
             float dt) noexcept;
+
+  /// Lays the particles out in draw_list() for a frame drawn `alpha` of the
+  /// way from the step before the last to the last one, 1 being where that
+  /// ended: each emitter on the pose its entity's mesh is drawn with
+  /// (interpolated_world_matrix), its particles as they are by then. An
+  /// entity with no pose from before the step, as where play resumes, is
+  /// drawn where the step ended, and so are its particles. An emitter that
+  /// is gone or disabled shows nothing, step or none. Main thread, with the
+  /// World's transforms composed; allocates nothing.
+  void collect(const World &world, float alpha) noexcept;
 
   /// Frees every pool, releases every texture and forgets every emitter
   /// and loaded asset: the end of play.
   void clear() noexcept;
 
-  /// Every live particle as of the last step(), one batch per emitter
-  /// with particles, for the renderer. Valid until the next step() or
+  /// What the last collect() laid out, one batch per emitter that shows
+  /// particles, for the renderer. Valid until the next collect() or
   /// clear().
   const renderer::ParticleDrawList &draw_list() const noexcept {
     return m_drawList;
@@ -110,9 +123,9 @@ private:
             float dt) noexcept;
   void load_texture(const content::AssetCatalog *catalog,
                     LoadedSystem &system) noexcept;
-  /// Lays every live particle out in m_drawList.
-  void build_draw_list() noexcept;
-  bool append_batch(const Entry &entry) noexcept;
+  /// Adds `entry`'s particles to m_drawList; false when not all of them fit.
+  bool append_batch(const World &world, const Entry &entry,
+                    float alpha) noexcept;
 
   Entry m_entries[World::kMaxParticleEmitterComponents]{};
   LoadedSystem m_systems[kMaxLoadedSystems]{};

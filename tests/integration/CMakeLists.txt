@@ -3733,6 +3733,19 @@ engine_add_test_executable(engine_integration_carried_between_steps
     integration
 )
 
+engine_add_test_executable(engine_integration_carried_particles
+    SOURCES
+    carried_particles_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    ${CMAKE_SOURCE_DIR}/scripting/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_scripting
+    LABELS
+    integration
+)
+
 engine_add_test_executable(engine_integration_mirrored_carrier
     SOURCES
     mirrored_carrier_test.cpp
