@@ -62,13 +62,18 @@ void draw_inspector() noexcept {
   draw_inspector_panel();
 }
 
-/// Where the Inspector shows the field `id`, two frames after what it shows
-/// may have changed; (-1, -1) when it shows none.
+/// Where the Inspector shows the number `id`, two frames after what it shows
+/// may have changed; (-1, -1) when it shows none. A search draws a frame a
+/// step, so it goes down one column, which the box of every number crosses:
+/// a plain one's is as wide as the row's right half, an angle's ends it.
 ImVec2 place_of(EditorUi &ui, ImGuiID id) {
+  constexpr float kNumbersColumn = 0.88F;
   static_cast<void>(ui.frame(&draw_inspector));
   static_cast<void>(ui.frame(&draw_inspector));
-  return ui.find(ImGui::FindWindowByName("Inspector")->Rect(), id,
-                 &draw_inspector);
+  ImRect column = ImGui::FindWindowByName("Inspector")->Rect();
+  const float width = column.GetWidth();
+  column.Min.x += width * kNumbersColumn;
+  return ui.find(column, id, &draw_inspector, ImVec2(width, 6.0F));
 }
 
 /// Types `text` over the value of the field `id` and ends with Enter.
