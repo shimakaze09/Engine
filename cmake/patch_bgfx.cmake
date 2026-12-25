@@ -111,4 +111,30 @@ function(engine_patch_bgfx bgfx_superproject_dir)
         "VK_CHECK(vkAllocateDescriptorSets(m_device, &dsai, &descriptorSet) );"
         "result = vkAllocateDescriptorSets(m_device, &dsai, &descriptorSet); // from the next pool"
         "Vulkan descriptor pool asserts its last attempt")
+    # Vulkan: a view got a timer and a name of its own only where it drew. The
+    # time of one that only dispatches went to the view drawn before it, or to
+    # none at the start of a frame, and a capture showed several in a row
+    # under the first one's name. Direct3D and OpenGL time every view they
+    # change to. With these four, so does Vulkan, and a view that dispatches
+    # first and then draws keeps its one timer.
+    engine_patch_bgfx_file(
+        "${bgfx_superproject_dir}/bgfx/src/renderer_vk.cpp"
+        "if (!wasCompute)"
+        "if (!wasCompute || viewChanged)"
+        "Vulkan names every view that dispatches")
+    engine_patch_bgfx_file(
+        "${bgfx_superproject_dir}/bgfx/src/renderer_vk.cpp"
+        "if (item > 1)"
+        "if (viewChanged && item > 1)"
+        "Vulkan ends a view's timer at the next view")
+    engine_patch_bgfx_file(
+        "${bgfx_superproject_dir}/bgfx/src/renderer_vk.cpp"
+        "profiler.begin(view);"
+        "if (viewChanged) { profiler.begin(view); }"
+        "Vulkan starts a view's timer once")
+    engine_patch_bgfx_file(
+        "${bgfx_superproject_dir}/bgfx/src/renderer_vk.cpp"
+        "const RenderCompute& compute = renderItem.compute;"
+        "if (viewChanged) { profiler.end(); profiler.begin(view); } const RenderCompute& compute = renderItem.compute;"
+        "Vulkan times a view that only dispatches")
 endfunction()

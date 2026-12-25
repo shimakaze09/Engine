@@ -1124,10 +1124,12 @@ holds the finished image, after FXAA and before the present:
 `engine_integration_overlay_layer_gpu`), GPU profiler (the renderer labels what
 it opens on the device with its view and its row of the frame pass table, `game:
 bloom`, which is the bgfx view's name in a graphics debugger's capture too, in
-every build configuration; bgfx times each view, and `gpu_pass_timeline.h`
-credits every answer to the pass that had the view in the frame it is about and
-counts a frame once all of its answers are in, so the passes' times and what ran
-outside them make the frame's: `engine_unit_gpu_pass_timeline`,
+every build configuration; bgfx times each view, on Vulkan those that only
+dispatch since a local fix (`engine_integration_compute_dispatch_gpu`), and
+`gpu_pass_timeline.h` credits every answer to the pass that had the view in the
+frame it is about and counts a frame once all of its answers are in, so the
+passes' times and what ran outside them make the frame's:
+`engine_unit_gpu_pass_timeline`,
 `engine_unit_render_device_times`, `engine_integration_gpu_pass_times_gpu`; the
 timers run only while `r_gpu_times` is set or the Profiler is open, since bgfx
 ends Vulkan's render pass at every view it times:
