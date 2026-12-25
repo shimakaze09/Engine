@@ -206,11 +206,6 @@
     "lines": [82]
    }
   },
-  "editor/src/editor_panels_diagnostics.cpp": {
-   "draw_profiler_flame_graph": {
-    "lines": [62]
-   }
-  },
   "editor/src/editor_panels_inspector.cpp": {
    "draw_component_section": {
     "lines": [69],

@@ -1598,8 +1598,8 @@ editor menu), Record Play and Replay (Edit menu, `demorec`, `demoplay` and
 `demostop`; recordings under the project data directory's `Recordings/`, the
 top bar showing REC or REPLAY), a stats overlay (the Scene view's Stats toggle)
 and a Profiler window (Window > Profiler) graphing the last 300 frames, with the
-CPU's scopes and the GPU's passes below (`engine_unit_editor_profiler_panel`),
-both off by default, the Rendering window (Window > Rendering), each entry of the
+CPU's scopes on each thread, their averages and the GPU's passes below
+(`engine_unit_editor_profiler_panel`), both off by default, the Rendering window (Window > Rendering), each entry of the
 renderer's settings table a property row on its section's card, a toggle a
 switch, a slider a track and a value box and a choice a menu, one another
 setting rules out greyed with what would bring it back
