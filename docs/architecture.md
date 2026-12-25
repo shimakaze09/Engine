@@ -714,7 +714,13 @@ instead of abort), cvars, console (described commands, which a host that
 registers one on state it owns takes back with `console_unregister`, the newest
 registration winning through `console_register_replacing`:
 `engine_unit_console_registration`), input and input maps, VFS, JSON,
-atomic and durable file writes, job system, allocators, profiler,
+atomic and durable file writes, job system, allocators, profiler (named scopes
+on the main thread and on every worker, which each thread writes to a track of
+its own without a lock and the main thread collects at the frame's end:
+`engine_unit_profiler_tracks`; the job system opens one around every job under
+the job's name; each is averaged over half a second under the scope it runs in:
+`engine_unit_cpu_scope_tally`; a track holds 512 of a frame, and those without
+room are counted),
 reflection, entity handle, service locator, `AssetGuid`/`AssetRef` value types,
 mesh and animation asset formats, `Rng`, simulation clock, debug draw, shared
 primitives such as `FixedHashTable`, and the engine's icon, whose shapes

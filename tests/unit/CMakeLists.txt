@@ -1348,6 +1348,22 @@ engine_add_test_executable(engine_unit_profiler
     engine_core
 )
 
+engine_add_test_executable(engine_unit_profiler_tracks
+    SOURCES
+    profiler_tracks_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_cpu_scope_tally
+    SOURCES
+    cpu_scope_tally_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/core/src
+    PRIVATE_DEPS
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_pool_allocator
     SOURCES
     pool_allocator_test.cpp

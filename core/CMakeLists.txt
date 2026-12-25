@@ -139,6 +139,7 @@ engine_add_module_library(engine_core
     ${ENGINE_CORE_SOCKET_SOURCE}
     ${ENGINE_CORE_FRAME_OS_SOURCE}
     src/project_data.cpp
+    src/cpu_scope_tally.cpp
     src/profiler.cpp
     src/reflect.cpp
     src/service_locator.cpp
