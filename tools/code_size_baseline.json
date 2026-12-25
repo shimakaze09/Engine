@@ -4,14 +4,13 @@
   "core/src/json.cpp": 1909,
   "physics/src/convex_hull.cpp": 1051,
   "physics/src/narrow_phase.cpp": 1064,
-  "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
   "runtime/include/engine/runtime/world.h": 1272,
-  "runtime/src/engine_pipeline.cpp": 1978,
+  "runtime/src/engine_pipeline.cpp": 1975,
   "runtime/src/scripting_bridge.cpp": 1171,
   "runtime/src/world_components.cpp": 1339,
   "scripting/src/dap_server.cpp": 1009,
-  "scripting/src/entity_script_bindings.cpp": 1426
+  "scripting/src/entity_script_bindings.cpp": 1422
  },
  "functions": {
   "audio/src/audio.cpp": {
@@ -207,11 +206,6 @@
     "lines": [82]
    }
   },
-  "editor/src/editor_panels_diagnostics.cpp": {
-   "draw_profiler_flame_graph": {
-    "lines": [62]
-   }
-  },
   "editor/src/editor_panels_inspector.cpp": {
    "draw_component_section": {
     "lines": [69],
@@ -331,8 +325,8 @@
     "parameters": [11]
    },
    "bilateral_advance_ccd": {
-    "cognitive": [84],
-    "lines": [306],
+    "cognitive": [82],
+    "lines": [298],
     "nesting": [5]
    }
   },
@@ -360,7 +354,7 @@
   "physics/src/constraint_solver.cpp": {
    "solve_constraints": {
     "cognitive": [59],
-    "lines": [149],
+    "lines": [147],
     "nesting": [5]
    }
   },
@@ -478,19 +472,6 @@
     "lines": [106]
    }
   },
-  "physics/src/physics.cpp": {
-   "<lambda>": {
-    "cognitive": [37]
-   },
-   "note_trigger_overlap": {
-    "parameters": [9]
-   },
-   "resolve_collisions": {
-    "cognitive": [244],
-    "lines": [598],
-    "nesting": [5]
-   }
-  },
   "physics/src/physics_query.cpp": {
    "ray_intersects_capsule": {
     "cognitive": [26],
@@ -526,13 +507,6 @@
    },
    "sweep_sphere": {
     "parameters": [8]
-   }
-  },
-  "physics/src/physics_step.cpp": {
-   "step_physics_range": {
-    "cognitive": [98],
-    "lines": [172],
-    "nesting": [5]
    }
   },
   "physics/src/tri_mesh.cpp": {
@@ -793,7 +767,7 @@
   },
   "runtime/src/render_prep_pipeline.cpp": {
    "enqueue_render_prep_pipeline": {
-    "lines": [94],
+    "lines": [91],
     "parameters": [16]
    }
   },

@@ -227,6 +227,13 @@ bool advance_to_contact(const ColliderWorldGeometry &moving,
 
 } // namespace
 
+bool sweeps_ahead(const PhysicsContext &context,
+                  const RigidBody &body) noexcept {
+  const float speed = math::length(body.velocity);
+  return !(speed < 1e-6F) &&
+         !(speed < validated_ccd_threshold(context.ccdThresholdCvar));
+}
+
 /// Bilateral advancement CCD (Erwin Coumans, GDC 2013): sweeps the moving
 /// collider through dt-normalized time, advancing by conservative separation
 /// bounds until contact or the current-best TOI. Only fast movers sweep —
@@ -258,7 +265,9 @@ CcdSweepResult bilateral_advance_ccd(const PhysicsWorldView &world,
   CcdSweepResult result{};
 
   // A trigger stops at nothing, so it has nothing to sweep for.
-  if (!std::isfinite(dt) || (dt <= 0.0F) || collider.isTrigger) {
+  const PhysicsContext &physicsCtx = world.physics_context();
+  if (!std::isfinite(dt) || (dt <= 0.0F) || collider.isTrigger ||
+      !sweeps_ahead(physicsCtx, body)) {
     return result;
   }
 
@@ -268,16 +277,6 @@ CcdSweepResult bilateral_advance_ccd(const PhysicsWorldView &world,
   }
 
   const float speed = math::length(body.velocity);
-  if (speed < 1e-6F) {
-    return result;
-  }
-
-  const PhysicsContext &physicsCtx = world.physics_context();
-  const float threshold = validated_ccd_threshold(physicsCtx.ccdThresholdCvar);
-  if (speed < threshold) {
-    return result;
-  }
-
   const float travelDist = speed * dt;
 
   const math::Vec3 movingHe = math::aabb_half_extents(movingGeometry.worldAabb);
@@ -552,7 +551,7 @@ CcdSweepResult bilateral_advance_ccd(const PhysicsWorldView &world,
     // used for genuinely slow targets.
     const float otherSpeed = math::length(bestOtherVel);
     const bool otherOwnSweepWouldRun =
-        (otherSpeed >= threshold) &&
+        (otherSpeed >= validated_ccd_threshold(physicsCtx.ccdThresholdCvar)) &&
         ((otherSpeed * dt) > (bestOtherMinHalf * 0.5F));
     result.targetRespondsInCcd =
         (result.targetInverseMass > 0.0F) && otherOwnSweepWouldRun;

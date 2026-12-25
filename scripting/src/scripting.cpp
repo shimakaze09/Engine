@@ -62,6 +62,7 @@ extern "C" {
 #include "engine/core/input.h"
 #include "engine/core/logging.h"
 #include "engine/core/mem_tracker.h"
+#include "engine/core/profiler.h"
 #include "engine/core/string_util.h"
 #include "engine/core/test_counter.h"
 #include "engine/core/thread_affinity.h"
@@ -541,6 +542,7 @@ void reset_run_state() noexcept {
 
 void dispatch_physics_callbacks(const core::Entity *pairData,
                                 std::size_t pairCount) noexcept {
+  PROFILE_SCOPE("collision-callbacks");
   dispatch_collision_handlers(lua_state(), pairData, pairCount,
                               push_entity_handle);
 }
@@ -548,11 +550,13 @@ void dispatch_physics_callbacks(const core::Entity *pairData,
 void dispatch_trigger_callbacks(const core::Entity *pairData,
                                 const std::uint8_t *entered,
                                 std::size_t eventCount) noexcept {
+  PROFILE_SCOPE("trigger-callbacks");
   dispatch_trigger_handlers(lua_state(), pairData, entered, eventCount,
                             push_entity_handle);
 }
 
 void dispatch_animation_event_callbacks() noexcept {
+  PROFILE_SCOPE("animation-callbacks");
   dispatch_anim_event_handlers();
 }
 
@@ -568,6 +572,7 @@ void set_simulation_clock(const core::SimulationClock &clock) noexcept {
 
 void dispatch_timers() noexcept {
   ENGINE_ASSERT_MAIN_THREAD();
+  PROFILE_SCOPE("timers");
   dispatch_lua_timers(lua_state());
 }
 
@@ -582,6 +587,7 @@ void clear_timers() noexcept { clear_lua_timer_bindings(lua_state()); }
 
 void tick_coroutines() noexcept {
   ENGINE_ASSERT_MAIN_THREAD();
+  PROFILE_SCOPE("coroutines");
   // Ticks, not rendered frames: engine.wait_frames(n) waits n fixed
   // simulation steps, so a coroutine resumes at the same point in the
   // simulation whatever the frame rate (docs/decisions/0019).

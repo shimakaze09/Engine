@@ -28,6 +28,7 @@ python tools/check_comment_quality.py
 python tools/check_module_deps.py
 python tools/check_component_cycles.py
 python tools/check_product_reach.py
+python tools/check_vfs_bypass.py
 python tools/check_dependency_pins.py
 python tools/check_content_attributes.py
 python tools/check_test_timing.py
@@ -81,23 +82,24 @@ These override every tier below.
 ## Tier: renderer, shaders, post stack
 
 **CI verifies this tier only partly.** Only the Linux, Windows and macOS
-Release lanes build with the shader cook; every other lane passes
-`ENGINE_BGFX_SHADERC=OFF`. The Linux Release lane runs the `gpu`-labelled
-suites on Mesa's software Vulkan (lavapipe) under Xvfb, so a crash in the
-device path, an unbound pass or a readback those suites assert fails
-there, as does a windowed coin_run play whose presented frame is not a
-rendered picture (the frame is kept as the `coin-run-final-frame`
-artifact). The Windows Release lane runs the same suites on WARP, Microsoft's
-software rasterizer, through D3D11 and through D3D12
-(`ENGINE_CVAR_r_bgfx_software_adapter=1`). The macOS Release lane runs
-the Metal regressions on the runner's paravirtual Apple GPU, not yet the
-whole tier. On lavapipe, `engine_integration_golden_frames_gpu` holds four
-frames against stored references, so a change to what those scenes show
-fails there; a failed comparison's frame and difference image are kept as
-the `golden-frames` artifact. Nothing runs the suites on a hardware GPU or
-OpenGL. The web lane draws frames on SwiftShader's
-WebGL2 but only fails on an error; it compares no image. Treat a green CI
-run as evidence for what those suites assert, and nothing more.
+Release lanes, the four WARP lanes and the benchmark lane build with the
+shader cook; every other lane passes `ENGINE_BGFX_SHADERC=OFF`. The Linux
+Release lane runs the `gpu`-labelled suites on Mesa's software Vulkan
+(lavapipe) under Xvfb, so a crash in the device path, an unbound pass or a
+readback those suites assert fails there, as does a windowed coin_run play
+whose presented frame is not a rendered picture (the frame is kept as the
+`coin-run-final-frame` artifact). The `windows d3d11` and `windows d3d12`
+lanes run the same suites on WARP, Microsoft's software rasterizer
+(`ENGINE_CVAR_r_bgfx_software_adapter=1`), each on two runners that take
+half of them. The macOS Release lane runs the Metal regressions on the
+runner's paravirtual Apple GPU, not yet the whole tier. On lavapipe,
+`engine_integration_golden_frames_gpu` holds four frames against stored
+references, so a change to what those scenes show fails there; a failed
+comparison's frame and difference image are kept as the `golden-frames`
+artifact. Nothing runs the suites on a hardware GPU or OpenGL. The web lane
+draws frames on SwiftShader's WebGL2 but only fails on an error; it
+compares no image. Treat a green CI run as evidence for what those suites
+assert, and nothing more.
 
 Required:
 

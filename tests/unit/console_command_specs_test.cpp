@@ -136,6 +136,7 @@ void check_engine_commands_are_described() noexcept {
                                        "scenes",
                                        "selection",
                                        "select",
+                                       "cpu_times",
                                        "gpu_times",
                                        "gpu_memory",
                                        "frame_passes",
@@ -173,6 +174,11 @@ void check_engine_commands_are_described() noexcept {
   expect(help.ran && help.ok && (help.type == ConsoleValueType::Integer) &&
              (help.integer == static_cast<std::int64_t>(count)),
          "help returns how many commands there are");
+  const ConsoleResult cpuTimes = run("cpu_times");
+  expect(cpuTimes.ran && cpuTimes.ok &&
+             (cpuTimes.type == ConsoleValueType::Number) &&
+             (cpuTimes.number == 0.0) && printed("frames measured: 0"),
+         "cpu_times returns 0 before a frame is measured, and says so");
   const ConsoleResult times = run("gpu_times");
   expect(times.ran && times.ok && (times.type == ConsoleValueType::Number) &&
              (times.number == 0.0),

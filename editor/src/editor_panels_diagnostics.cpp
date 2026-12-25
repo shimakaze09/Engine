@@ -1,6 +1,6 @@
-// Implements the editor's Profiler window (frame numbers, CPU flame graph,
-// GPU time by pass, memory by subsystem) and the stats overlay over the Game
-// or Scene view.
+// Implements the editor's Profiler window (frame numbers, CPU flame graph by
+// thread, CPU time by stage and job, GPU time by pass, memory by subsystem)
+// and the stats overlay over the Game or Scene view.
 
 #include "editor_panels_diagnostics.h"
 
@@ -29,10 +29,12 @@
 #include <filesystem>
 #include <limits>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "engine/core/cvar.h"
 #include "engine/core/engine_stats.h"
+#include "engine/core/job_system.h"
 #include "engine/core/json.h"
 #include "engine/core/logging.h"
 #include "engine/core/mem_tracker.h"
@@ -58,68 +60,129 @@ namespace engine::editor {
 
 namespace {
 
+/// Where one thread's scopes are drawn: the corner of its first lane, how
+/// long a millisecond is, and how tall a bar and the lane it is in are.
+struct FlameLanes final {
+  ImVec2 origin{};
+  float pixelsPerMs = 0.0F;
+  float barHeight = 0.0F;
+  float laneHeight = 0.0F;
+};
+
+/// Draws the `index`th scope of a thread as a bar in the lane of its depth,
+/// with its name and time on it where they fit, and on hover where not.
+void draw_flame_bar(const FlameLanes &lanes, const core::ProfileEntry &entry,
+                    float startMs, std::size_t index) noexcept {
+  const float x0 = lanes.origin.x + (startMs * lanes.pixelsPerMs);
+  const float x1 = x0 + (entry.durationMs * lanes.pixelsPerMs);
+  const float y0 =
+      lanes.origin.y + (static_cast<float>(entry.depth) * lanes.laneHeight);
+  const float y1 = y0 + lanes.barHeight;
+  const int colorSeed =
+      static_cast<int>((index * 37U + entry.depth * 19U) % 155U);
+  const ImU32 color = IM_COL32(80 + colorSeed, 180, 240 - (colorSeed / 2), 220);
+  ImDrawList *drawList = ImGui::GetWindowDrawList();
+  drawList->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), color,
+                          editor_px(2.0F));
+
+  char label[96] = {};
+  std::snprintf(label, sizeof(label), "%s %.2fms",
+                (entry.name != nullptr) ? entry.name : "<unnamed>",
+                static_cast<double>(entry.durationMs));
+  // A bar of less than a pixel can still be pointed at.
+  if (ImGui::IsWindowHovered() &&
+      ImGui::IsMouseHoveringRect(ImVec2(x0, y0),
+                                 ImVec2(std::max(x1, x0 + 1.0F), y1))) {
+    show_tooltip("%s", label);
+  }
+  // Narrower than this, a bar shows no label rather than a clipped stub.
+  if ((x1 - x0) < ImGui::CalcTextSize("MMM").x) {
+    return;
+  }
+  // Clipped to its own bar, so a label never runs over its neighbours.
+  drawList->PushClipRect(ImVec2(x0, y0), ImVec2(x1, y1), true);
+  drawList->AddText(ImVec2(x0 + editor_px(3.0F),
+                           y0 + (ImGui::GetStyle().FramePadding.y * 0.5F)),
+                    IM_COL32(0, 0, 0, 255), label);
+  drawList->PopClipRect();
+}
+
+/// Draws the scopes of thread `track` beside its name, a lane for each depth
+/// they nest to, with `frameMs` across the rest of the window. `startMs` has
+/// where each begins.
+void draw_flame_track(std::uint32_t track,
+                      std::span<const core::ProfileEntry> entries,
+                      const float *startMs, float frameMs) noexcept {
+  // As deep as a frame's scopes and a job's go. A thread has as many lanes
+  // when it did less, so what is below them does not jump from frame to frame.
+  constexpr std::uint32_t kMainLanes = 4U;
+  constexpr std::uint32_t kWorkerLanes = 2U;
+  constexpr const char *kMainName = "Main thread";
+  const ImVec2 corner = ImGui::GetCursorScreenPos();
+  const float width = ImGui::GetContentRegionAvail().x;
+  const float nameWidth =
+      ImGui::CalcTextSize(kMainName).x + ImGui::GetStyle().ItemSpacing.x;
+  std::uint32_t laneCount = (track == 0U) ? kMainLanes : kWorkerLanes;
+  for (const core::ProfileEntry &entry : entries) {
+    laneCount = std::max(laneCount, entry.depth + 1U);
+  }
+  FlameLanes lanes{};
+  lanes.origin = ImVec2(corner.x + nameWidth, corner.y);
+  lanes.pixelsPerMs = std::max(width - nameWidth, 1.0F) / frameMs;
+  // A bar is one line of text tall, so its label fits inside it.
+  lanes.barHeight = ImGui::GetFontSize() + ImGui::GetStyle().FramePadding.y;
+  lanes.laneHeight = lanes.barHeight + editor_px(2.0F);
+  const float height = static_cast<float>(laneCount) * lanes.laneHeight;
+
+  if (track == 0U) {
+    ImGui::TextUnformatted(kMainName);
+  } else {
+    ImGui::Text("Worker %u", track);
+  }
+  ImGui::GetWindowDrawList()->AddRectFilled(
+      lanes.origin,
+      ImVec2(corner.x + width, corner.y + height - editor_px(2.0F)),
+      ImGui::GetColorU32(ImGuiCol_FrameBg), editor_px(2.0F));
+  for (std::size_t i = 0U; i < entries.size(); ++i) {
+    draw_flame_bar(lanes, entries[i], startMs[i], i);
+  }
+  ImGui::SetCursorScreenPos(corner);
+  ImGui::Dummy(ImVec2(width, height));
+}
+
+/// Draws the last frame's CPU scopes against one time line, thread by thread,
+/// those with nothing to do included, and says so when it has too many.
 void draw_profiler_flame_graph() noexcept {
-  std::array<core::ProfileEntry, 256U> entries =
-      std::array<core::ProfileEntry, 256U>();
-  const std::size_t count =
+  // Reads one more than it draws, to know whether that is all of them.
+  std::array<core::ProfileEntry, core::kMaxFlameEntries + 1U> entries =
+      std::array<core::ProfileEntry, core::kMaxFlameEntries + 1U>();
+  const std::size_t found =
       core::profiler_get_entries(entries.data(), entries.size());
-  if (count == 0U) {
+  if (found == 0U) {
     ImGui::TextUnformatted("Profiler: no samples");
     return;
   }
-
-  const float frameMs = core::profiler_frame_time_ms();
-  const float graphMs = (frameMs > 0.001F) ? frameMs : 0.001F;
-  const float graphWidth = ImGui::GetContentRegionAvail().x;
-  // A bar is one line of text tall, so its label fits inside it.
-  const float barHeight =
-      ImGui::GetFontSize() + ImGui::GetStyle().FramePadding.y;
-  const float barSpacing = editor_px(2.0F);
-  // Narrower than this, a bar shows no label rather than a clipped stub.
-  const float minLabelWidth = ImGui::CalcTextSize("MMM").x;
-
-  std::array<float, 256U> startMs{};
-
-  ImDrawList *drawList = ImGui::GetWindowDrawList();
-  const ImVec2 graphOrigin = ImGui::GetCursorScreenPos();
-
-  std::uint32_t maxDepth = 0U;
+  const std::size_t count = std::min(found, core::kMaxFlameEntries);
+  std::array<float, core::kMaxFlameEntries> startMs{};
   static_cast<void>(core::profiler_compute_flame_starts(
-      entries.data(), count, startMs.data(), &maxDepth));
-
-  for (std::size_t i = 0U; i < count; ++i) {
-    const core::ProfileEntry &entry = entries[i];
-    const float thisStartMs = startMs[i];
-    const float x0 = graphOrigin.x + (thisStartMs / graphMs) * graphWidth;
-    const float x1 = x0 + (entry.durationMs / graphMs) * graphWidth;
-    const float y0 = graphOrigin.y +
-                     static_cast<float>(entry.depth) * (barHeight + barSpacing);
-    const float y1 = y0 + barHeight;
-    const int colorSeed =
-        static_cast<int>((i * 37U + entry.depth * 19U) % 155U);
-    const ImU32 color =
-        IM_COL32(80 + colorSeed, 180, 240 - (colorSeed / 2), 220);
-    drawList->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), color,
-                            editor_px(2.0F));
-    if ((x1 - x0) < minLabelWidth) {
-      continue;
+      entries.data(), count, startMs.data(), nullptr));
+  const float frameMs = std::max(core::profiler_frame_time_ms(), 0.001F);
+  const std::uint32_t threads =
+      std::max(core::thread_count(), entries[count - 1U].track + 1U);
+  std::size_t first = 0U;
+  for (std::uint32_t track = 0U; track < threads; ++track) {
+    std::size_t end = first;
+    while ((end < count) && (entries[end].track == track)) {
+      ++end;
     }
-
-    char label[96] = {};
-    const char *name = (entry.name != nullptr) ? entry.name : "<unnamed>";
-    std::snprintf(label, sizeof(label), "%s %.2fms", name,
-                  static_cast<double>(entry.durationMs));
-    // Clipped to its own bar, so a label never runs over its neighbours.
-    drawList->PushClipRect(ImVec2(x0, y0), ImVec2(x1, y1), true);
-    drawList->AddText(ImVec2(x0 + editor_px(3.0F),
-                             y0 + (ImGui::GetStyle().FramePadding.y * 0.5F)),
-                      IM_COL32(0, 0, 0, 255), label);
-    drawList->PopClipRect();
+    draw_flame_track(track, {entries.data() + first, end - first},
+                     startMs.data() + first, frameMs);
+    first = end;
   }
-
-  const float graphHeight =
-      static_cast<float>(maxDepth + 1U) * (barHeight + barSpacing);
-  ImGui::Dummy(ImVec2(graphWidth, graphHeight));
+  if (found > count) {
+    ImGui::TextDisabled("Only the frame's first %u scopes are drawn",
+                        static_cast<std::uint32_t>(count));
+  }
 }
 
 /// Reads one kept frame's value of a series for ImGui::PlotLines.
@@ -375,6 +438,17 @@ void gpu_time_row(const char *name, const renderer::GpuPassTime &time,
                     static_cast<double>(time.peakMs));
 }
 
+/// What a CPU scope's row is called: its name, set in under the scope it runs
+/// in and marked when it is a job, which has no such scope.
+std::array<char, 96>
+cpu_scope_name(const core::CpuScopeTime &scope) noexcept {
+  std::array<char, 96> name{};
+  std::snprintf(name.data(), name.size(), "%*s%s%s",
+                static_cast<int>(2U * scope.depth), "", scope.name,
+                scope.job ? " (job)" : "");
+  return name;
+}
+
 /// Memory by subsystem: each tag's name, and its share of the largest as a
 /// bar.
 void draw_memory_table() noexcept {
@@ -429,6 +503,41 @@ void register_stats_cvars() noexcept {
       "while the Game view is hidden); the toolbar's Stats toggle"));
 }
 
+void draw_cpu_times(const core::CpuTimes &times) noexcept {
+  if (times.frames == 0U) {
+    return;
+  }
+  float nameWidth = 0.0F;
+  for (const core::CpuScopeTime &scope : times.scopes) {
+    nameWidth = std::max(
+        nameWidth, ImGui::CalcTextSize(cpu_scope_name(scope).data()).x);
+  }
+  ImGui::Text("Averages of %u frames of %.3f ms", times.frames,
+              static_cast<double>(times.averageMs));
+  if (times.dropped > 0U) {
+    ImGui::TextDisabled("%u scopes had no room and are left out",
+                        times.dropped);
+  }
+  if (!begin_bar_table("##cpu", nameWidth)) {
+    return;
+  }
+  for (const core::CpuScopeTime &scope : times.scopes) {
+    char value[64] = {};
+    std::snprintf(value, sizeof(value), "%.3f ms",
+                  static_cast<double>(scope.averageMs));
+    bar_row(cpu_scope_name(scope).data(),
+            (times.averageMs > 0.0F) ? (scope.averageMs / times.averageMs)
+                                     : 0.0F,
+            value);
+    show_item_tooltip("%.1f runs a frame, %.3f ms at most in one, %.3f ms the "
+                      "longest run",
+                      static_cast<double>(scope.runs),
+                      static_cast<double>(scope.peakMs),
+                      static_cast<double>(scope.longestMs));
+  }
+  ImGui::EndTable();
+}
+
 void draw_gpu_times(const renderer::GpuTimes &times) noexcept {
   if (const char *reason = no_gpu_passes_reason(times.state);
       reason[0] != '\0') {
@@ -467,6 +576,7 @@ void draw_profiler_panel(const core::EngineStats &stats) noexcept {
   }
   if (section_header("CPU", Symbol::Terminal)) {
     draw_profiler_flame_graph();
+    draw_cpu_times(core::profiler_cpu_times());
   }
   if (section_header("GPU", Symbol::Mesh)) {
     draw_gpu_times(renderer::gpu_profiler_times());

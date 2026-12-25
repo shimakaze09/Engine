@@ -274,6 +274,7 @@ void register_agent_commands(StartupHold *startup) noexcept {
   register_agent_keyboard_commands();
   register_agent_scene_commands();
   register_agent_audio_commands();
+  register_agent_cpu_commands();
   register_agent_render_commands();
   core::mcp_set_hold(&agent_work_running, startup);
 }

@@ -19,6 +19,9 @@ tools/code_size_baseline.json, and the baseline only shrinks:
   `--update-baseline` does. That option refuses to write while any new
   or grown violation remains, so it cannot record a regression.
 
+A file clang-tidy cannot read is a finding by itself: nobody measured its
+functions, and none of them has shrunk.
+
 Violations are matched by file, function name and measure, never by line,
 so moving code inside a file changes nothing. Lambdas are matched by file
 alone: the largest current lambda is held to the largest recorded one,
@@ -120,9 +123,22 @@ def translation_units(root: pathlib.Path, build_dir: pathlib.Path) -> list:
     return sorted(units)
 
 
-def run_clang_tidy(root, build_dir, clang_tidy, jobs) -> str:
-    """Runs the size checks over every engine translation unit and returns
-    their combined output."""
+def unread(root, unit, proc) -> str | None:
+    """The finding for a unit clang-tidy exited on, which it does for one it
+    cannot parse and not for one with warnings; None for one it read."""
+    if proc.returncode == 0:
+        return None
+    said = [line for line in (proc.stdout + proc.stderr).splitlines()
+            if line.strip()]
+    reason = next((line for line in said if "error" in line),
+                  said[0] if said else f"exit code {proc.returncode}")
+    return (f"{relative_engine_path(root, unit)}: clang-tidy could not read "
+            f"it, so its functions are not measured: {reason}")
+
+
+def run_clang_tidy(root, build_dir, clang_tidy, jobs) -> tuple[str, list]:
+    """Runs the size checks over every engine translation unit; returns their
+    combined output, and a finding for each unit that has none."""
     header_filter = ".*/(" + "|".join(ENGINE_DIRS) + ")/.*"
     command = [clang_tidy, "-p", str(build_dir), "--quiet",
                f"--config={tidy_config()}",
@@ -131,11 +147,15 @@ def run_clang_tidy(root, build_dir, clang_tidy, jobs) -> str:
     def one(unit):
         proc = subprocess.run(command + [unit], capture_output=True,
                               text=True, cwd=root)
-        return proc.stdout
+        return proc.stdout, unread(root, unit, proc)
 
     units = translation_units(root, build_dir)
+    if not units:
+        return "", [f"{build_dir}/compile_commands.json names no engine source"]
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        return "".join(pool.map(one, units))
+        results = list(pool.map(one, units))
+    return ("".join(output for output, _ in results),
+            [finding for _, finding in results if finding])
 
 
 def parse_tidy(output: str, root: pathlib.Path) -> dict:
@@ -257,16 +277,18 @@ def file_labels(files: dict) -> dict:
             for path, count in files.items()}
 
 
-def current_measurements(args, root: pathlib.Path) -> dict:
-    """Measures what the chosen mode covers."""
+def current_measurements(args, root: pathlib.Path) -> tuple[dict, list]:
+    """Measures what the chosen mode covers; with a finding for each part of
+    it that could not be read."""
     if args.mode == "files":
-        return measure_files(root)
+        return measure_files(root), []
     if args.from_output:
         output = pathlib.Path(args.from_output).read_text(encoding="utf-8")
-    else:
-        output = run_clang_tidy(root, pathlib.Path(args.build_dir).resolve(),
-                                args.clang_tidy, args.jobs)
-    return parse_tidy(output, root)
+        return parse_tidy(output, root), []
+    output, unmeasured = run_clang_tidy(
+        root, pathlib.Path(args.build_dir).resolve(), args.clang_tidy,
+        args.jobs)
+    return parse_tidy(output, root), unmeasured
 
 
 def as_labels(mode: str, tree: dict) -> dict:
@@ -290,10 +312,11 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     root = pathlib.Path(args.root).resolve()
     baseline = load_baseline(root)
-    current = current_measurements(args, root)
-    findings = compare(as_labels(args.mode, current),
-                       as_labels(args.mode, baseline.get(args.mode, {})))
-    if args.update_baseline:
+    current, unmeasured = current_measurements(args, root)
+    findings = unmeasured or compare(
+        as_labels(args.mode, current),
+        as_labels(args.mode, baseline.get(args.mode, {})))
+    if args.update_baseline and not unmeasured:
         blocking = blocks_update(findings)
         if not blocking:
             baseline[args.mode] = current

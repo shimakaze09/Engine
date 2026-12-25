@@ -6,7 +6,7 @@ engine_add_test_executable(engine_integration_ecs
     PRIVATE_DEPS
     engine_runtime
     LABELS
-    gpu;integration
+    integration
 )
 
 engine_add_test_executable(engine_integration_pipeline_camera_prep
@@ -502,6 +502,27 @@ if(TARGET bgfx_shader_cook)
     add_dependencies(engine_integration_storage_words_gpu
         engine_test_shader_cook)
     set_tests_properties(engine_integration_storage_words_gpu PROPERTIES
+        SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
+    # Small triangles rasterized by a dispatch with 32-bit atomics, against
+    # the same arithmetic on the CPU and the hardware's own rasterizer.
+    engine_add_test_executable(engine_integration_small_triangles_gpu
+        SOURCES
+        small_triangles_gpu_test.cpp
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/renderer/src
+        PRIVATE_DEPS
+        engine_runtime
+        engine_renderer
+        engine_content
+        LABELS
+        gpu;integration
+    )
+    target_compile_definitions(engine_integration_small_triangles_gpu PRIVATE
+        ENGINE_TEST_SHADER_DIR="${_engine_test_shader_dir}")
+    add_dependencies(engine_integration_small_triangles_gpu
+        engine_test_shader_cook)
+    set_tests_properties(engine_integration_small_triangles_gpu PROPERTIES
         SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
     # A dispatch culling a GPU instance set into one draw per instance,
@@ -1831,6 +1852,15 @@ engine_add_test_executable(engine_integration_pipeline_stage_profile
     integration
 )
 
+engine_add_test_executable(engine_integration_pipeline_cpu_times
+    SOURCES
+    pipeline_cpu_times_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    LABELS
+    integration
+)
+
 engine_add_test_executable(engine_integration_play_session_audio
     SOURCES
     play_session_audio_test.cpp
@@ -1877,7 +1907,7 @@ engine_add_test_executable(engine_integration_quit_end_play
     engine_runtime
     engine_scripting
     LABELS
-    gpu;integration
+    integration
 )
 
 engine_add_test_executable(engine_integration_ortho_camera_render
@@ -1906,7 +1936,7 @@ engine_add_test_executable(engine_integration_scheduler_stress
     PRIVATE_DEPS
     engine_core
     LABELS
-    gpu;integration
+    integration
 )
 
 engine_add_test_executable(engine_integration_thread_count_determinism

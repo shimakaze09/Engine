@@ -7,6 +7,8 @@ engine_add_module_library(engine_physics
     src/physics_step.cpp
     src/inertia.cpp
     src/blocked_body_diagnostic.cpp
+    src/broad_phase.cpp
+    src/collide_pairs.cpp
     src/collider.cpp
     src/contact_clip.cpp
     src/contact_resolution.cpp
@@ -21,6 +23,7 @@ engine_add_module_library(engine_physics
     src/primitive_hulls.cpp
     src/tri_mesh.cpp
     src/tri_mesh_world.cpp
+    src/trigger_overlaps.cpp
     src/joints/distance_joint.cpp
     src/joints/hinge_joint.cpp
     src/joints/ball_joint.cpp

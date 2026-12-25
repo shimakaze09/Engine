@@ -123,7 +123,7 @@ bool PipelineWarmup::enqueue_scan(const DrawKindSources &sources,
   m_job.scan = &m_scan;
   m_job.sources = sources;
   m_job.entities = m_hurried ? World::kMaxEntities : kEntitiesPerFrame;
-  const core::JobHandle scan = core::submit({&run_scan, &m_job});
+  const core::JobHandle scan = core::submit({&run_scan, &m_job, "warm-up-scan"});
   return core::is_valid_handle(scan) && core::add_dependency(after, scan) &&
          core::add_dependency(scan, before);
 }

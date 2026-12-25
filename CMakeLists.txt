@@ -256,9 +256,9 @@ include(FetchContent)
     set(BGFX_CONFIG_DEBUG_ANNOTATION ON CACHE BOOL
         "bgfx pass names in graphics debuggers, in every configuration" FORCE)
     # shaderc's toolchain (glslang/spirv-*) dominates a cold bgfx build;
-    # lanes that never consume cooked binaries (sanitizers, analysis,
-    # benchmarks) turn it off — the cooked test sections skip
-    # gracefully when no cook target exists.
+    # lanes that never consume cooked binaries (sanitizers, analysis) turn
+    # it off — the cooked test sections skip gracefully when no cook
+    # target exists.
     option(ENGINE_BGFX_SHADERC
         "Build bgfx shaderc and cook the shader manifest" ON)
     if((ENGINE_TARGET_PLATFORM STREQUAL "macOS") AND ENGINE_BGFX_SHADERC AND

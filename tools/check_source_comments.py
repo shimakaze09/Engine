@@ -34,8 +34,9 @@ COMMENT_PREFIXES: dict[str, tuple[str, ...]] = {
 }
 
 
-# A ".sh" under a shaders directory is a bgfx shader include, written in
+# A ".sh" under one of these directories is a bgfx shader include, written in
 # the shader language rather than the shell's.
+SHADER_DIRECTORIES = frozenset(("shaders", "gpu_shaders"))
 SHADER_INCLUDE_PREFIXES = ("//", "/*")
 
 
@@ -43,7 +44,8 @@ def comment_prefixes(path: pathlib.Path) -> tuple[str, ...] | None:
     """Returns the accepted comment prefixes for a tracked file."""
     if path.name == "CMakeLists.txt":
         return ("#",)
-    if (path.suffix.lower() == ".sh") and ("shaders" in path.parts):
+    if (path.suffix.lower() == ".sh") and SHADER_DIRECTORIES.intersection(
+            path.parts):
         return SHADER_INCLUDE_PREFIXES
     return COMMENT_PREFIXES.get(path.suffix.lower())
 

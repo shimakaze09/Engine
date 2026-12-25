@@ -1,7 +1,74 @@
 {
-  "ecs_iterate_ms": 2.40,
-  "physics_step_ms": 13.80,
-  "physics_dense_step_ms": 0.92,
-  "cvar_handle_read_ratio": 0.10,
-  "scatter_frame_ratio": 1.25
+  "ecs_iterate_cost": {
+    "typical": 0.075,
+    "allowed": 0.14
+  },
+  "physics_step_cost": {
+    "typical": 8.7,
+    "allowed": 16.5
+  },
+  "physics_dense_step_cost": {
+    "typical": 0.44,
+    "allowed": 0.83
+  },
+  "instancing_batch_cost": {
+    "typical": 3.7,
+    "allowed": 7.0
+  },
+  "cvar_handle_read_ratio": {
+    "typical": 0.0055,
+    "allowed": 0.0105
+  },
+  "scatter_frame_ratio": {
+    "typical": 0.98,
+    "allowed": 1.4
+  },
+  "frame_meshes_growth": {
+    "typical": 8.2,
+    "allowed": 15.5
+  },
+  "frame_meshes_cost": {
+    "typical": 10.7,
+    "allowed": 20.0
+  },
+  "frame_hierarchy_growth": {
+    "typical": 2.9,
+    "allowed": 5.5
+  },
+  "frame_hierarchy_cost": {
+    "typical": 2.0,
+    "allowed": 3.8
+  },
+  "frame_bodies_growth": {
+    "typical": 13.0,
+    "allowed": 24.5
+  },
+  "frame_bodies_cost": {
+    "typical": 560.0,
+    "allowed": 1060.0
+  },
+  "frame_characters_growth": {
+    "typical": 1.5,
+    "allowed": 2.8
+  },
+  "frame_characters_cost": {
+    "typical": 1.15,
+    "allowed": 2.2
+  },
+  "scene_save_growth": {
+    "typical": 10.3,
+    "allowed": 19.5
+  },
+  "scene_save_cost": {
+    "typical": 60.0,
+    "allowed": 114.0
+  },
+  "scene_load_growth": {
+    "typical": 2.8,
+    "allowed": 5.3
+  },
+  "scene_load_cost": {
+    "typical": 330.0,
+    "allowed": 625.0
+  }
 }

@@ -210,11 +210,14 @@ bool link_dependency(core::JobHandle prerequisite,
   return core::add_dependency(prerequisite, dependent);
 }
 
-/// Submits work to the owning buffer or system for world phase job.
+/// Submits the job that moves `world` into the phase `Phase` begins, listed
+/// in the profiler as `name`; an invalid handle when the frame has no slot
+/// for it.
+template <void (runtime::World::*Phase)() noexcept>
 core::JobHandle submit_world_phase_job(FrameContext *frameContext,
                                        runtime::World *world,
                                        std::size_t *phaseJobCursor,
-                                       core::JobFunction function) noexcept {
+                                       const char *name) noexcept {
   if ((frameContext == nullptr) || (world == nullptr) ||
       (phaseJobCursor == nullptr) ||
       (*phaseJobCursor >= frameContext->phaseJobData.size())) {
@@ -224,11 +227,7 @@ core::JobHandle submit_world_phase_job(FrameContext *frameContext,
   WorldPhaseJobData &jobData = frameContext->phaseJobData[*phaseJobCursor];
   ++(*phaseJobCursor);
   jobData.world = world;
-
-  core::Job job{};
-  job.function = function;
-  job.data = &jobData;
-  return core::submit(job);
+  return core::submit({&world_phase_job<Phase>, &jobData, name});
 }
 
 /// Whether a pending scene change commits this frame. It waits out an
@@ -1403,16 +1402,16 @@ bool EnginePipeline::Impl::stage_render_prep_graph() noexcept {
   std::size_t phaseJobCursor = 0U;
   bool graphFailed = false;
 
-  core::JobHandle renderPrepPhaseHandle = submit_world_phase_job(
-      frameContext.get(), world.get(), &phaseJobCursor,
-      &world_phase_job<&runtime::World::begin_render_prep_phase>);
+  core::JobHandle renderPrepPhaseHandle =
+      submit_world_phase_job<&runtime::World::begin_render_prep_phase>(
+          frameContext.get(), world.get(), &phaseJobCursor, "prep-phase");
   if (!core::is_valid_handle(renderPrepPhaseHandle)) {
     graphFailed = true;
   }
 
-  core::JobHandle renderPhaseHandle = submit_world_phase_job(
-      frameContext.get(), world.get(), &phaseJobCursor,
-      &world_phase_job<&runtime::World::begin_render_phase>);
+  core::JobHandle renderPhaseHandle =
+      submit_world_phase_job<&runtime::World::begin_render_phase>(
+          frameContext.get(), world.get(), &phaseJobCursor, "render-phase");
   if (!core::is_valid_handle(renderPhaseHandle)) {
     graphFailed = true;
   }
@@ -1485,9 +1484,9 @@ bool EnginePipeline::Impl::stage_render_prep_graph() noexcept {
     graphFailed = true;
   }
 
-  core::JobHandle endFrameHandle = submit_world_phase_job(
-      frameContext.get(), world.get(), &phaseJobCursor,
-      &world_phase_job<&runtime::World::end_frame_phase>);
+  core::JobHandle endFrameHandle =
+      submit_world_phase_job<&runtime::World::end_frame_phase>(
+          frameContext.get(), world.get(), &phaseJobCursor, "end-phase");
   // link_dependency refuses an invalid handle, so this also catches an end
   // phase that could not be submitted.
   if (!graphFailed && !link_dependency(mergeHandle, endFrameHandle)) {
@@ -1641,12 +1640,8 @@ void EnginePipeline::Impl::stage_measure_frame() noexcept {
           .count();
 
   jobStats = core::consume_job_stats();
-  const auto frameNs =
-      static_cast<double>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                              frameGraphEnd - frameStart)
-                              .count());
   const double totalCapacityNs =
-      frameNs * static_cast<double>(frameThreadCount);
+      frameMs * 1.0e6 * static_cast<double>(frameThreadCount);
   utilizationPct =
       (totalCapacityNs > 0.0)
           ? ((100.0 * static_cast<double>(jobStats.busyNanoseconds)) /
@@ -1792,6 +1787,8 @@ void EnginePipeline::Impl::stage_diagnostics() noexcept {
   frameStats.gpuTimingAvailable = rendererStats.gpuTimingAvailable;
   frameStats.gpuTextureBytes = rendererStats.gpuTextureBytes;
   frameStats.jobUtilizationPct = static_cast<float>(utilizationPct);
+  frameStats.jobsExecuted = jobStats.jobsExecuted;
+  frameStats.queueContentionCount = jobStats.queueContentionCount;
   frameStats.droppedDrawCommands = lastDroppedDrawCommands;
   frameStats.sceneLights = static_cast<std::uint32_t>(
       frameSceneLights.pointLightCount + frameSceneLights.spotLightCount);

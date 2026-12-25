@@ -12,15 +12,58 @@ add_subdirectory(benchmark)
 add_subdirectory(cmake_configure)
 
 # Everything the suites without an integration, gpu or benchmark label run:
-# tests/unit's programs, with what they start, and the validator. The
-# sanitizer lanes run no other suite, and each of the others' programs links
-# the whole engine, so a build of them all outgrows a runner's disk.
+# tests/unit's programs, with what they start, and the validator.
 get_property(engine_unit_programs DIRECTORY unit PROPERTY BUILDSYSTEM_TARGETS)
 add_custom_target(engine_unit_tests)
 add_dependencies(engine_unit_tests ${engine_unit_programs})
 if(TARGET engine_validate)
     add_dependencies(engine_unit_tests engine_validate)
 endif()
+
+# What the sanitizer lanes run besides, by the label `sanitized`: the frame
+# pipeline a game runs, headless and with its worker threads, where the races
+# and the bad memory are that no part shows on its own. A few suites and not
+# all of integration/, because each program links the whole engine (48 MB
+# instrumented) and all of them outgrow a runner's disk. A suite belongs here
+# when it drives threads or lifetimes that the ones below do not.
+set(ENGINE_SANITIZED_SUITES
+    # The same World and the same draws, whatever the number of workers.
+    engine_integration_determinism
+    engine_integration_thread_count_determinism
+    engine_integration_draw_order_thread_count
+    engine_integration_scheduler_stress
+    engine_integration_pipeline_cpu_times
+    engine_integration_pipeline_full_world_catchup
+    engine_integration_pipeline_draw_overflow
+    engine_integration_tri_mesh_pipeline
+    # Assets that arrive from another thread, and are replaced in use.
+    engine_integration_async_load
+    engine_integration_streaming_budget
+    engine_integration_pipeline_texture_hot_reload
+    engine_integration_pipeline_texture_release
+    # A World replaced between two frames.
+    engine_integration_acceptance_sequence
+    engine_integration_coin_run_acceptance
+    engine_integration_scene_flow
+    engine_integration_scene_transition_reset
+    engine_integration_hotreload_transaction
+    # The end of a run, and the next one in the same process.
+    engine_integration_pipeline_lifetime
+    engine_integration_player_mode
+    engine_integration_quit_end_play
+    engine_integration_texture_owner_shutdown_order)
+if(TARGET asset_packer)
+    # It cooks the mesh it replaces, so a build without the tools has none.
+    list(APPEND ENGINE_SANITIZED_SUITES
+        engine_integration_pipeline_mesh_hot_reload)
+endif()
+set_property(TEST ${ENGINE_SANITIZED_SUITES} DIRECTORY integration
+    APPEND PROPERTY LABELS sanitized)
+# With the project and the engine content that these load.
+add_custom_target(engine_sanitized_tests)
+add_dependencies(engine_sanitized_tests
+    engine_unit_tests ${ENGINE_SANITIZED_SUITES}
+    copy_engine_assets copy_sample_project)
 
 # Every test reads and writes per-user data (editor layout, recent lists,
 # per-project save slots) under a directory of its own in the build tree,

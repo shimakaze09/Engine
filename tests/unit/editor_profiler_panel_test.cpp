@@ -5,9 +5,13 @@
 // names every memory subsystem in full (a fixed-width column used to cut
 // them off) and says "not measured" for GPU timings the device cannot
 // take instead of printing zeros, and lists no row for an allocator
-// nothing allocates from. Its GPU section lists each pass measured under its
-// view, or says why there is none, and an open Profiler has the render device
-// time its passes. The log centre draws as the Log panel.
+// nothing allocates from. Its CPU section has as many lanes for each thread
+// whether it did something in the frame or not, with the scopes' bars inside
+// the window, says when a frame has more scopes than it draws, and lists each
+// scope's average under the scope it runs in. Its
+// GPU section lists each pass measured under its view, or says why there is
+// none, and an open Profiler has the render device time its passes. The log
+// centre draws as the Log panel.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -18,8 +22,11 @@
 #include "imgui_internal.h"
 
 #include <array>
+#include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <string>
+#include <thread>
 
 #include "../test_harness.h"
 #include "editor_panel_windows.h"
@@ -27,7 +34,9 @@
 #include "editor_panels_diagnostics.h"
 #include "engine/core/cvar.h"
 #include "engine/core/engine_stats.h"
+#include "engine/core/job_system.h"
 #include "engine/core/mem_tracker.h"
+#include "engine/core/profiler.h"
 #include "engine/renderer/gpu_profiler.h"
 #include "engine/renderer/render_device.h"
 
@@ -54,13 +63,15 @@ bool profiler_frame(const engine::core::EngineStats &stats,
   return (window != nullptr) && window->Active;
 }
 
-/// The text the GPU section draws for `times`, in a window of its own.
-std::string gpu_section_text(const engine::renderer::GpuTimes &times) {
+/// The text `draw` draws for `times`, in a window of its own.
+template <typename Times>
+std::string section_text(void (*draw)(const Times &) noexcept,
+                         const Times &times) {
   ImGui::NewFrame();
   ImGui::LogToBuffer();
   ImGui::SetNextWindowSize(ImVec2(640.0F, 400.0F));
-  ImGui::Begin("GPU section");
-  engine::editor::draw_gpu_times(times);
+  ImGui::Begin("Section");
+  draw(times);
   const std::string text = GImGui->LogBuffer.c_str();
   ImGui::LogFinish();
   ImGui::End();
@@ -68,10 +79,161 @@ std::string gpu_section_text(const engine::renderer::GpuTimes &times) {
   return text;
 }
 
+bool shows(const std::string &text, const char *part) {
+  return text.find(part) != std::string::npos;
+}
+
+void check_cpu_averages() {
+  using namespace engine::core;
+  const std::array<CpuScopeTime, 3> scopes{{
+      {"simulate", 0U, false, 1.0F, 2.0F, 3.0F, 3.0F},
+      {"callbacks", 1U, false, 2.0F, 0.5F, 1.5F, 0.75F},
+      {"physics-chunk", 0U, true, 8.0F, 12.0F, 15.0F, 1.0F},
+  }};
+  CpuTimes times{};
+  times.frames = 30U;
+  times.averageMs = 8.0F;
+  times.scopes = scopes;
+  const std::string text = section_text(&engine::editor::draw_cpu_times, times);
+  g_tests.check(shows(text, "30 frames of 8.000 ms"),
+                "the CPU averages say what they are of");
+  g_tests.check(shows(text, "simulate") && shows(text, "2.000 ms") &&
+                    shows(text, "  callbacks") && shows(text, "0.500 ms"),
+                "a scope's average is listed under the scope it runs in");
+  g_tests.check(shows(text, "physics-chunk (job)") && shows(text, "12.000 ms"),
+                "a job's is listed as a job, over all the threads it ran on");
+  g_tests.check(!shows(text, "left out"), "and nothing is said to be missing");
+  times.dropped = 7U;
+  g_tests.check(shows(section_text(&engine::editor::draw_cpu_times, times),
+                      "7 scopes had no room"),
+                "unless something is");
+}
+
+std::atomic<std::uint32_t> g_met{0U};
+
+/// Holds its thread until a second one runs it too.
+void meet(void * /*data*/) noexcept {
+  g_met.fetch_add(1U, std::memory_order_acq_rel);
+  while (g_met.load(std::memory_order_acquire) < 2U) {
+    std::this_thread::yield();
+  }
+}
+
+/// Opens more scopes than a thread's track holds, once three threads do.
+void fill_a_track(void * /*data*/) noexcept {
+  g_met.fetch_add(1U, std::memory_order_acq_rel);
+  while (g_met.load(std::memory_order_acquire) < 3U) {
+    std::this_thread::yield();
+  }
+  for (std::uint32_t i = 0U; i < 600U; ++i) {
+    PROFILE_SCOPE("step");
+  }
+}
+
+/// Whether the frame just rendered has bars in the threads' lanes and all of
+/// them lie within a window `width` wide at the left of the screen.
+bool bars_are_inside(float width) {
+  // Nothing else the panel draws has a bar's green and alpha.
+  constexpr ImU32 kChannels = IM_COL32(0, 255, 0, 255);
+  constexpr ImU32 kBar = IM_COL32(0, 180, 0, 220);
+  bool any = false;
+  bool inside = true;
+  for (const ImDrawList *const list : ImGui::GetDrawData()->CmdLists) {
+    for (const ImDrawVert &corner : list->VtxBuffer) {
+      if ((corner.col & kChannels) == kBar) {
+        any = true;
+        inside = inside && (corner.pos.x >= 0.0F) && (corner.pos.x <= width);
+      }
+    }
+  }
+  return any && inside;
+}
+
+/// How tall the open Profiler's contents are.
+float profiler_height(const engine::core::EngineStats &stats) {
+  // A window measures what the frame before put in it.
+  static_cast<void>(profiler_frame(stats));
+  static_cast<void>(profiler_frame(stats));
+  const ImGuiWindow *const window = ImGui::FindWindowByName("Profiler");
+  return (window != nullptr) ? window->ContentSize.y : 0.0F;
+}
+
+/// A frame whose two jobs ran on the main thread and the only worker has the
+/// lanes of both beside their names, and of no other thread.
+void check_cpu_threads(const char *profilerCvar) {
+  using namespace engine::core;
+  g_tests.check(initialize_profiler() && initialize_job_system(1U),
+                "start the profiler and a worker");
+  profiler_begin_frame();
+  {
+    PROFILE_SCOPE("whole frame");
+    g_tests.check(begin_frame_graph(), "open a graph");
+    static_cast<void>(submit({&meet, nullptr, "first"}));
+    static_cast<void>(submit({&meet, nullptr, "second"}));
+    wait_all();
+    g_tests.check(end_frame_graph().succeeded(), "the jobs ran");
+  }
+  profiler_end_frame();
+
+  // The pipeline draws the panel inside the next frame.
+  profiler_begin_frame();
+  static_cast<void>(cvar_set_bool(profilerCvar, true));
+  const EngineStats stats{};
+  std::string text;
+  static_cast<void>(profiler_frame(stats, &text));
+  g_tests.check(shows(text, "Main thread") && shows(text, "Worker 1") &&
+                    !shows(text, "Worker 2"),
+                "each thread has its lanes, by name");
+  g_tests.check(bars_are_inside(640.0F),
+                "with the scopes' bars across the window and not beyond it");
+  g_tests.check(!shows(text, "scopes are drawn"), "and none left out");
+  g_tests.check(shows(text, "first (job)") && shows(text, "second (job)"),
+                "and both jobs are in the averages");
+  const float busy = profiler_height(stats);
+  { PROFILE_SCOPE("whole frame"); }
+  profiler_end_frame();
+  profiler_begin_frame();
+  static_cast<void>(profiler_frame(stats, &text));
+  g_tests.check(shows(text, "Worker 1") && (profiler_height(stats) == busy),
+                "a worker with nothing to do keeps its lanes, so what is below "
+                "them stands still");
+  static_cast<void>(cvar_set_bool(profilerCvar, false));
+  profiler_end_frame();
+  shutdown_job_system();
+  shutdown_profiler();
+}
+
+/// A frame of more scopes than the lanes draw says so.
+void check_busy_frame(const char *profilerCvar) {
+  using namespace engine::core;
+  g_tests.check(initialize_profiler() && initialize_job_system(2U),
+                "start the profiler and two workers");
+  g_met.store(0U, std::memory_order_release);
+  profiler_begin_frame();
+  g_tests.check(begin_frame_graph(), "open a graph");
+  for (const char *const name : {"one", "two", "three"}) {
+    static_cast<void>(submit({&fill_a_track, nullptr, name}));
+  }
+  wait_all();
+  g_tests.check(end_frame_graph().succeeded(), "the jobs ran");
+  profiler_end_frame();
+
+  profiler_begin_frame();
+  static_cast<void>(cvar_set_bool(profilerCvar, true));
+  std::string text;
+  static_cast<void>(profiler_frame(EngineStats{}, &text));
+  g_tests.check(shows(text, "Only the frame's first 1024 scopes are drawn"),
+                "a frame of more scopes than are drawn says so");
+  static_cast<void>(cvar_set_bool(profilerCvar, false));
+  profiler_end_frame();
+  shutdown_job_system();
+  shutdown_profiler();
+}
+
 void check_gpu_section() {
   using namespace engine::renderer;
-  const auto shows = [](const std::string &text, const char *part) {
-    return text.find(part) != std::string::npos;
+  const auto gpu_section_text = [](const GpuTimes &shown) {
+    return section_text(&engine::editor::draw_gpu_times, shown);
   };
   const std::array<GpuPassTime, 2> passes{{
       {{"game", "bloom"}, 0.5F, 0.25F, 0.75F},
@@ -205,6 +367,9 @@ int main() {
   static_cast<void>(engine::core::cvar_set_bool(profilerCvar, false));
   g_tests.check(!profiler_frame(stats), "closing it again hides it");
 
+  check_cpu_averages();
+  check_cpu_threads(profilerCvar);
+  check_busy_frame(profilerCvar);
   check_gpu_section();
   check_open_profiler_asks_for_times(profilerCvar);
 

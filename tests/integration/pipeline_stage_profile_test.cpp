@@ -1,8 +1,9 @@
 // The Stats panel's flame graph had exactly one scope in the whole
 // engine -- "engine_frame" -- so it showed one bar and told nobody where
 // a frame went. This pins that every pipeline stage now records a scope,
-// and that the profiler refuses a scope from any other thread instead of
-// racing its plain globals (#416 item 8).
+// and that the profiler refuses a scope from a thread that is neither the
+// main one nor a job worker, which has no track to write it to (#416 item
+// 8). What the jobs record is pipeline_cpu_times_test's.
 
 #include "../asset_root.h"
 #include "engine/core/native_thread.h"
@@ -51,10 +52,9 @@ bool entries_contain(std::size_t count, const char *name) noexcept {
 // Set by the thread below if its scope was recorded, which it must not be.
 bool g_foreignScopeAccepted = false;
 
-// A thread of its own rather than a job: the job system helps from the
-// calling thread while it waits, so a submitted job can legitimately run
-// on the profiler's own thread and its scope be accepted. A directly
-// spawned thread is never the owner, which is the case worth pinning.
+// A thread of its own rather than a job, whose scopes are recorded whichever
+// thread it runs on. A directly spawned thread has no track, which is the
+// case worth pinning.
 void foreign_thread_entry(void * /*data*/) noexcept {
   g_foreignScopeAccepted = engine::core::profiler_begin_scope("foreign");
   if (g_foreignScopeAccepted) {
@@ -91,8 +91,7 @@ int main() {
     CHECK(pipeline.set_frame_delta_override(1.0 / 60.0),
           "frame delta override");
 
-    // Two frames: the profiler double-buffers, so the entries readable
-    // now are the previous frame's.
+    // Two frames, so that the one read is not the run's first.
     CHECK(pipeline.execute_frame(), "frame 1");
     CHECK(pipeline.execute_frame(), "frame 2");
 
@@ -122,9 +121,9 @@ int main() {
       result = 4;
     }
 
-    // Another thread's scope must be refused, not recorded: the buffer,
-    // the scope stack and the depth are plain globals, and a second
-    // thread writing them corrupts the frame for both.
+    // Another thread's scope must be refused, not recorded: a track has one
+    // writer, and a thread the job system did not start reads the main
+    // thread's index, so its scopes would corrupt the main thread's.
     engine::core::NativeThread foreign{};
     CHECK(foreign.spawn(&foreign_thread_entry, nullptr),
           "a second thread starts");

@@ -6,8 +6,8 @@
 # dependencies, dependency pins, shader variants, content attributes,
 # test timing, comment quality, error handling, portable fopen,
 # duplicate primitives, document references, array value-init,
-# component cycles, product reach and code size. Run from ctest as
-# engine_integration_tool_gates.
+# component cycles, product reach, VFS bypasses and code size. Run from
+# ctest as engine_integration_tool_gates.
 
 import importlib.util
 import json
@@ -16,6 +16,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from source_roots import ENGINE_SOURCE_ROOTS
 
 TOOLS = Path(__file__).resolve().parent
 REPO = TOOLS.parent
@@ -79,25 +81,113 @@ def test_coverage_gate():
               "coverage: NaN threshold fails")
 
 
-def test_perf_gate_evaluate():
+def load_perf_gate():
     spec = importlib.util.spec_from_file_location(
         "run_perf_gate", TOOLS / "ci" / "run_perf_gate.py")
     perf = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(perf)
+    return perf
 
+
+def test_perf_gate_verdicts():
+    perf = load_perf_gate()
     nan = float("nan")
-    check(perf.evaluate({"m": 1.0}, {"m": 1.0}, 0.10),
-          "perf: matching measurement passes")
-    check(not perf.evaluate({"m": 1.2}, {"m": 1.0}, 0.10),
-          "perf: regression beyond threshold fails")
-    check(not perf.evaluate({"m": nan}, {"m": 1.0}, 0.10),
-          "perf: NaN measurement fails")
-    check(not perf.evaluate({"m": 1.0}, {"m": nan}, 0.10),
-          "perf: NaN baseline fails")
-    check(not perf.evaluate({"m": 1.0}, {"m": 0.0}, 0.10),
-          "perf: zero baseline fails")
-    check(not perf.evaluate({"m": 1.0}, {"m": float("inf")}, 0.10),
-          "perf: infinite baseline fails")
+
+    def refused(value, typical=10.0, allowed=15.0):
+        baseline = {"m": {"typical": typical, "allowed": allowed}}
+        return not perf.evaluate({"m": value}, ["m"], baseline)
+
+    check(not refused(10.0), "perf: a typical figure passes")
+    check(not refused(15.0), "perf: a figure at its limit passes")
+    check(refused(15.1), "perf: a figure over its limit fails")
+    check(refused(4.9), "perf: a gain nobody recorded fails")
+    for value in (nan, float("inf"), 0.0, -1.0):
+        check(refused(value), f"perf: a figure of {value} fails")
+    check(refused(10.0, allowed=20.0),
+          "perf: a limit that passes code twice as slow is refused")
+    check(refused(10.0, allowed=10.0),
+          "perf: a limit with no room at all is refused")
+    for bad in (nan, float("inf"), 0.0):
+        check(refused(10.0, typical=bad), f"perf: a baseline of {bad} fails")
+    check(not perf.evaluate({}, ["m"], {"m": {"typical": 1, "allowed": 1.5}}),
+          "perf: a figure the benchmark did not report fails")
+    check(not perf.evaluate({"m": 1.0}, ["m"], {}),
+          "perf: a figure without a baseline fails")
+    check(not perf.evaluate({}, [], {"m": {"typical": 1, "allowed": 1.5}}),
+          "perf: a baseline no benchmark reports fails")
+
+
+def test_perf_gate_attempts():
+    perf = load_perf_gate()
+    baseline = {"a": {"typical": 10.0, "allowed": 15.0},
+                "b": {"typical": 1.0, "allowed": 1.5}}
+
+    def measured(runs, attempts):
+        """The figures kept, and how many of `runs` it took."""
+        left = list(runs)
+        best = perf.measure(Path("bench"), ("a", "b"), baseline, attempts,
+                            runner=lambda _: left.pop(0))
+        return best, len(runs) - len(left)
+
+    noisy = [{"a": 20.0, "b": 1.0}, {"a": 11.0, "b": 1.4}, {"a": 9.0, "b": 2.0}]
+    check(measured(noisy, 3) == ({"a": 11.0, "b": 1.0}, 2),
+          "perf: runs stop once every figure's least is within its limit")
+    check(measured(noisy, 1) == ({"a": 20.0, "b": 1.0}, 1),
+          "perf: no more runs than allowed")
+    check(measured([{"a": 9.0, "b": 1.0}], 3)[1] == 1,
+          "perf: a run within its limits is not repeated")
+
+
+def test_perf_gate_outlives_a_failed_benchmark():
+    perf = load_perf_gate()
+    baseline = {"a": {"typical": 10.0, "allowed": 15.0},
+                "b": {"typical": 1.0, "allowed": 1.5}}
+
+    def runner(executable):
+        if executable.stem == "bench_broken":
+            raise RuntimeError("bench_broken ended with code 2")
+        return {"b": 1.0}
+
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in ("bench_broken", "bench_sound"):
+            program = Path(tmp) / f"{name}.exe"
+            program.write_text("", encoding="utf-8")
+            program.chmod(0o755)
+        figures = perf.measure_all(
+            {"bench_missing": ("a",), "bench_broken": ("a",),
+             "bench_sound": ("b",)}, Path(tmp), baseline, 3, runner)
+    check(figures == {"b": 1.0},
+          "perf: the benchmarks after a missing or broken one still run")
+    check(not perf.evaluate(figures, ["a", "b"], baseline),
+          "perf: and the gate is red for it")
+
+
+def ungated_benchmarks(cmake_text, benchmarks):
+    """The benchmark programs built and not gated, or gated and not built."""
+    built = re.findall(r"engine_add_test_executable\((engine_bench_\w+)",
+                       cmake_text)
+    return sorted(set(built) ^ set(benchmarks))
+
+
+def test_perf_gate_covers_every_benchmark():
+    perf = load_perf_gate()
+    folder = REPO / "tests" / "benchmark"
+    cmake_text = (folder / "CMakeLists.txt").read_text(encoding="utf-8")
+    left_out = ungated_benchmarks(cmake_text, perf.BENCHMARKS)
+    check(not left_out, f"perf: gated and built benchmarks differ: {left_out}")
+    check(ungated_benchmarks(
+              cmake_text + "engine_add_test_executable(engine_bench_new\n",
+              perf.BENCHMARKS) == ["engine_bench_new"],
+          "perf: a benchmark the gate does not run is found")
+
+    baseline = json.loads(
+        (folder / "perf_baseline.json").read_text(encoding="utf-8"))
+    gated = [name for names in perf.BENCHMARKS.values() for name in names]
+    check(sorted(gated) == sorted(baseline),
+          "perf: every gated figure has a baseline, and no other has")
+    typical = {name: entry["typical"] for name, entry in baseline.items()}
+    check(perf.evaluate(typical, gated, baseline),
+          "perf: the baseline's own figures pass the gate")
 
 
 def test_metadata_path_check():
@@ -1384,6 +1474,20 @@ def write_comment_fixture(root, rel, body):
     return root
 
 
+def test_source_comment_prefixes():
+    """A shell script opens with the shell's comment, and a bgfx shader
+    include, which has the same extension, with the shader language's."""
+    spec = importlib.util.spec_from_file_location(
+        "check_source_comments", TOOLS / "check_source_comments.py")
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    for path, prefix in ((".github/scripts/deps.sh", "#"),
+                         ("engine_assets/shaders/bgfx/surface.sh", "//"),
+                         ("tests/gpu_shaders/raster_scene.sh", "//")):
+        check(prefix in gate.comment_prefixes(Path(path)),
+              f"source comments: {path} opens with {prefix}")
+
+
 def test_comment_quality_gate():
     """The comment gate must flag every objective class — filler, doc
     comments attached to the wrong line, commented-out code, untracked
@@ -2324,6 +2428,35 @@ def test_code_size_files():
                    "size: this checkout's engine files pass the gate")
 
 
+def test_code_size_unread():
+    """A file clang-tidy cannot read, or a compile database that names no
+    engine source, has no long functions to report either. The size gate
+    fails on both, and records neither as a tree whose functions all
+    shrank."""
+    script = str(TOOLS / "check_code_size.py")
+    recorded = {"files": {}, "functions": {
+        "core/src/big.cpp": {"big": {"lines": [90]}}}}
+    with tempfile.TemporaryDirectory() as tmp:
+        root = code_size_fixture(Path(tmp), 10, recorded)
+        baseline = root / "tools" / "code_size_baseline.json"
+        build = root / "build"
+        build.mkdir()
+        for name, said in (("core/src/big.cpp", "core/src/big.cpp"),
+                           ("elsewhere/other.cpp", "no engine source")):
+            (build / "compile_commands.json").write_text(json.dumps([
+                {"directory": str(build), "command": "c++ -c x.cpp",
+                 "file": str(root / name)}]), encoding="utf-8")
+            # Python knows none of clang-tidy's options and exits with an
+            # error, as clang-tidy does for a file it cannot parse.
+            code, out = run_captured([
+                script, "functions", "--root", str(root), "-p", str(build),
+                "--clang-tidy", sys.executable, "--update-baseline"])
+            check(code == 1 and said in out,
+                  f"size: an unread {name} fails and is named")
+            check(json.loads(baseline.read_text(encoding="utf-8")) == recorded,
+                  f"size: an unread {name} leaves the baseline alone")
+
+
 def test_code_size_functions():
     """The function half of the size gate, fed saved clang-tidy output: a
     header function reported by several translation units counts once,
@@ -2535,15 +2668,108 @@ def test_product_reach_gate():
     check_checkout([gate], "product reach: this checkout passes the gate")
 
 
+def test_vfs_bypass_gate():
+    """Code outside core reads its files through the VFS. A call for the OS
+    path behind a virtual one is refused, a wrapper's call among them, and
+    one in core, a comment and a literal are none; and the baseline of older
+    calls only shrinks, following one that moves inside its module."""
+    gate = str(TOOLS / "check_vfs_bypass.py")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        held = root / "held.json"
+
+        def write(path, text):
+            target = root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+
+        def record(calls):
+            held.write_text(json.dumps({"calls": calls}), encoding="utf-8")
+
+        def recorded():
+            return json.loads(held.read_text(encoding="utf-8"))["calls"]
+
+        def audit(*options):
+            return run_captured([gate, "--root", tmp, "--baseline", str(held),
+                                 *options])
+
+        def loader(*body, path="renderer/src/loader.cpp"):
+            write(path, "bool load(const char *path) {\n  char os[64] = {};\n" +
+                  "".join(body) + "  return true;\n}\n")
+
+        resolve = "  core::vfs_resolve_os_path(path, os, sizeof(os));\n"
+        write("core/src/vfs.cpp",
+              "bool vfs_resolve_os_path(const char *path, char *out);\n"
+              "bool open(const char *path, char *out) {\n"
+              "  return vfs_resolve_os_path(path, out);\n}\n")
+        record({})
+        loader()
+        check(audit()[0] == 0, "vfs bypass: core resolves its own paths")
+        loader(resolve)
+        code, out = audit()
+        check(code == 1 and "renderer/src/loader.cpp: 1 more" in out and
+              "line(s) 3:" in out,
+              "vfs bypass: a new call is refused, with its line")
+        loader("  // core::vfs_resolve_os_path(path, os, 64);\n",
+               '  log("vfs_resolve_os_path(");\n')
+        check(audit()[0] == 0,
+              "vfs bypass: a comment and a literal are no call")
+        loader("  resolve_document_path(path, os, sizeof(os));\n")
+        check(audit()[0] == 1, "vfs bypass: a wrapper's call is refused")
+        write("renderer/src/loader.cpp",
+              "bool resolve_document_path(const char *path, char *out);\n")
+        check(audit()[0] == 0,
+              "vfs bypass: a wrapper's own declaration is no call")
+
+        # The baseline: it lets the calls it counts through, and not one
+        # more; it reports one that is gone, and records no new one.
+        record({"renderer/src/loader.cpp": 1})
+        loader(resolve)
+        check(audit()[0] == 0, "vfs bypass: a recorded call passes")
+        loader(resolve, resolve)
+        check(audit()[0] == 1 and audit("--update-baseline")[0] == 1 and
+              recorded() == {"renderer/src/loader.cpp": 1},
+              "vfs bypass: one more in the same file is refused, not recorded")
+        loader()
+        loader(resolve, path="renderer/src/reader.cpp")
+        code, out = audit()
+        check(code == 1 and "more call(s)" not in out,
+              "vfs bypass: a call that moved in its module is no new one")
+        check(audit("--update-baseline")[0] == 0 and
+              recorded() == {"renderer/src/reader.cpp": 1},
+              "vfs bypass: it is recorded where it went")
+        loader(path="renderer/src/reader.cpp")
+        loader(resolve, path="audio/src/loader.cpp")
+        check(audit("--update-baseline")[0] == 1,
+              "vfs bypass: a call in another module is a new one")
+        loader(path="audio/src/loader.cpp")
+        check(audit()[0] == 1 and audit("--update-baseline")[0] == 0 and
+              recorded() == {},
+              "vfs bypass: a call that is gone leaves the baseline")
+    spec = importlib.util.spec_from_file_location("check_vfs_bypass", gate)
+    bypass = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bypass)
+    headers = "".join(path.read_text(encoding="utf-8-sig")
+                      for path in bypass.sources(REPO, ENGINE_SOURCE_ROOTS)
+                      if path.suffix == ".h")
+    check(all(f"{name}(" in headers for name in bypass.RESOLVERS),
+          "vfs bypass: every resolver it counts still exists")
+    check_checkout([gate], "vfs bypass: this checkout passes the gate")
+
+
 def main():
     test_coverage_gate()
-    test_perf_gate_evaluate()
+    test_perf_gate_verdicts()
+    test_perf_gate_attempts()
+    test_perf_gate_outlives_a_failed_benchmark()
+    test_perf_gate_covers_every_benchmark()
     test_metadata_path_check()
     test_binding_generator()
     test_module_dependency_gate()
     test_dependency_pin_gate()
     test_content_attributes_gate()
     test_test_timing_gate()
+    test_source_comment_prefixes()
     test_comment_quality_gate()
     test_error_handling_gate()
     test_portable_fopen_gate()
@@ -2554,8 +2780,10 @@ def main():
     test_array_value_init_gate()
     test_code_size_files()
     test_code_size_functions()
+    test_code_size_unread()
     test_component_cycle_gate()
     test_product_reach_gate()
+    test_vfs_bypass_gate()
     if failures:
         print(f"\nFAILED ({len(failures)} failure(s))")
         return 1

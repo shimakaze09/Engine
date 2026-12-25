@@ -116,7 +116,9 @@ std::uint64_t run_stress_round(std::uint64_t *outExecutedJobs,
 
 /// Runs this executable or test program.
 int main() {
-  if (!engine::core::initialize_core(engine::core::CoreConfig{})) {
+  engine::core::CoreConfig config{};
+  config.initializePlatform = false;
+  if (!engine::core::initialize_core(config)) {
     return 1;
   }
 

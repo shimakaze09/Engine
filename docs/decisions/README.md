@@ -44,3 +44,4 @@ history.
 | [0029](0029-every-script-has-its-own-namespace.md) | Every script has its own namespace; the engine's API is read-only | 2026-12-12 |
 | [0030](0030-the-editor-imports-through-the-packer.md) | The editor imports through the asset packer, as a child process | 2026-12-20 |
 | [0031](0031-a-move-keeps-the-asset-and-its-cook.md) | A move carries an asset's cook; a rename recooks it | 2026-12-20 |
+| [0032](0032-small-triangles-are-rasterized-in-two-runs.md) | Small triangles are rasterized by dispatches in two runs, with 32-bit atomics | 2026-12-25 |

@@ -9,6 +9,7 @@
 #include <cstdio>
 
 #include "engine/core/logging.h"
+#include "engine/core/profiler.h"
 #include "engine/math/quat.h"
 #include "engine/math/scalar.h"
 #include "engine/runtime/character_controller.h"
@@ -296,6 +297,7 @@ bool NavAgents::info(const World &world, Entity entity,
 
 void NavAgents::step(World &world, SceneNavigation &navigation,
                      float dt) noexcept {
+  PROFILE_SCOPE("navigation");
   sync_epoch(world);
   for (Entry &entry : m_entries) {
     if (entry.used && !world.has_nav_agent(entry.entity)) {

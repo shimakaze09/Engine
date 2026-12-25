@@ -21,6 +21,7 @@ extern "C" {
 
 #include "engine/core/hash.h"
 #include "engine/core/logging.h"
+#include "engine/core/profiler.h"
 #include "engine/core/thread_affinity.h"
 #include "runtime_binding.h"
 #include "engine/scripting/services/world_services.h"
@@ -1296,6 +1297,7 @@ void dispatch_entity_scripts_tick(const char *funcName,
     return;
   }
 
+  PROFILE_SCOPE(funcName);
   ++g_modulePollSerial;
   dispatch_pending_entity_reloads();
 
@@ -1400,18 +1402,12 @@ void clear_entity_script_modules() noexcept {
   clear_behaviour_states();
   g_reportedRefusalCount = 0U;
   g_hasPendingEntityReloads = false;
-  if (g_state != nullptr) {
-    for (std::size_t i = 0U; i < g_entityScriptModuleCount; ++i) {
-      if (g_entityScriptModules[i].registryRef != LUA_NOREF) {
-        luaL_unref(g_state, LUA_REGISTRYINDEX,
-                   g_entityScriptModules[i].registryRef);
-      }
-      g_entityScriptModules[i] = EntityScriptModule{};
+  for (std::size_t i = 0U; i < g_entityScriptModuleCount; ++i) {
+    EntityScriptModule &module = g_entityScriptModules[i];
+    if ((g_state != nullptr) && (module.registryRef != LUA_NOREF)) {
+      luaL_unref(g_state, LUA_REGISTRYINDEX, module.registryRef);
     }
-  } else {
-    for (std::size_t i = 0U; i < g_entityScriptModuleCount; ++i) {
-      g_entityScriptModules[i] = EntityScriptModule{};
-    }
+    module = EntityScriptModule{};
   }
   g_entityScriptModuleCount = 0U;
   rebuild_module_index();

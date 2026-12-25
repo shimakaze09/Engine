@@ -835,7 +835,7 @@ def check_stale_scripting_domains(used: set[tuple[str, str]]) -> list[Finding]:
 # neither list is a finding until someone decides which it is.
 SCRIPTING_OPEN_CORE = frozenset({
     "asset_identity", "diagnostic", "entity", "hash", "json", "key_names",
-    "logging", "mem_tracker", "simulation_clock", "string_util",
+    "logging", "mem_tracker", "profiler", "simulation_clock", "string_util",
     "test_counter", "text_parse", "thread_affinity",
 })
 SCRIPTING_CORE_SYSTEMS: dict[str, dict[str, str]] = {
