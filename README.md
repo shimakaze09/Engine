@@ -174,8 +174,9 @@ cmake --build build --parallel
 
 The test suites are opt-in, as SDL3's `SDL_TESTS` and Godot's `tests=no`
 default: a user building the engine does not compile them. Contributors
-configure with the `-dev` preset (Debug plus tests; `-bench` is Release
-plus tests, for the benchmarks), which uses the same `build/` directory:
+configure with the `-dev` preset (Debug plus tests), which uses the same
+`build/` directory (`-bench` is Release plus tests, for the benchmarks, in
+`build-release/`):
 
 ```bash
 cmake --preset linux-clang-dev      # or windows-clang-cl-dev, macos-clang-dev
@@ -578,12 +579,19 @@ Scene... opens the sample scenes
 (`assets/samples/playground.scene`, `assets/coin_run.scene`,
 `assets/shading_models.scene`).
 
-Build benchmark targets as needed:
+Measure the engine's speed with the benchmarks, in a Release build with tests
+(the `-bench` preset). `engine_bench_frame` times the whole CPU frame with
+1,000 and 10,000 meshes, moving parts and physics bodies, and with 25 and 250
+animated characters, prints what each step of it took, and times a scene's save
+and load:
 
 ```powershell
-cmake --build build --target engine_bench_ecs_perf
-cmake --build build --target engine_bench_physics_perf
+cmake --build build-release --target engine_benchmarks
+ctest --test-dir build-release -R engine_bench_frame --verbose
 ```
+
+CI runs them all and holds their ratios, not their milliseconds, to
+`tests/benchmark/perf_baseline.json` (`tools/ci/run_perf_gate.py`).
 
 ## Running tests
 
@@ -614,7 +622,7 @@ The suite includes targets such as:
 - `engine_integration_coroutine`
 - `engine_integration_timer`
 - `engine_smoke`
-- `engine_bench_ecs_perf`
+- `engine_bench_frame`
 - `engine_bench_physics_perf`
 
 Some tests are labeled `gpu`: they open a device and draw. CI runs them on

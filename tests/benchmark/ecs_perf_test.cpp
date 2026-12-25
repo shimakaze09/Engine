@@ -1,20 +1,21 @@
 // Benchmarks ECS sparse-set iteration: warm-up passes plus a median over
-// repeated samples so one-off scheduler jitter cannot skew the gate metric.
+// repeated samples so one-off scheduler jitter cannot skew the gated figure,
+// the pass's time in units of the reference work (bench_harness.h).
 
-#include <algorithm>
-#include <chrono>
+#include "bench_harness.h"
+
+#include <cstdint>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <memory>
 #include <new>
+#include <vector>
 
 #include "engine/core/sparse_set.h"
 #include "engine/math/vec3.h"
 
 namespace {
 
-using Clock = std::chrono::high_resolution_clock;
+namespace bench = engine::bench;
 
 struct BenchEntity final {
   std::uint32_t index = 0U;
@@ -37,32 +38,6 @@ using TransformSet = engine::core::SparseSet<BenchEntity, BenchTransform,
 using RigidBodySet = engine::core::SparseSet<BenchEntity, BenchRigidBody,
                                              kEntityCount, kEntityCount>;
 
-/// Parses text into the engine representation for json out.
-bool parse_json_out(int argc, char **argv, const char **outPath) noexcept {
-  if (outPath == nullptr) {
-    return false;
-  }
-  *outPath = nullptr;
-
-  for (int i = 1; i < argc; ++i) {
-    if ((std::strcmp(argv[i], "--json-out") == 0) && ((i + 1) < argc)) {
-      *outPath = argv[i + 1];
-      return true;
-    }
-  }
-  return true;
-}
-
-/// Returns the median of count samples, sorting them in place.
-double median_of(double *samples, std::size_t count) noexcept {
-  std::sort(samples, samples + count);
-  const std::size_t mid = count / 2U;
-  if ((count % 2U) == 0U) {
-    return 0.5 * (samples[mid - 1U] + samples[mid]);
-  }
-  return samples[mid];
-}
-
 /// Times a single iteration pass over both component sets.
 bool measure_pass(const TransformSet &transforms,
                   const RigidBodySet &rigidBodies, double *outIterMs,
@@ -71,7 +46,7 @@ bool measure_pass(const TransformSet &transforms,
     return false;
   }
 
-  const auto start = Clock::now();
+  const bench::Clock::time_point start = bench::Clock::now();
   std::size_t visited = 0U;
   float checksum = 0.0F;
 
@@ -87,12 +62,11 @@ bool measure_pass(const TransformSet &transforms,
     ++visited;
   }
 
-  const auto end = Clock::now();
+  *outIterMs = bench::ms_since(start);
   if (checksum <= 0.0F) {
     return false;
   }
 
-  *outIterMs = std::chrono::duration<double, std::milli>(end - start).count();
   *outVisited = visited;
   return visited == kEntityCount;
 }
@@ -127,7 +101,7 @@ bool run_benchmark(double *outIterMs, std::size_t *outVisited) noexcept {
     }
   }
 
-  double samples[kSamplePasses] = {};
+  std::vector<double> samples;
   std::size_t visited = 0U;
   for (std::size_t pass = 0U; pass < (kWarmupPasses + kSamplePasses); ++pass) {
     double passMs = 0.0;
@@ -135,71 +109,31 @@ bool run_benchmark(double *outIterMs, std::size_t *outVisited) noexcept {
       return false;
     }
     if (pass >= kWarmupPasses) {
-      samples[pass - kWarmupPasses] = passMs;
+      samples.push_back(passMs);
     }
   }
 
-  *outIterMs = median_of(samples, kSamplePasses);
+  *outIterMs = bench::median(samples);
   *outVisited = visited;
   return true;
 }
 
-/// Writes json data.
-bool write_json(const char *path, double iterMs, std::size_t visited) noexcept {
-  if (path == nullptr) {
-    return true;
-  }
-
-  FILE *file = nullptr;
-#if defined(_MSC_VER)
-  if (fopen_s(&file, path, "wb") != 0) {
-    file = nullptr;
-  }
-#else
-  file = std::fopen(path, "wb");
-#endif
-  if (file == nullptr) {
-    return false;
-  }
-
-  const int wrote = std::fprintf(file,
-                                 "{\n"
-                                 "  \"benchmark\": \"ecs\",\n"
-                                 "  \"entities\": %zu,\n"
-                                 "  \"warmup_passes\": %zu,\n"
-                                 "  \"sample_passes\": %zu,\n"
-                                 "  \"ecs_iterate_ms\": %.6f\n"
-                                 "}\n",
-                                 visited, kWarmupPasses, kSamplePasses, iterMs);
-
-  std::fclose(file);
-  return wrote > 0;
-}
-
 } // namespace
 
-/// Runs this executable or test program.
+/// Runs the benchmark; --json-out writes its figures.
 int main(int argc, char **argv) {
-  const char *jsonOutPath = nullptr;
-  if (!parse_json_out(argc, argv, &jsonOutPath)) {
-    std::printf("FAIL: invalid arguments\n");
-    return 1;
-  }
-
+  bench::ReferenceWork reference;
+  const double before = reference.time_ms();
   double iterMs = 0.0;
   std::size_t visited = 0U;
   if (!run_benchmark(&iterMs, &visited)) {
-    std::printf("FAIL: ecs benchmark execution\n");
+    std::fprintf(stderr, "FAIL: ecs benchmark execution\n");
     return 1;
   }
-
-  if (!write_json(jsonOutPath, iterMs, visited)) {
-    std::printf("FAIL: writing json output\n");
-    return 1;
-  }
-
-  std::printf("[ecs_perf] entities=%zu warmup=%zu samples=%zu "
-              "median_iterate_ms=%.6f\n",
-              visited, kWarmupPasses, kSamplePasses, iterMs);
-  return 0;
+  const double referenceMs = 0.5 * (before + reference.time_ms());
+  bench::Report report;
+  report.add("ecs_entities", static_cast<double>(visited));
+  report.add("ecs_iterate_ms", iterMs);
+  report.add("ecs_iterate_cost", iterMs / referenceMs);
+  return report.finish(argc, argv);
 }

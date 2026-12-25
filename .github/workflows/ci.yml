@@ -932,36 +932,30 @@ jobs:
           key: deps-v4-ubuntu-24.04-sources-${{ hashFiles('CMakeLists.txt') }}
           restore-keys: deps-v4-ubuntu-24.04-sources-
 
+      # With the shader cook, which the renderer's part of a frame needs.
       - name: Configure (Release for benchmarks)
         run: >
           cmake -S . -B build
           -DCMAKE_BUILD_TYPE=Release
-          -DENGINE_BGFX_SHADERC=OFF
           -DENGINE_BUILD_TESTS=ON
+          -DENGINE_BUILD_TOOLS=ON
 
-      - name: Build
-        run: cmake --build build --config Release --parallel 4
+      - name: Build the benchmarks
+        run: cmake --build build --parallel 4 --target engine_benchmarks
 
-      - name: Run ECS perf benchmark
-        run: |
-          mkdir -p bench_results
-          ./build/tests/benchmark/engine_bench_ecs_perf --json-out bench_results/ecs.json
-          cat bench_results/ecs.json
-
-      - name: Run Physics perf benchmark
-        run: |
-          ./build/tests/benchmark/engine_bench_physics_perf --json-out bench_results/physics.json
-          cat bench_results/physics.json
-
-      - name: Perf regression check (>10% regression = fail)
+      # Runs every benchmark and prints all it measured, the milliseconds and
+      # the frames' steps included; fails on a figure over its limit.
+      - name: Performance gate
         run: >
           python3 tools/ci/run_perf_gate.py
           --build-dir build
           --baseline tests/benchmark/perf_baseline.json
-          --threshold 0.10
           --attempts 3
+          --json-out bench_results/figures.json
 
+      # The figures of a run that fails are the ones to look at.
       - name: Upload benchmark results
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: benchmark-results

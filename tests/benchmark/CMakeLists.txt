@@ -1,4 +1,5 @@
-# Verifies tests behavior for the Engine test suite.
+# Builds the benchmark programs. tools/ci/run_perf_gate.py names each and the
+# figures it holds it to; one it does not name fails tools/test_tool_gates.py.
 
 engine_add_test_executable(engine_bench_ecs_perf
     LABELS benchmark
@@ -44,3 +45,28 @@ engine_add_test_executable(engine_bench_scatter_frame
     PRIVATE_DEPS
     engine_runtime
 )
+
+# The whole pipeline's CPU frame, and a scene's save and load, each at two
+# sizes.
+engine_add_test_executable(engine_bench_frame
+    LABELS benchmark
+    SOURCES
+    frame_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+)
+# It runs beside other tests in the headless suite, where a slow machine may
+# take minutes over it.
+set_tests_properties(engine_bench_frame PROPERTIES
+    TIMEOUT 600
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
+# All that the benchmark lane runs, with what the programs load: without the
+# cooked shaders engine_bench_frame has nothing to time.
+get_property(engine_benchmark_programs DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+add_custom_target(engine_benchmarks)
+add_dependencies(engine_benchmarks ${engine_benchmark_programs}
+    copy_engine_assets copy_sample_project)
+if(TARGET bgfx_shader_cook)
+    add_dependencies(engine_benchmarks bgfx_shader_cook)
+endif()

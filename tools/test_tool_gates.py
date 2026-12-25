@@ -81,25 +81,113 @@ def test_coverage_gate():
               "coverage: NaN threshold fails")
 
 
-def test_perf_gate_evaluate():
+def load_perf_gate():
     spec = importlib.util.spec_from_file_location(
         "run_perf_gate", TOOLS / "ci" / "run_perf_gate.py")
     perf = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(perf)
+    return perf
 
+
+def test_perf_gate_verdicts():
+    perf = load_perf_gate()
     nan = float("nan")
-    check(perf.evaluate({"m": 1.0}, {"m": 1.0}, 0.10),
-          "perf: matching measurement passes")
-    check(not perf.evaluate({"m": 1.2}, {"m": 1.0}, 0.10),
-          "perf: regression beyond threshold fails")
-    check(not perf.evaluate({"m": nan}, {"m": 1.0}, 0.10),
-          "perf: NaN measurement fails")
-    check(not perf.evaluate({"m": 1.0}, {"m": nan}, 0.10),
-          "perf: NaN baseline fails")
-    check(not perf.evaluate({"m": 1.0}, {"m": 0.0}, 0.10),
-          "perf: zero baseline fails")
-    check(not perf.evaluate({"m": 1.0}, {"m": float("inf")}, 0.10),
-          "perf: infinite baseline fails")
+
+    def refused(value, typical=10.0, allowed=15.0):
+        baseline = {"m": {"typical": typical, "allowed": allowed}}
+        return not perf.evaluate({"m": value}, ["m"], baseline)
+
+    check(not refused(10.0), "perf: a typical figure passes")
+    check(not refused(15.0), "perf: a figure at its limit passes")
+    check(refused(15.1), "perf: a figure over its limit fails")
+    check(refused(4.9), "perf: a gain nobody recorded fails")
+    for value in (nan, float("inf"), 0.0, -1.0):
+        check(refused(value), f"perf: a figure of {value} fails")
+    check(refused(10.0, allowed=20.0),
+          "perf: a limit that passes code twice as slow is refused")
+    check(refused(10.0, allowed=10.0),
+          "perf: a limit with no room at all is refused")
+    for bad in (nan, float("inf"), 0.0):
+        check(refused(10.0, typical=bad), f"perf: a baseline of {bad} fails")
+    check(not perf.evaluate({}, ["m"], {"m": {"typical": 1, "allowed": 1.5}}),
+          "perf: a figure the benchmark did not report fails")
+    check(not perf.evaluate({"m": 1.0}, ["m"], {}),
+          "perf: a figure without a baseline fails")
+    check(not perf.evaluate({}, [], {"m": {"typical": 1, "allowed": 1.5}}),
+          "perf: a baseline no benchmark reports fails")
+
+
+def test_perf_gate_attempts():
+    perf = load_perf_gate()
+    baseline = {"a": {"typical": 10.0, "allowed": 15.0},
+                "b": {"typical": 1.0, "allowed": 1.5}}
+
+    def measured(runs, attempts):
+        """The figures kept, and how many of `runs` it took."""
+        left = list(runs)
+        best = perf.measure(Path("bench"), ("a", "b"), baseline, attempts,
+                            runner=lambda _: left.pop(0))
+        return best, len(runs) - len(left)
+
+    noisy = [{"a": 20.0, "b": 1.0}, {"a": 11.0, "b": 1.4}, {"a": 9.0, "b": 2.0}]
+    check(measured(noisy, 3) == ({"a": 11.0, "b": 1.0}, 2),
+          "perf: runs stop once every figure's least is within its limit")
+    check(measured(noisy, 1) == ({"a": 20.0, "b": 1.0}, 1),
+          "perf: no more runs than allowed")
+    check(measured([{"a": 9.0, "b": 1.0}], 3)[1] == 1,
+          "perf: a run within its limits is not repeated")
+
+
+def test_perf_gate_outlives_a_failed_benchmark():
+    perf = load_perf_gate()
+    baseline = {"a": {"typical": 10.0, "allowed": 15.0},
+                "b": {"typical": 1.0, "allowed": 1.5}}
+
+    def runner(executable):
+        if executable.stem == "bench_broken":
+            raise RuntimeError("bench_broken ended with code 2")
+        return {"b": 1.0}
+
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in ("bench_broken", "bench_sound"):
+            program = Path(tmp) / f"{name}.exe"
+            program.write_text("", encoding="utf-8")
+            program.chmod(0o755)
+        figures = perf.measure_all(
+            {"bench_missing": ("a",), "bench_broken": ("a",),
+             "bench_sound": ("b",)}, Path(tmp), baseline, 3, runner)
+    check(figures == {"b": 1.0},
+          "perf: the benchmarks after a missing or broken one still run")
+    check(not perf.evaluate(figures, ["a", "b"], baseline),
+          "perf: and the gate is red for it")
+
+
+def ungated_benchmarks(cmake_text, benchmarks):
+    """The benchmark programs built and not gated, or gated and not built."""
+    built = re.findall(r"engine_add_test_executable\((engine_bench_\w+)",
+                       cmake_text)
+    return sorted(set(built) ^ set(benchmarks))
+
+
+def test_perf_gate_covers_every_benchmark():
+    perf = load_perf_gate()
+    folder = REPO / "tests" / "benchmark"
+    cmake_text = (folder / "CMakeLists.txt").read_text(encoding="utf-8")
+    left_out = ungated_benchmarks(cmake_text, perf.BENCHMARKS)
+    check(not left_out, f"perf: gated and built benchmarks differ: {left_out}")
+    check(ungated_benchmarks(
+              cmake_text + "engine_add_test_executable(engine_bench_new\n",
+              perf.BENCHMARKS) == ["engine_bench_new"],
+          "perf: a benchmark the gate does not run is found")
+
+    baseline = json.loads(
+        (folder / "perf_baseline.json").read_text(encoding="utf-8"))
+    gated = [name for names in perf.BENCHMARKS.values() for name in names]
+    check(sorted(gated) == sorted(baseline),
+          "perf: every gated figure has a baseline, and no other has")
+    typical = {name: entry["typical"] for name, entry in baseline.items()}
+    check(perf.evaluate(typical, gated, baseline),
+          "perf: the baseline's own figures pass the gate")
 
 
 def test_metadata_path_check():
@@ -2671,7 +2759,10 @@ def test_vfs_bypass_gate():
 
 def main():
     test_coverage_gate()
-    test_perf_gate_evaluate()
+    test_perf_gate_verdicts()
+    test_perf_gate_attempts()
+    test_perf_gate_outlives_a_failed_benchmark()
+    test_perf_gate_covers_every_benchmark()
     test_metadata_path_check()
     test_binding_generator()
     test_module_dependency_gate()

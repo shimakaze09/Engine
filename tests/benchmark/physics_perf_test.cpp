@@ -1,14 +1,14 @@
 // Benchmarks the fixed-step physics pipeline: one discarded warm-up
 // simulation plus a median over repeated full-simulation samples so a
-// single jittery run cannot skew the per-step gate metric.
+// single jittery run cannot skew the gated figures, a step's time in units
+// of the reference work (bench_harness.h).
 
-#include <algorithm>
-#include <chrono>
+#include "bench_harness.h"
+
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <memory>
 #include <new>
+#include <vector>
 
 #include "../physics_step.h"
 
@@ -18,7 +18,7 @@
 
 namespace {
 
-using Clock = std::chrono::high_resolution_clock;
+namespace bench = engine::bench;
 
 constexpr std::size_t kBodyCount = 1000U;
 constexpr int kSimulationSteps = 120;
@@ -29,32 +29,6 @@ constexpr std::size_t kSampleRuns = 5U;
 // pair bookkeeping and the manifold cache dominate the step cost.
 constexpr std::size_t kDenseBodyCount = 96U;
 constexpr int kDenseSimulationSteps = 60;
-
-/// Parses text into the engine representation for json out.
-bool parse_json_out(int argc, char **argv, const char **outPath) noexcept {
-  if (outPath == nullptr) {
-    return false;
-  }
-  *outPath = nullptr;
-
-  for (int i = 1; i < argc; ++i) {
-    if ((std::strcmp(argv[i], "--json-out") == 0) && ((i + 1) < argc)) {
-      *outPath = argv[i + 1];
-      return true;
-    }
-  }
-  return true;
-}
-
-/// Returns the median of count samples, sorting them in place.
-double median_of(double *samples, std::size_t count) noexcept {
-  std::sort(samples, samples + count);
-  const std::size_t mid = count / 2U;
-  if ((count % 2U) == 0U) {
-    return 0.5 * (samples[mid - 1U] + samples[mid]);
-  }
-  return samples[mid];
-}
 
 bool setup_world(engine::runtime::World *world) noexcept {
   if (world == nullptr) {
@@ -141,7 +115,7 @@ bool measure_run(bool (*setup)(engine::runtime::World *), int steps,
     return false;
   }
 
-  const auto start = Clock::now();
+  const bench::Clock::time_point start = bench::Clock::now();
 
   for (int step = 0; step < steps; ++step) {
     world->begin_update_phase();
@@ -156,11 +130,7 @@ bool measure_run(bool (*setup)(engine::runtime::World *), int steps,
     world->end_frame_phase();
   }
 
-  const auto end = Clock::now();
-  const double totalMs =
-      std::chrono::duration<double, std::milli>(end - start).count();
-
-  *outStepMs = totalMs / static_cast<double>(steps);
+  *outStepMs = bench::ms_since(start) / static_cast<double>(steps);
   return true;
 }
 
@@ -171,88 +141,44 @@ bool run_benchmark(bool (*setup)(engine::runtime::World *), int steps,
     return false;
   }
 
-  double samples[kSampleRuns] = {};
+  std::vector<double> samples;
   for (std::size_t run = 0U; run < (kWarmupRuns + kSampleRuns); ++run) {
     double runStepMs = 0.0;
     if (!measure_run(setup, steps, &runStepMs)) {
       return false;
     }
     if (run >= kWarmupRuns) {
-      samples[run - kWarmupRuns] = runStepMs;
+      samples.push_back(runStepMs);
     }
   }
 
-  *outStepMs = median_of(samples, kSampleRuns);
+  *outStepMs = bench::median(samples);
   return true;
-}
-
-/// Writes json data.
-bool write_json(const char *path, double stepMs, double denseStepMs) noexcept {
-  if (path == nullptr) {
-    return true;
-  }
-
-  FILE *file = nullptr;
-#if defined(_MSC_VER)
-  if (fopen_s(&file, path, "wb") != 0) {
-    file = nullptr;
-  }
-#else
-  file = std::fopen(path, "wb");
-#endif
-  if (file == nullptr) {
-    return false;
-  }
-
-  const int wrote =
-      std::fprintf(file,
-                   "{\n"
-                   "  \"benchmark\": \"physics\",\n"
-                   "  \"bodies\": %zu,\n"
-                   "  \"dense_bodies\": %zu,\n"
-                   "  \"warmup_runs\": %zu,\n"
-                   "  \"sample_runs\": %zu,\n"
-                   "  \"physics_step_ms\": %.6f,\n"
-                   "  \"physics_dense_step_ms\": %.6f\n"
-                   "}\n",
-                   kBodyCount, kDenseBodyCount, kWarmupRuns, kSampleRuns,
-                   stepMs, denseStepMs);
-
-  std::fclose(file);
-  return wrote > 0;
 }
 
 } // namespace
 
-/// Runs this executable or test program.
+/// Runs the benchmark; --json-out writes its figures.
 int main(int argc, char **argv) {
-  const char *jsonOutPath = nullptr;
-  if (!parse_json_out(argc, argv, &jsonOutPath)) {
-    std::printf("FAIL: invalid arguments\n");
-    return 1;
-  }
-
+  bench::ReferenceWork reference;
+  const double before = reference.time_ms();
   double stepMs = 0.0;
   if (!run_benchmark(&setup_world, kSimulationSteps, &stepMs)) {
-    std::printf("FAIL: physics benchmark execution\n");
+    std::fprintf(stderr, "FAIL: physics benchmark execution\n");
     return 1;
   }
 
   double denseStepMs = 0.0;
   if (!run_benchmark(&setup_dense_world, kDenseSimulationSteps,
                      &denseStepMs)) {
-    std::printf("FAIL: physics dense benchmark execution\n");
+    std::fprintf(stderr, "FAIL: physics dense benchmark execution\n");
     return 1;
   }
-
-  if (!write_json(jsonOutPath, stepMs, denseStepMs)) {
-    std::printf("FAIL: writing json output\n");
-    return 1;
-  }
-
-  std::printf("[physics_perf] bodies=%zu warmup_runs=%zu sample_runs=%zu "
-              "median_step_ms=%.6f dense_bodies=%zu dense_median_step_ms=%.6f\n",
-              kBodyCount, kWarmupRuns, kSampleRuns, stepMs, kDenseBodyCount,
-              denseStepMs);
-  return 0;
+  const double referenceMs = 0.5 * (before + reference.time_ms());
+  bench::Report report;
+  report.add("physics_step_ms", stepMs);
+  report.add("physics_step_cost", stepMs / referenceMs);
+  report.add("physics_dense_step_ms", denseStepMs);
+  report.add("physics_dense_step_cost", denseStepMs / referenceMs);
+  return report.finish(argc, argv);
 }

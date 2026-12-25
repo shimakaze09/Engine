@@ -7,17 +7,17 @@
 // a handle read must stay a small fraction of a name read. The absolute
 // nanoseconds are reported as diagnostics.
 
-#include <algorithm>
-#include <chrono>
+#include "bench_harness.h"
+
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
+#include <vector>
 
 #include "engine/core/cvar.h"
 
 namespace {
 
-using Clock = std::chrono::high_resolution_clock;
+namespace bench = engine::bench;
 
 // A registry as full as a running engine's (renderer, physics, audio,
 // streaming, editor knobs), so the name scan pays its real cost; the
@@ -28,31 +28,6 @@ constexpr std::size_t kWarmupPasses = 3U;
 constexpr std::size_t kSamplePasses = 15U;
 
 char g_fillerNames[kFillerCount][24] = {};
-
-/// Parses text into the engine representation for json out.
-bool parse_json_out(int argc, char **argv, const char **outPath) noexcept {
-  if (outPath == nullptr) {
-    return false;
-  }
-  *outPath = nullptr;
-  for (int i = 1; i < argc; ++i) {
-    if ((std::strcmp(argv[i], "--json-out") == 0) && ((i + 1) < argc)) {
-      *outPath = argv[i + 1];
-      return true;
-    }
-  }
-  return true;
-}
-
-/// Returns the median of count samples, sorting them in place.
-double median_of(double *samples, std::size_t count) noexcept {
-  std::sort(samples, samples + count);
-  const std::size_t mid = count / 2U;
-  if ((count % 2U) == 0U) {
-    return 0.5 * (samples[mid - 1U] + samples[mid]);
-  }
-  return samples[mid];
-}
 
 /// Fills the registry and registers the three benchmarked cvars last.
 bool populate_registry() noexcept {
@@ -72,21 +47,26 @@ bool populate_registry() noexcept {
          engine::core::cvar_register_float("bench.scale", 0.5F, "bench");
 }
 
+/// The nanoseconds one of a sample's reads took, all begun at `start`.
+double ns_per_read(bench::Clock::time_point start) noexcept {
+  return bench::ms_since(start) * 1.0e6 /
+         static_cast<double>(kReadsPerSample * 3U);
+}
+
 /// One sample of the by-name path: the three reads the flush shape does
 /// (bool, int, float), kReadsPerSample times. The checksum keeps the reads
 /// observable so the compiler cannot drop them.
 double measure_name_reads_ns(double *checksum) noexcept {
-  const auto start = Clock::now();
+  const bench::Clock::time_point start = bench::Clock::now();
   double sum = 0.0;
   for (std::size_t i = 0U; i < kReadsPerSample; ++i) {
     sum += engine::core::cvar_get_bool("bench.flag", false) ? 1.0 : 0.0;
     sum += engine::core::cvar_get_int("bench.count", 0);
     sum += engine::core::cvar_get_float("bench.scale", 0.0F);
   }
-  const auto end = Clock::now();
+  const double ns = ns_per_read(start);
   *checksum += sum;
-  return std::chrono::duration<double, std::nano>(end - start).count() /
-         static_cast<double>(kReadsPerSample * 3U);
+  return ns;
 }
 
 /// One sample of the handle path over the same three reads.
@@ -94,17 +74,16 @@ double measure_handle_reads_ns(double *checksum) noexcept {
   engine::core::CVarRef flag{"bench.flag"};
   engine::core::CVarRef count{"bench.count"};
   engine::core::CVarRef scale{"bench.scale"};
-  const auto start = Clock::now();
+  const bench::Clock::time_point start = bench::Clock::now();
   double sum = 0.0;
   for (std::size_t i = 0U; i < kReadsPerSample; ++i) {
     sum += flag.get_bool(false) ? 1.0 : 0.0;
     sum += count.get_int(0);
     sum += scale.get_float(0.0F);
   }
-  const auto end = Clock::now();
+  const double ns = ns_per_read(start);
   *checksum += sum;
-  return std::chrono::duration<double, std::nano>(end - start).count() /
-         static_cast<double>(kReadsPerSample * 3U);
+  return ns;
 }
 
 /// Warms up, then reports the median per-read cost of both paths.
@@ -113,15 +92,15 @@ bool run_benchmark(double *outNameNs, double *outHandleNs) noexcept {
     return false;
   }
 
-  double nameSamples[kSamplePasses] = {};
-  double handleSamples[kSamplePasses] = {};
+  std::vector<double> nameSamples;
+  std::vector<double> handleSamples;
   double checksum = 0.0;
   for (std::size_t pass = 0U; pass < (kWarmupPasses + kSamplePasses); ++pass) {
     const double nameNs = measure_name_reads_ns(&checksum);
     const double handleNs = measure_handle_reads_ns(&checksum);
     if (pass >= kWarmupPasses) {
-      nameSamples[pass - kWarmupPasses] = nameNs;
-      handleSamples[pass - kWarmupPasses] = handleNs;
+      nameSamples.push_back(nameNs);
+      handleSamples.push_back(handleNs);
     }
   }
   engine::core::shutdown_cvars();
@@ -134,71 +113,24 @@ bool run_benchmark(double *outNameNs, double *outHandleNs) noexcept {
     return false;
   }
 
-  *outNameNs = median_of(nameSamples, kSamplePasses);
-  *outHandleNs = median_of(handleSamples, kSamplePasses);
+  *outNameNs = bench::median(nameSamples);
+  *outHandleNs = bench::median(handleSamples);
   return (*outNameNs > 0.0) && (*outHandleNs > 0.0);
-}
-
-/// Writes json data.
-bool write_json(const char *path, double nameNs, double handleNs,
-                double ratio) noexcept {
-  if (path == nullptr) {
-    return true;
-  }
-
-  FILE *file = nullptr;
-#if defined(_MSC_VER)
-  if (fopen_s(&file, path, "wb") != 0) {
-    file = nullptr;
-  }
-#else
-  file = std::fopen(path, "wb");
-#endif
-  if (file == nullptr) {
-    return false;
-  }
-
-  const int wrote = std::fprintf(file,
-                                 "{\n"
-                                 "  \"benchmark\": \"cvar_lookup\",\n"
-                                 "  \"registered_cvars\": %zu,\n"
-                                 "  \"reads_per_sample\": %zu,\n"
-                                 "  \"cvar_name_read_ns\": %.6f,\n"
-                                 "  \"cvar_handle_read_ns\": %.6f,\n"
-                                 "  \"cvar_handle_read_ratio\": %.6f\n"
-                                 "}\n",
-                                 kFillerCount + 3U, kReadsPerSample * 3U,
-                                 nameNs, handleNs, ratio);
-
-  std::fclose(file);
-  return wrote > 0;
 }
 
 } // namespace
 
-/// Runs this executable or test program.
+/// Runs the benchmark; --json-out writes its figures.
 int main(int argc, char **argv) {
-  const char *jsonOutPath = nullptr;
-  if (!parse_json_out(argc, argv, &jsonOutPath)) {
-    std::printf("FAIL: invalid arguments\n");
-    return 1;
-  }
-
   double nameNs = 0.0;
   double handleNs = 0.0;
   if (!run_benchmark(&nameNs, &handleNs)) {
-    std::printf("FAIL: cvar lookup benchmark execution\n");
+    std::fprintf(stderr, "FAIL: cvar lookup benchmark execution\n");
     return 1;
   }
-  const double ratio = handleNs / nameNs;
-
-  if (!write_json(jsonOutPath, nameNs, handleNs, ratio)) {
-    std::printf("FAIL: writing json output\n");
-    return 1;
-  }
-
-  std::printf("[cvar_lookup] cvars=%zu name_read_ns=%.2f handle_read_ns=%.2f "
-              "handle/name=%.4f\n",
-              kFillerCount + 3U, nameNs, handleNs, ratio);
-  return 0;
+  bench::Report report;
+  report.add("cvar_name_read_ns", nameNs);
+  report.add("cvar_handle_read_ns", handleNs);
+  report.add("cvar_handle_read_ratio", handleNs / nameNs);
+  return report.finish(argc, argv);
 }
