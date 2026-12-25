@@ -6,11 +6,11 @@
   "physics/src/narrow_phase.cpp": 1064,
   "physics/src/physics_query.cpp": 1260,
   "runtime/include/engine/runtime/world.h": 1272,
-  "runtime/src/engine_pipeline.cpp": 1978,
+  "runtime/src/engine_pipeline.cpp": 1975,
   "runtime/src/scripting_bridge.cpp": 1171,
   "runtime/src/world_components.cpp": 1506,
   "scripting/src/dap_server.cpp": 1009,
-  "scripting/src/entity_script_bindings.cpp": 1426
+  "scripting/src/entity_script_bindings.cpp": 1422
  },
  "functions": {
   "audio/src/audio.cpp": {
@@ -354,7 +354,7 @@
   "physics/src/constraint_solver.cpp": {
    "solve_constraints": {
     "cognitive": [59],
-    "lines": [149],
+    "lines": [147],
     "nesting": [5]
    }
   },
@@ -767,7 +767,7 @@
   },
   "runtime/src/render_prep_pipeline.cpp": {
    "enqueue_render_prep_pipeline": {
-    "lines": [94],
+    "lines": [91],
     "parameters": [16]
    }
   },

@@ -8,6 +8,7 @@
 #include <new>
 
 #include "engine/core/logging.h"
+#include "engine/core/profiler.h"
 #include "engine/math/aabb.h"
 #include "engine/math/quat.h"
 #include "engine/math/vec3.h"
@@ -183,6 +184,15 @@ void publish_ccd_colliders(const CollisionStep &step) noexcept {
   }
 }
 
+/// Places every collider for this step's tests and the next step's sweeps.
+void place_colliders(CollisionStep &step) noexcept {
+  PROFILE_SCOPE("place-colliders");
+  for (std::size_t i = 0U; i < step.colliderCount; ++i) {
+    place_collider(step, i);
+  }
+  publish_ccd_colliders(step);
+}
+
 /// Finds and answers the step's contacts; true when some colliders did not
 /// fit the broad phase's grid. Without a shape store there is nothing to
 /// tell a pair's second discovery by, so no pair is tested (as the CCD
@@ -259,6 +269,7 @@ void settle_body(RigidBody &body) noexcept {
 /// Puts the bodies at rest to sleep and counts the sleepers; false when the
 /// World does not give its bodies out.
 bool settle_bodies(PhysicsWorldView &world, PhysicsContext &context) noexcept {
+  PROFILE_SCOPE("settle-bodies");
   const std::size_t bodyCount = world.rigid_body_count();
   const Entity *entities = nullptr;
   RigidBody *bodies = nullptr;
@@ -332,10 +343,7 @@ bool resolve_collisions(PhysicsWorldView &world, float deltaSeconds) noexcept {
 
   CollisionStep step{world,    simToken,  context,       *scratch,
                      entities, colliders, colliderCount, deltaSeconds};
-  for (std::size_t i = 0U; i < colliderCount; ++i) {
-    place_collider(step, i);
-  }
-  publish_ccd_colliders(step);
+  place_colliders(step);
   report_broad_phase_overflow(context, find_contacts(step));
   commit_trigger_overlaps(context, *scratch);
   append_frame_pairs(context);

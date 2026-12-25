@@ -85,6 +85,10 @@ void register_agent_replay_commands() noexcept;
 /// register_agent_commands calls it.
 void register_agent_audio_commands() noexcept;
 
+/// Registers cpu_times, which reports what the last frames cost the CPU
+/// (agent_cpu_commands.cpp); register_agent_commands calls it.
+void register_agent_cpu_commands() noexcept;
+
 /// Registers gpu_times, gpu_memory, frame_passes, device_calls,
 /// device_pipelines, pipeline_compiles, pipeline_warmup and decal_draws,
 /// which report what the render device's last frames cost

@@ -366,13 +366,16 @@ all of them behind its black window. The console's `pipeline_warmup`
 says how many kinds are ready and how many still wait; the `r_pipeline_warmup`
 cvar at 0 turns it off.
 
-To see what a frame spends its time on, open Window > Profiler: its CPU
-section breaks the engine's work down, and its GPU section lists the whole
-frame and then each pass of each view (`game: bloom`, `scene: tonemap`), as a
-half-second average (`engine_unit_editor_profiler_panel`). The console's
-`gpu_times` prints the same and returns the frame's milliseconds, for an agent
-or a player with no editor; the passes are timed only while the Profiler is
-open or after `set r_gpu_times true`, because timing them costs a little too.
+To see what a frame spends its time on, open Window > Profiler. Its CPU
+section draws the last frame thread by thread, the main thread and each worker
+with the jobs it ran, and lists what every stage, job and step inside them
+took on average over 30 frames; its GPU section lists the whole frame and then
+each pass of each view (`game: bloom`, `scene: tonemap`) the same way
+(`engine_unit_editor_profiler_panel`). The console's `cpu_times`
+(`engine_integration_pipeline_cpu_times`) and `gpu_times` print those averages
+and return the frame's milliseconds, for an agent or a player with no editor.
+The CPU is always timed; the GPU's passes are only while the Profiler is open
+or after `set r_gpu_times true`, because timing them costs a little too.
 Vulkan and Direct3D time every pass
 (`engine_integration_gpu_pass_times_gpu`); a device that cannot, as on Metal,
 says so instead of listing zeros. `gpu_memory` adds the memory the driver says

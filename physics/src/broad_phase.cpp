@@ -2,6 +2,7 @@
 
 #include "broad_phase.h"
 
+#include "engine/core/profiler.h"
 #include "engine/math/aabb.h"
 #include "engine/math/vec3.h"
 
@@ -151,6 +152,7 @@ bool insert_collider(ResolveScratch &scratch, std::size_t collider,
 
 BroadPhase build_broad_phase(CollisionStep &step,
                              PhysicsShapeStore &store) noexcept {
+  PROFILE_SCOPE("broad-phase");
   ResolveScratch &scratch = step.scratch;
   scratch.buckets.fill(kSpatialHashEmpty);
   BroadPhase broadPhase{};

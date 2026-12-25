@@ -9,6 +9,7 @@
 #include <cstddef>
 
 #include "engine/core/logging.h"
+#include "engine/core/profiler.h"
 #include "engine/math/quat.h"
 #include "engine/math/scalar.h"
 #include "engine/math/vec3.h"
@@ -227,6 +228,10 @@ void step_block(const BodyChunk &chunk, std::size_t first,
       ++fastCount;
     }
   }
+  if (fastCount == 0U) {
+    return;
+  }
+  PROFILE_SCOPE("ccd");
   for (std::size_t f = 0U; f < fastCount; ++f) {
     const std::size_t i = fast[f];
     // Not null: it was accelerated just now.

@@ -3,6 +3,7 @@
 #include "engine/physics/constraint_solver.h"
 
 #include "engine/core/logging.h"
+#include "engine/core/profiler.h"
 #include "engine/math/quat.h"
 #include "engine/math/vec3.h"
 #include "engine/physics/physics_context.h"
@@ -354,14 +355,12 @@ static void retire_missing_joint_endpoints(PhysicsWorldView &world,
 /// hierarchy roots by the World invariant, so their writable local
 /// transform IS their world pose and corrections write through unchanged.
 void solve_constraints(PhysicsWorldView &world, float deltaSeconds) noexcept {
+  PROFILE_SCOPE("solve-joints");
   const auto simToken = world.simulation_access_token();
   PhysicsContext &ctx = world.physics_context();
   retire_missing_joint_endpoints(world, ctx);
-  if (ctx.jointCount == 0U) {
-    return;
-  }
-  PhysicsShapeStore *store = ctx.shapeStore.get();
-  if (store == nullptr) {
+  PhysicsShapeStore *const store = ctx.shapeStore.get();
+  if ((ctx.jointCount == 0U) || (store == nullptr)) {
     return;
   }
   auto &joints = store->joints;

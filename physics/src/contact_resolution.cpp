@@ -11,6 +11,7 @@
 #include <cstdint>
 
 #include "contact_clip.h"
+#include "engine/core/profiler.h"
 #include "engine/math/vec3.h"
 #include "engine/physics/constraint_solver.h"
 #include "engine/physics/inertia.h"
@@ -820,6 +821,7 @@ void relax_cached_contacts(
     PhysicsWorldView &world,
     const PhysicsWorldView::SimulationAccessToken &simToken,
     PhysicsContext &physicsCtx) noexcept {
+  PROFILE_SCOPE("relax-contacts");
   PhysicsShapeStore *store = physicsCtx.shapeStore.get();
   if (store == nullptr) {
     return;

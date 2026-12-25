@@ -718,7 +718,9 @@ atomic and durable file writes, job system, allocators, profiler (named scopes
 on the main thread and on every worker, which each thread writes to a track of
 its own without a lock and the main thread collects at the frame's end:
 `engine_unit_profiler_tracks`; the job system opens one around every job under
-the job's name; each is averaged over half a second under the scope it runs in:
+the job's name, so a frame has the same scopes at any worker count, whichever
+thread a job lands on: `engine_integration_pipeline_cpu_times`; each is
+averaged over 30 frames under the scope it runs in:
 `engine_unit_cpu_scope_tally`; a track holds 512 of a frame, and those without
 room are counted),
 reflection, entity handle, service locator, `AssetGuid`/`AssetRef` value types,

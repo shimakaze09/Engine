@@ -1811,6 +1811,15 @@ engine_add_test_executable(engine_integration_pipeline_stage_profile
     integration
 )
 
+engine_add_test_executable(engine_integration_pipeline_cpu_times
+    SOURCES
+    pipeline_cpu_times_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    LABELS
+    integration
+)
+
 engine_add_test_executable(engine_integration_play_session_audio
     SOURCES
     play_session_audio_test.cpp

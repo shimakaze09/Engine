@@ -2,6 +2,7 @@
 
 #include "collide_pairs.h"
 
+#include "engine/core/profiler.h"
 #include "engine/math/aabb.h"
 #include "engine/math/vec3.h"
 #include "narrow_phase.h"
@@ -191,6 +192,7 @@ void collide_pair(CollisionStep &step, std::size_t i, std::size_t j) noexcept {
 } // namespace
 
 void collide_pairs(CollisionStep &step, const BroadPhase &broadPhase) noexcept {
+  PROFILE_SCOPE("narrow-phase");
   for (std::size_t i = 0U; i < step.colliderCount; ++i) {
     if (!step.scratch.geometryValid[i]) {
       continue;
