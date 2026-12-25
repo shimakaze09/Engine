@@ -143,8 +143,8 @@ constexpr int kRedOver = 16;
 /// order, which differs from frame to frame and device to device, decides
 /// which face shows; either is a cube's, so this counts only a cube drawn
 /// or dropped.
-std::size_t differing_pixels(const CapturedFrame &a,
-                             const CapturedFrame &b) noexcept {
+std::size_t differing_cube_pixels(const CapturedFrame &a,
+                                  const CapturedFrame &b) noexcept {
   if ((a.width != b.width) || (a.height != b.height)) {
     return static_cast<std::size_t>(a.width) * a.height;
   }
@@ -180,7 +180,7 @@ int compare_occlusion(engine::EnginePipeline &pipeline, const char *path,
     std::fprintf(stderr, "FAIL: %s: a frame could not be read\n", path);
     return failure;
   }
-  const std::size_t differ = differing_pixels(on, off);
+  const std::size_t differ = differing_cube_pixels(on, off);
   std::printf("instance_occlusion_scene_gpu_test: %s: %u occluding culls "
               "and second phases on, %u off, %zu pixels differ\n",
               path, onCulls, offCulls, differ);
@@ -244,8 +244,8 @@ int check_slab_removal(engine::EnginePipeline &pipeline, World &world,
                          "read\n");
     return 40;
   }
-  const std::size_t differ = differing_pixels(on, off);
-  const std::size_t dropped = differing_pixels(firstPhase, off);
+  const std::size_t differ = differing_cube_pixels(on, off);
+  const std::size_t dropped = differing_cube_pixels(firstPhase, off);
   std::printf("instance_occlusion_scene_gpu_test: the frame after the slab "
               "goes differs in %zu pixels with occlusion on and off, and in "
               "%zu with only the first phase\n",
