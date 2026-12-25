@@ -1587,14 +1587,14 @@ void EnginePipeline::Impl::attach_scene_lists(
 /// Snapshots the lights and capture requests the draw list is built
 /// against, before the post-frame flush can change the world.
 void EnginePipeline::Impl::collect_frame_scene_data() noexcept {
-  frameSceneLights = collect_scene_lights(*world);
   const float alpha = isPlaying ? static_cast<float>(clock.renderAlpha) : 1.0F;
+  frameSceneLights = collect_scene_lights(*world, alpha);
   frameDecals.collect(*world, assetDatabase.get(), alpha);
   frameHasFog = runtime::find_scene_fog(*world, &frameFog);
   frameInstanceSets.collect(*world, assetDatabase.get(), alpha,
                             renderer::renderer_draws_instance_sets());
   frameCaptureRequestCount = collect_scene_captures(
-      *world, frameCaptureRequests.data(), renderer::kMaxSceneCaptures);
+      *world, alpha, frameCaptureRequests.data(), renderer::kMaxSceneCaptures);
   frameProbeRequestCount = collect_reflection_probes(
       *world, renderer::get_active_camera().position, frameProbeRequests.data(),
       renderer::kMaxReflectionProbes);

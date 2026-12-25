@@ -108,6 +108,35 @@ inline std::size_t distinct_colours(const CapturedFrame &frame) {
                                   colours.begin());
 }
 
+/// Pixels whose colour differs between `a` and `b` by more than `delta` in
+/// a channel; every pixel when their sizes differ. Prints the first `printed`
+/// of them, to tell what went wrong on another device.
+inline std::size_t differing_pixels(const CapturedFrame &a,
+                                    const CapturedFrame &b, int delta = 0,
+                                    std::size_t printed = 4U) noexcept {
+  if ((a.width != b.width) || (a.height != b.height)) {
+    return static_cast<std::size_t>(a.width) * a.height;
+  }
+  std::size_t differ = 0U;
+  for (std::uint32_t y = 0U; y < a.height; ++y) {
+    for (std::uint32_t x = 0U; x < a.width; ++x) {
+      bool same = true;
+      for (std::uint32_t c = 0U; c < 3U; ++c) {
+        const int d = a.channel(x, y, c) - b.channel(x, y, c);
+        same = same && (d <= delta) && (d >= -delta);
+      }
+      if (!same && (differ < printed)) {
+        std::printf("  differs at (%u, %u): %d %d %d against %d %d %d\n", x, y,
+                    a.channel(x, y, 2U), a.channel(x, y, 1U),
+                    a.channel(x, y, 0U), b.channel(x, y, 2U),
+                    b.channel(x, y, 1U), b.channel(x, y, 0U));
+      }
+      differ += same ? 0U : 1U;
+    }
+  }
+  return differ;
+}
+
 /// Mean absolute per-channel difference over a rectangle, in 8-bit
 /// levels. The rectangle is clamped to the smaller frame; frames of
 /// different sizes compare as maximally different.

@@ -37,9 +37,11 @@ std::size_t
 count_ready_mesh_components(const runtime::World &world,
                             const renderer::AssetDatabase *assets) noexcept;
 
-/// Gathers the world's lights into the renderer's scene light data.
-renderer::SceneLightData
-collect_scene_lights(const runtime::World &world) noexcept;
+/// Gathers the world's lights into the renderer's scene light data, each at
+/// `alpha` of the way from the last fixed step's pose to this one's, where
+/// the meshes beside it are drawn (interpolated_world_matrix).
+renderer::SceneLightData collect_scene_lights(const runtime::World &world,
+                                              float alpha) noexcept;
 
 /// What decides when the reflection probes bake again: a probe captures
 /// what the world held when it baked, so a new scene, or the end of the
@@ -79,8 +81,10 @@ void log_dropped_draws(std::uint32_t dropped) noexcept;
 void count_auxiliary_draws(const renderer::CommandBufferView &auxiliary,
                            core::EngineStats *stats) noexcept;
 
-/// Gathers enabled scene-capture requests; returns the count written.
-std::size_t collect_scene_captures(const runtime::World &world,
+/// Gathers enabled scene-capture requests, each seen from where its entity
+/// is drawn at `alpha` of the way through the fixed step, as
+/// collect_scene_lights places a light; returns the count written.
+std::size_t collect_scene_captures(const runtime::World &world, float alpha,
                                    renderer::SceneCaptureRequest *outRequests,
                                    std::size_t capacity) noexcept;
 

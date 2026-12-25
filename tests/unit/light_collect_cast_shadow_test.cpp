@@ -36,7 +36,7 @@ int main() {
   }
   world->begin_render_prep_phase();
   const engine::renderer::SceneLightData lights =
-      engine::collect_scene_lights(*world);
+      engine::collect_scene_lights(*world, 1.0F);
   world->end_frame_phase();
 
   if ((lights.pointLightCount != 2U) || (lights.spotLightCount != 2U)) {

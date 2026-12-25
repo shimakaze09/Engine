@@ -3,7 +3,8 @@
 // drawn between two fixed steps: its ends, a shape that turns as a whole, one
 // that turns under a stretched parent, one that only moves, and one that
 // flips, shrinks away or flattens. What the blend asks of a matrix is pinned
-// beside it: how far its axes are from square, and whether it mirrors.
+// beside it: how far its axes are from square, and whether it mirrors; and so
+// is where a direction on the object points, a lamp's or a camera's.
 
 #include "../test_harness.h"
 #include "engine/math/transform.h"
@@ -262,6 +263,63 @@ void check_mirrors() noexcept {
   g_tests.check(!math::mirrors(scaled(2.0F, 0.0F, 4.0F)), "a flattened box");
 }
 
+/// How far the direction `value`, whatever its length, is from `expected`.
+float direction_apart(const Vec3 &value, const Vec3 &expected) noexcept {
+  return math::length(
+      math::sub(math::normalize(value), math::normalize(expected)));
+}
+
+/// EXPECTATION: a direction on an object points where the object's matrix
+/// takes it. Straight down on a thing turned a quarter about z is to the
+/// right; to the left when its parent is mirrored; and three times as far
+/// across as down when the parent stretches a thing turned half as much.
+void check_turned_directions() noexcept {
+  const Vec3 down(0.0F, -1.0F, 0.0F);
+  const Vec3 z(0.0F, 0.0F, 1.0F);
+  const Quat quarter = math::from_axis_angle(z, 90.0F * kDegree);
+  const Quat eighth = math::from_axis_angle(z, 45.0F * kDegree);
+  const Mat4 plain = math::compose_trs(Vec3(4.0F, 5.0F, 6.0F), quarter,
+                                       Vec3(2.0F, 2.0F, 2.0F));
+  g_tests.check(
+      direction_apart(math::turned_direction(plain, quarter, down),
+                      Vec3(1.0F, 0.0F, 0.0F)) <= kRounding,
+      "as a plain thing is turned, wherever it stands and however large");
+  g_tests.check(direction_apart(math::turned_direction(
+                                    math::mul(scaled(-1.0F, 1.0F, 1.0F), plain),
+                                    quarter, down),
+                                Vec3(-1.0F, 0.0F, 0.0F)) <= kRounding,
+                "the other way under a mirrored parent");
+  g_tests.check(
+      direction_apart(math::turned_direction(math::mul(scaled(3.0F, 1.0F, 1.0F),
+                                                       math::to_mat4(eighth)),
+                                             eighth, down),
+                      Vec3(3.0F, -1.0F, 0.0F)) <= kRounding,
+      "toward the length of a stretched parent");
+}
+
+/// EXPECTATION: an object that is scaled to nothing, or whose matrix takes
+/// away just the axis the direction lies along, points it as it is turned; one
+/// that is merely tiny as its matrix says.
+void check_flattened_directions() noexcept {
+  const Vec3 down(0.0F, -1.0F, 0.0F);
+  const Quat quarter =
+      math::from_axis_angle(Vec3(0.0F, 0.0F, 1.0F), 90.0F * kDegree);
+  const Vec3 right(1.0F, 0.0F, 0.0F);
+  const Vec3 gone[] = {Vec3(0.0F, 0.0F, 0.0F), Vec3(1.0F, 0.0F, 1.0F)};
+  for (const Vec3 &scale : gone) {
+    const Mat4 flat = math::compose_trs(Vec3(), quarter, scale);
+    g_tests.check(direction_apart(math::turned_direction(flat, quarter, down),
+                                  right) <= kRounding,
+                  "flattened, as the rotation says");
+  }
+  const Mat4 tiny = math::mul(
+      scaled(-1.0F, 1.0F, 1.0F),
+      math::compose_trs(Vec3(), quarter, Vec3(1.0e-4F, 1.0e-4F, 1.0F)));
+  g_tests.check(direction_apart(math::turned_direction(tiny, quarter, down),
+                                Vec3(-1.0F, 0.0F, 0.0F)) <= kRounding,
+                "tiny, as the matrix says");
+}
+
 /// EXPECTATION: the axes of a child turned 45 degrees under a parent three
 /// times as long stand at an angle whose cosine is 4/5, wherever the whole
 /// has turned; those of what does not shear are square.
@@ -296,6 +354,8 @@ int main() {
   check_vanishing();
   check_determinant();
   check_mirrors();
+  check_turned_directions();
+  check_flattened_directions();
   check_axis_cosines();
   return g_tests.finish("transform_blend");
 }

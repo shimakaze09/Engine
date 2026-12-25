@@ -1,7 +1,7 @@
 // Declares the model matrix an entity draws with between fixed steps: its
 // composed world matrix blended from the previous step's, so everything a
-// frame draws for one entity (its mesh, its decal) sits in the same place and
-// has the shape the hierarchy gives it.
+// frame shows of one entity (its mesh, its decal, its light, its plants) sits
+// in the same place and has the shape the hierarchy gives it.
 
 #pragma once
 

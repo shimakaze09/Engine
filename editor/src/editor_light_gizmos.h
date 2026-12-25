@@ -2,7 +2,8 @@
 // Unity, Unreal and Godot editors draw them: a point light's range as a
 // wire sphere, a spot light's outer and inner cones out to its range, and
 // a directional light's aim as an arrow. Each is placed and aimed through
-// runtime::light_world_pose, the pose the renderer lights with.
+// runtime::light_world_pose: where the last fixed step left the light, and
+// the way the renderer shines it.
 
 #pragma once
 

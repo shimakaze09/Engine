@@ -1299,7 +1299,10 @@ renderer each frame (the eight nearest the camera, captured again when a scene
 loads or its asset loads finish), skeletal animation, render interpolation
 (what a frame draws between two fixed steps stands at the blend of the matrices
 the two composed for it, so a child turned under a stretched or mirrored parent
-keeps its shape: `engine_integration_render_prep_between_steps`),
+keeps its shape: `engine_integration_render_prep_between_steps`; lights, foliage
+patches and scene captures stand at that blend too, so a lamp lights the scene
+from where its model is drawn: `engine_integration_carried_between_steps`,
+`engine_integration_between_steps_gpu`),
 save slots (named per-project files, each a header with its format version,
 save time, payload length and checksum before the payload, so damage reads as
 corrupt; a slot that did not load is held from saves until discarded, which

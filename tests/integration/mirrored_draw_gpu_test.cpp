@@ -17,6 +17,7 @@
 #include "../gpu_frame_points.h"
 #include "../gpu_scene_fixture.h"
 #include "../lit_ball.h"
+#include "../plain_material.h"
 
 #include "engine/content/asset_identity.h"
 #include "engine/core/simulation_clock.h"
@@ -25,16 +26,11 @@
 #include "engine/math/vec3.h"
 #include "engine/renderer/instance_set.h"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
 #include <string>
-#include <system_error>
 
 namespace {
 
@@ -298,29 +294,19 @@ bool take(engine::EnginePipeline &pipeline, World &world, const Scene &scene,
          engine::tests::capture_presented_frame(pipeline, path.c_str(), out);
 }
 
-/// The pixels of `plain` whose colour is not, but for rounding, that of the one
-/// as far on the other side of `mirrored`.
-std::size_t unlike(const CapturedFrame &plain,
-                   const CapturedFrame &mirrored) noexcept {
-  // Of 255 levels. Where both pictures show the same surface in the same light
-  // they round to within one of each other.
-  constexpr int kMostOff = 8;
-  if ((plain.width != mirrored.width) || (plain.height != mirrored.height)) {
-    return static_cast<std::size_t>(plain.width) * plain.height;
-  }
-  std::size_t count = 0U;
-  for (std::uint32_t y = 0U; y < plain.height; ++y) {
-    for (std::uint32_t x = 0U; x < plain.width; ++x) {
-      int off = 0;
+/// `frame` read from right to left.
+CapturedFrame mirror_image(const CapturedFrame &frame) {
+  CapturedFrame image = frame;
+  for (std::uint32_t y = 0U; y < frame.height; ++y) {
+    for (std::uint32_t x = 0U; x < frame.width; ++x) {
+      const std::size_t row = static_cast<std::size_t>(y) * frame.width;
       for (std::uint32_t c = 0U; c < 3U; ++c) {
-        const int here = plain.channel(x, y, c);
-        const int there = mirrored.channel(plain.width - 1U - x, y, c);
-        off = std::max(off, std::abs(here - there));
+        image.bgra[((row + x) * 4U) + c] =
+            frame.channel(frame.width - 1U - x, y, c);
       }
-      count += (off > kMostOff) ? 1U : 0U;
     }
   }
-  return count;
+  return image;
 }
 
 std::size_t red_pixels(const CapturedFrame &frame) noexcept {
@@ -362,6 +348,9 @@ bool check_scene(engine::EnginePipeline &pipeline, World &world,
   // pixels and shadow texels along edges fall on the other side of theirs. A
   // leaf, a box or a shadow that is missing is thousands of pixels.
   constexpr std::size_t kMostUnlike = 200U;
+  // Of 255 levels. Where both pictures show the same surface in the same light
+  // they round to within one of each other.
+  constexpr int kMostOff = 8;
   constexpr float kMostLight = 0.5F;
   const auto switch_to = [&scene](bool on) noexcept {
     if (scene.off != nullptr) {
@@ -383,7 +372,8 @@ bool check_scene(engine::EnginePipeline &pipeline, World &world,
     return false;
   }
   const std::size_t red = red_pixels(plain);
-  const std::size_t off = unlike(plain, mirrored);
+  const std::size_t off =
+      engine::tests::differing_pixels(plain, mirror_image(mirrored), kMostOff);
   std::printf("%s: %zu red pixels, %.0f%% of the light behind the leaf; %zu "
               "pixels unlike their mirror image\n",
               scene.name, red, static_cast<double>(100.0F * left), off);
@@ -400,25 +390,6 @@ bool check_scene(engine::EnginePipeline &pipeline, World &world,
     return false;
   }
   return true;
-}
-
-bool write_material() {
-  std::error_code ec{};
-  std::filesystem::create_directories("assets/materials", ec);
-  std::ofstream meta(std::string(kRedPath) + ".meta",
-                     std::ios::binary | std::ios::trunc);
-  meta << "{\"schemaVersion\": 1, \"guid\": \"" << kRedGuid << "\"}\n";
-  meta.close();
-  std::ofstream material(kRedPath, std::ios::binary | std::ios::trunc);
-  material << "{\"version\":4,\"albedo\":[0.9,0.04,0.04],\"roughness\":0.9}";
-  material.close();
-  return !ec && !meta.fail() && !material.fail();
-}
-
-void remove_material() {
-  std::error_code ec{};
-  std::filesystem::remove(kRedPath, ec);
-  std::filesystem::remove(std::string(kRedPath) + ".meta", ec);
 }
 
 int body(engine::EnginePipeline &pipeline, World &world) {
@@ -443,12 +414,10 @@ int main() {
   if (!engine::tests::enter_asset_root()) {
     return 1;
   }
-  const bool wrote = write_material();
-  const int result =
-      wrote ? engine::tests::run_gpu_scene_test("mirrored_draw_gpu", &body) : 8;
-  if (!wrote) {
+  const engine::tests::PlainMaterial red(kRedPath, kRedGuid, kRed);
+  if (!red.written()) {
     std::fprintf(stderr, "FAIL: the material could not be written\n");
+    return 8;
   }
-  remove_material();
-  return result;
+  return engine::tests::run_gpu_scene_test("mirrored_draw_gpu", &body);
 }

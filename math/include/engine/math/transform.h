@@ -45,6 +45,19 @@ inline bool mirrors(const Mat4 &model) noexcept {
   return basis_determinant(model) < 0.0F;
 }
 
+/// `direction`, of a beam or a view that belongs to an object, as the object's
+/// matrix turns its mesh: mirrored and stretched with it. Where the matrix
+/// flattens it to nothing, as on an object scaled to zero, as `rotation`, the
+/// object's world rotation, turns it. Not normalized.
+inline Vec3 turned_direction(const Mat4 &model, const Quat &rotation,
+                             const Vec3 &direction) noexcept {
+  // Far below the scale of anything that shows.
+  constexpr float kFlattened = 1.0e-6F;
+  const Vec3 turned = transform_vector(model, direction);
+  return (length(turned) > kFlattened) ? turned
+                                       : rotate_vector(direction, rotation);
+}
+
 /// Largest |cosine| allowed between two basis axes of a matrix taken as
 /// TRS, and largest change of one between two matrices taken to shear alike:
 /// 1e-3 is about 0.06 degrees off square, far above the float round-off of
