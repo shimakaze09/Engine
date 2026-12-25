@@ -75,10 +75,15 @@ struct TextureAssetRecord final {
   std::uint64_t sizeBytes = 0ULL;
   content::AssetState state = content::AssetState::Unloaded;
   bool requestedResident = false;
-  /// The source file's modification time (core::vfs_file_mtime) when the
-  /// record's current state was last loaded or refused; the hot-reload
-  /// poll reloads the texture when the file's time moves off it.
+  /// The newest write time of what the texture loads from
+  /// (texture_input_write_time) when the record's current state was last
+  /// loaded or refused; the hot-reload poll reloads the texture when it
+  /// moves off this one.
   std::int64_t sourceWriteTime = 0;
+  /// The image file's own time then. A sidecar newer than the image hides
+  /// it from the time above, so a poll that compared only that one would
+  /// not see an image replaced by one dated before the sidecar.
+  std::int64_t imageWriteTime = 0;
   /// The colour space the file was loaded in, set by the first material
   /// slot that asked for it; a hot reload loads it the same way.
   TextureColorSpace colorSpace = TextureColorSpace::Linear;
@@ -477,10 +482,12 @@ bool claim_texture_color_space_conflict(AssetDatabase *database,
 /// Lifecycle state for the texture id (Unloaded when unknown).
 content::AssetState texture_asset_state(const AssetDatabase *database,
                                         content::AssetId id) noexcept;
-/// Records the source file time the texture's current state came from;
-/// ignored for an id the table does not hold.
+/// Records the times the texture's current state came from: the newest of
+/// what it loads from (texture_input_write_time) and the image's own.
+/// Ignored for an id the table does not hold.
 void set_texture_source_write_time(AssetDatabase *database, content::AssetId id,
-                                   std::int64_t writeTime) noexcept;
+                                   std::int64_t writeTime,
+                                   std::int64_t imageTime) noexcept;
 /// Sets the requested value for texture asset state.
 bool set_texture_asset_state(AssetDatabase *database, content::AssetId id,
                              content::AssetState state,

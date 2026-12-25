@@ -582,14 +582,14 @@ SlotOutcome resolve_one_texture_slot(AssetDatabase *database,
     return SlotOutcome::Unchanged;
   }
 
-  // Read before the load, so a save that lands during it moves the time
-  // off the recorded one and the hot-reload poll picks the file up again.
+  // Read before the load, so the poll sees a save that lands during it.
   const std::int64_t writeTime = texture_input_write_time(path);
+  const std::int64_t imageTime = core::vfs_file_mtime(path);
   const TextureHandle loaded = loadFn(path, space, userData);
   if (loaded == kInvalidTextureHandle) {
     static_cast<void>(
         register_texture_asset_failed(database, textureId, path, space));
-    set_texture_source_write_time(database, textureId, writeTime);
+    set_texture_source_write_time(database, textureId, writeTime, imageTime);
     char message[512] = {};
     std::snprintf(message, sizeof(message),
                  "material texture failed to load; material falls back to "
@@ -602,7 +602,7 @@ SlotOutcome resolve_one_texture_slot(AssetDatabase *database,
   // Cannot fail: the slot was checked above and nothing ran in between.
   static_cast<void>(
       register_texture_asset(database, textureId, path, loaded, space));
-  set_texture_source_write_time(database, textureId, writeTime);
+  set_texture_source_write_time(database, textureId, writeTime, imageTime);
   *outHandle = loaded;
   return SlotOutcome::Resolved;
 }

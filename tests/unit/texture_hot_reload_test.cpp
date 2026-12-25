@@ -5,7 +5,8 @@
 // no longer loads keeps the previous handle and releases nothing; a
 // Failed texture recovers once its file loads; an id nothing loaded is
 // not reloaded; and the poll reloads only textures whose file time moved,
-// so one whose file is gone or came back as it was stays (#1652).
+// so one whose file is gone or came back as it was stays (#1652), and an
+// image dated before its sidecar is still seen to be another one.
 
 #include <chrono>
 #include <cstdio>
@@ -33,6 +34,7 @@ engine::content::AssetCatalog *g_catalog = nullptr;
 
 constexpr const char *kTextureOs = "texture_hot_reload_albedo.png";
 constexpr const char *kTexturePath = "mat/texture_hot_reload_albedo.png";
+constexpr const char *kSidecarOs = "texture_hot_reload_albedo.png.meta";
 constexpr const char *kOtherOs = "texture_hot_reload_other.png";
 constexpr const char *kOtherPath = "mat/texture_hot_reload_other.png";
 constexpr const char *kParentOs = "texture_hot_reload_parent.json";
@@ -115,7 +117,8 @@ bool save_file(const char *path, const char *text) noexcept {
 }
 
 void remove_files() noexcept {
-  for (const char *path : {kTextureOs, kOtherOs, kParentOs, kChildOs}) {
+  for (const char *path :
+       {kTextureOs, kSidecarOs, kOtherOs, kParentOs, kChildOs}) {
     static_cast<void>(std::remove(path));
   }
 }
@@ -339,6 +342,38 @@ int check_gone(engine::renderer::AssetDatabase *database) noexcept {
   return 0;
 }
 
+/// EXPECTATION: an image replaced by one dated before its sidecar is loaded,
+/// as when a file copied from elsewhere keeps its older date. On base the
+/// sidecar's time hid it, and the old texture stayed until a restart.
+int check_older_than_sidecar(
+    engine::renderer::AssetDatabase *database) noexcept {
+  AssetId parent = 0U;
+  AssetId child = 0U;
+  std::error_code ec{};
+  if (!write_file(kTextureOs, "good v1") || !write_file(kSidecarOs, "{}")) {
+    return 50;
+  }
+  std::filesystem::last_write_time(
+      kSidecarOs,
+      std::filesystem::last_write_time(kTextureOs, ec) + std::chrono::hours(1),
+      ec);
+  if (ec || (load_materials(database, "good v1", &parent, &child) != 0)) {
+    return 51;
+  }
+  const TextureHandle first = albedo_of(database, parent);
+  const std::size_t loads = g_log.loads;
+  if ((sweep(database) != 0U) || (g_log.loads != loads)) {
+    return 52;
+  }
+  if (!save_file(kTextureOs, "good v2") || (sweep(database) != 1U) ||
+      (g_log.loads != loads + 1U)) {
+    return 53;
+  }
+  static_cast<void>(resolve(database));
+  return (albedo_of(database, parent) != first) && (sweep(database) == 0U) ? 0
+                                                                           : 54;
+}
+
 /// An id no material resolved has no record to replace.
 int check_not_loaded(engine::renderer::AssetDatabase *database) noexcept {
   if (!write_file(kOtherOs, "good") ||
@@ -378,7 +413,8 @@ int main() {
   using Check = int (*)(engine::renderer::AssetDatabase *) noexcept;
   for (const Check check :
        {Check{&check_ready_reload}, Check{&check_failed_recovers},
-        Check{&check_gone}, Check{&check_not_loaded}}) {
+        Check{&check_gone}, Check{&check_older_than_sidecar},
+        Check{&check_not_loaded}}) {
     std::unique_ptr<engine::renderer::AssetDatabase> database(
         new (std::nothrow) engine::renderer::AssetDatabase());
     if (database == nullptr) {

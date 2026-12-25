@@ -63,8 +63,10 @@ TextureReload reload_texture_asset(AssetDatabase *database,
   // Read before the load, as the first load does, so a save that lands
   // during it is picked up by the next poll.
   const std::int64_t writeTime = texture_input_write_time(path);
+  const std::int64_t imageTime = core::vfs_file_mtime(path);
   const TextureHandle loaded = loadFn(path, record->colorSpace, userData);
   record->sourceWriteTime = writeTime;
+  record->imageWriteTime = imageTime;
   if (loaded == kInvalidTextureHandle) {
     char message[512] = {};
     std::snprintf(message, sizeof(message), "texture reload failed; %s: %.400s",
@@ -117,7 +119,8 @@ std::size_t poll_texture_changes(AssetDatabase *database,
         (path != nullptr) ? texture_input_write_time(path) : 0;
     // What has no file now was moved, deleted or is being replaced, not
     // edited.
-    if ((now == 0) || (now == record.sourceWriteTime)) {
+    if ((now == 0) || ((now == record.sourceWriteTime) &&
+                       (core::vfs_file_mtime(path) == record.imageWriteTime))) {
       continue;
     }
     if (reload_texture_asset(database, catalog, record.id, loadFn, releaseFn,
