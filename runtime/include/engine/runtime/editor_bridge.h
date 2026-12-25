@@ -61,8 +61,9 @@ struct EditorBridge final {
   bool (*consume_step_request)() noexcept = nullptr;
   // Called instead of an immediate quit on a Quit event; true lets the
   // runtime quit right away (the editor has nothing to protect), false
-  // means the editor armed its own unsaved-change confirm flow and will
-  // request the quit itself once that resolves. Null behaves as true.
+  // means the editor has an edit to take in or an unsaved-change question
+  // open, and will request the quit itself once that resolves. Null
+  // behaves as true.
   bool (*handle_quit_request)() noexcept = nullptr;
   // Takes the oldest play transition the editor has recorded and returns
   // true, or returns false when none is queued. The pipeline drains this

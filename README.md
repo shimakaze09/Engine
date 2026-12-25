@@ -932,7 +932,10 @@ Current script conventions in the sample's `assets/`:
 	  module that fails to load changes nothing, and `on_save_state` runs
 	  only once the new module has loaded. On an
 	  editor Stop, `on_end_play` runs before the authored scene is
-	  restored, so it reads the state the session ended in
+	  restored, so it reads the state the session ended in. It runs
+	  too when the run ends with the game still in play: the window
+	  closed, File > Exit or Close Project, an agent's `quit`, a frame
+	  limit (`engine_integration_session_end_with_run`)
 	- Legacy `on_start`/`on_update`/`on_end` names remain as fallbacks
 	- Every hook visits the scripted entities in one order, each entity's
 	  behaviours in list order, and the entities by ascending

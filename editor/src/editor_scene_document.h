@@ -88,9 +88,10 @@ void request_scene_new() noexcept;
 void request_scene_new_from_template(const char *templatePath) noexcept;
 void request_scene_open(const char *path) noexcept;
 /// True when the caller may proceed with an immediate quit (the scene
-/// document and every asset document were clean); false means
-/// the prompt was armed and the caller must not quit until the prompt
-/// resolves the pending PendingSceneAction::Quit.
+/// document and every asset document were clean, and no value applied
+/// during Play waits for Stop); false means the prompt was armed and the
+/// caller must not quit until the prompt resolves the pending
+/// PendingSceneAction::Quit.
 bool request_scene_quit() noexcept;
 /// As request_scene_quit, for leaving this project for the project at
 /// `path` (the hub when empty): true when nothing is unsaved and the

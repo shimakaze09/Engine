@@ -7,7 +7,7 @@
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
   "runtime/include/engine/runtime/world.h": 1273,
-  "runtime/src/engine_pipeline.cpp": 1979,
+  "runtime/src/engine_pipeline.cpp": 1978,
   "runtime/src/scripting_bridge.cpp": 1171,
   "runtime/src/world_components.cpp": 1506,
   "scripting/src/dap_server.cpp": 1009,
@@ -734,7 +734,7 @@
     "lines": [140]
    },
    "stage_play_transitions": {
-    "lines": [71]
+    "lines": [69]
    },
    "stage_render": {
     "lines": [63]

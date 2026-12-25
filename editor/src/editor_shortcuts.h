@@ -11,50 +11,14 @@
 #define __PRFCHWINTRIN_H // NOLINT(bugprone-reserved-identifier)
 #endif
 
+#include "editor_action.h"
 #include "editor_symbols.h"
 
 #include "imgui.h"
 
 #include <cstddef>
-#include <cstdint>
 
 namespace engine::editor {
-
-/// Every editor command reachable from a shortcut or a menu.
-enum class EditorAction : std::uint8_t {
-  NewScene,
-  OpenScene,
-  SaveScene,
-  SaveSceneAs,
-  Exit,
-  Undo,
-  Redo,
-  Copy,
-  Paste,
-  PasteAsChild,
-  Duplicate,
-  Delete,
-  CreateEmpty,
-  CreateEmptyChild,
-  Rename,
-  GizmoTranslate,
-  GizmoRotate,
-  GizmoScale,
-  GizmoSpace,
-  FrameSelected,
-  ToggleProjection,
-  Toggle2D,
-  Screenshot,
-  PlayStop,
-  Pause,
-  Step,
-  RecordPlay,
-  ReplayLatest,
-  ReleaseGameFocus,
-  Preferences,
-  ResetLayout,
-  Count,
-};
 
 /// One row of the action table.
 struct EditorShortcut final {
@@ -118,13 +82,22 @@ const char *editor_shortcut_text(EditorAction action) noexcept;
 const char *action_tooltip(char *out, std::size_t size, const char *purpose,
                            EditorAction action) noexcept;
 
-/// True while no shortcut may fire: a text field has the keyboard, or a
-/// popup or the unsaved-changes prompt is open. While the game has the
-/// keyboard only rows marked whileGameHasKeyboard fire.
-bool editor_shortcuts_blocked() noexcept;
-/// Runs every action whose chord was pressed this frame, unless blocked.
-/// Call once per frame, after ImGui::NewFrame.
+/// Runs every action whose chord was pressed this frame. Call once per
+/// frame, after ImGui::NewFrame and before any panel is drawn. None runs
+/// while a popup or the unsaved-changes prompt is open, a chord is being
+/// captured or the Scene camera flies, and while the game has the keyboard
+/// only rows marked whileGameHasKeyboard do. While a field is being typed in,
+/// a chord that types nothing and that the field does not edit with, as
+/// Ctrl+S, goes through run_after_typing; the entity edits do nothing until
+/// the author leaves the field.
 void dispatch_editor_shortcuts() noexcept;
+/// Puts `action` off until the field being typed in has handed over what was
+/// typed, so the action finds it in the document: the next
+/// dispatch_editor_shortcuts ends the edit, as a click elsewhere does, and
+/// the one after runs the action if it is enabled then, whatever has the
+/// keyboard by that time. True when it is put off; false, with nothing done,
+/// while no field is being typed in.
+bool run_after_typing(EditorAction action) noexcept;
 
 /// Writes `chord` as saved text ("Ctrl+Shift+S", or "None" for no chord);
 /// false for a modifier alone or a key a binding cannot use.

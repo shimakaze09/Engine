@@ -1,14 +1,14 @@
 // Verifies the window the asset editors share, headless, through the panels
 // themselves over files on disk: its bar names the asset and marks unsaved
 // edits; Save is lit only while there is something to save, writes the file,
-// and takes with one click what is still being typed; Reload from Disk takes
-// the file as it is now, for an asset that would not open as well, and Undo
-// brings the edits back (#1634); a file changed outside stops Save until the
-// author chooses; Save, Ctrl+S and the console's file.save go to the asset
-// being edited while it has unsaved edits, and else to the scene, whose
-// entities a Delete pressed here leaves alone; a long asset scrolls under
-// the bar and another one opens at its top; and no two rows of the three
-// editors answer to one id.
+// and takes, with one click or with Ctrl+S (#1682), what is still being
+// typed; Reload from Disk takes the file as it is now, for an asset that
+// would not open as well, and Undo brings the edits back (#1634); a file
+// changed outside stops Save until the author chooses; Save, Ctrl+S and the
+// console's file.save go to the asset being edited while it has unsaved
+// edits, and else to the scene, whose entities a Delete pressed here leaves
+// alone; a long asset scrolls under the bar and another one opens at its
+// top; and no two rows of the three editors answer to one id.
 
 #include "editor_project_fixture.h"
 #include "editor_ui_fixture.h"
@@ -126,20 +126,27 @@ void check_bar_and_save(EditorUi &ui) {
         "Save writes the file and the mark goes");
 }
 
-/// A field hands over what is typed into it when it loses the keyboard,
-/// which the click on Save takes from it.
-void check_save_takes_what_is_typed(EditorUi &ui) {
-  open_profile(ui, kDusk);
+/// Types `text` over the exposure of the profile that is open, `draw`
+/// drawing it, and leaves the keyboard in the field.
+template <typename Draw>
+void type_exposure(EditorUi &ui, const char *text, Draw &&draw) {
   const ImGuiWindow *const body =
       engine::tests::child_window(kWindow, "##body");
   const ImGuiID exposure = ImGui::GetIDWithSeed(
       "##value", nullptr, ImGui::GetIDWithSeed("Exposure", nullptr, body->ID));
-  const ImVec2 field = ui.find(body->Rect(), exposure, &draw_editor);
-  static_cast<void>(ui.click(field, &draw_editor));
-  static_cast<void>(ui.frame(&draw_editor));
-  static_cast<void>(ui.type("6", &draw_editor));
+  const ImVec2 field = ui.find(body->Rect(), exposure, draw);
+  static_cast<void>(ui.click(field, draw));
+  static_cast<void>(ui.frame(draw));
+  static_cast<void>(ui.type(text, draw));
   check((ImGui::GetActiveID() == exposure) && !value_document_is_dirty(state()),
         "a number is being typed, which is no edit yet");
+}
+
+/// A field hands over what is typed into it when it loses the keyboard,
+/// which the click on Save takes from it.
+void check_save_takes_what_is_typed(EditorUi &ui) {
+  open_profile(ui, kDusk);
+  type_exposure(ui, "6", &draw_editor);
   static_cast<void>(ui.click(save_button(), &draw_editor));
   check((exposure_in(kDusk) == 6.0F) && !value_document_is_dirty(state()),
         "one click on Save ends the typing and writes it");
@@ -280,6 +287,26 @@ void check_save_goes_to_the_asset(EditorUi &ui) {
   static_cast<void>(reload_value_document(state()));
 }
 
+/// The asset has nothing to save until the field hands over what was typed,
+/// so a Save run as the keys go down would write the scene, and none would
+/// run while a game plays, when the scene cannot be saved.
+void check_ctrl_s_takes_what_is_typed(EditorUi &ui) {
+  const auto type_and_save = [&ui](const char *text) {
+    open_profile(ui, kDusk);
+    type_exposure(ui, text, &draw_beside_the_scene);
+    static_cast<void>(
+        ui.press(ImGuiKey_S, &draw_beside_the_scene, ImGuiMod_Ctrl));
+  };
+  type_and_save("5");
+  check((exposure_in(kDusk) == 5.0F) && !value_document_is_dirty(state()),
+        "Ctrl+S ends the typing and writes the asset typed in");
+  editor_session().playState = PlayState::Playing;
+  type_and_save("3");
+  check((exposure_in(kDusk) == 3.0F) && !value_document_is_dirty(state()),
+        "and while a game plays");
+  editor_session().playState = PlayState::Stopped;
+}
+
 engine::core::ConsoleResult run(const char *line) noexcept {
   engine::core::ConsoleResult result{};
   static_cast<void>(engine::core::console_execute(line, &result));
@@ -398,6 +425,7 @@ int main() {
     check_not_opened(ui);
     check_material_not_opened(ui);
     check_save_goes_to_the_asset(ui);
+    check_ctrl_s_takes_what_is_typed(ui);
     check_delete_is_not_for_the_scene(ui, project.world());
     if (!engine::core::initialize_console() || !register_action_commands()) {
       return 3;

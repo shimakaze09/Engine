@@ -183,7 +183,8 @@ void dispatch_entity_scripts_update(float dt) noexcept;
 void dispatch_entity_scripts_fixed_update(float dt) noexcept;
 
 // Call module.on_end_play(self) for every behaviour that began play, on
-// every scripted entity. Call once when Play transitions to Stopped.
+// every scripted entity. Call once per play session: when Play transitions to
+// Stopped, or when the run ends with the session still live.
 void dispatch_entity_scripts_end() noexcept;
 
 // Call module.on_end_play(self) for every begun behaviour in the outgoing

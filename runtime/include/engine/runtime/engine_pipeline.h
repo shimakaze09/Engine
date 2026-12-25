@@ -69,7 +69,9 @@ public:
   bool initialize(std::uint32_t maxFrames) noexcept;
 
   /// Execute one frame.  Returns true if the loop should continue, false to
-  /// exit (max-frame reached, platform quit, or fatal error).
+  /// exit (max-frame reached, platform quit, or fatal error).  A frame that
+  /// ends the loop, unless by an error, has ended a live play session as
+  /// Stop does: on_end_play has run.
   bool execute_frame() noexcept;
 
   /// True when the loop exited because a frame stage failed fatally.

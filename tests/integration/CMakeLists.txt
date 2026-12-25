@@ -1785,6 +1785,21 @@ engine_add_test_executable(engine_integration_play_transition_queue
     integration
 )
 
+engine_add_test_executable(engine_integration_session_end_with_run
+    SOURCES
+    session_end_with_run_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    PRIVATE_DEPS
+    engine_editor
+    engine_runtime
+    engine_scripting
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+    LABELS
+    integration
+)
+
 engine_add_test_executable(engine_integration_quit_end_play
     SOURCES
     quit_end_play_test.cpp

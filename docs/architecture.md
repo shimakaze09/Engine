@@ -1282,7 +1282,10 @@ start hook asks for is made behind it, an agent's messages wait, and the frames
 it takes count toward no frame limit. The first frame shown takes one step. A
 start that is not ready within `app.startup_hold` seconds shows as it is, with
 a warning: `engine_unit_startup_hold`,
-`engine_integration_player_first_frame_gpu`), the
+`engine_integration_player_first_frame_gpu`), the play session
+(`play_transitions.h`: its scripts' end hooks run once, at Stop or with the
+run, whichever way the run ends short of a fatal error:
+`engine_integration_session_end_with_run`), the
 scene environment (the first sky light's environment map, loaded to the
 renderer's IBL cubemap when it changes), the reflection probes handed to the
 renderer each frame (the eight nearest the camera, captured again when a scene
@@ -1339,7 +1342,10 @@ enabled test; chords match exactly, only undo/redo repeat, the entity edits act
 only while the Scene view or the Entities panel was the panel last focused and
 no asset's editor is in use since, Save writes the asset being edited while its
 editor is in use and has unsaved changes, and otherwise the scene
-(`engine_unit_editor_asset_editors`), and
+(`engine_unit_editor_asset_editors`), a field being typed in keeps the keys that
+type or edit its text, the entity edits do nothing until it is left, and any
+other command, like closing the window, ends the typing first and so acts on
+what was typed (`engine_unit_editor_typed_commands`), and
 the Keyboard page of Edit > Preferences rebinds them, saved with the layout;
 Preferences, on Ctrl+, by default, lists its pages, Appearance with the theme as
 picture cards, Scene and Keyboard, down its left side, as macOS's System
@@ -1629,7 +1635,9 @@ a sidecar identity a rebake keeps: `engine_unit_editor_nav_mesh_bake`), the
 entity clipboard (Copy, Paste, Paste As Child, built on the duplicate command),
 material editor, live edit (a value changed during Play is transient; Apply to
 Scene queues it for Stop to write as an undoable edit, and Cancel Apply or
-Revert withdraws it: `engine_unit_editor_live_edit`) and multi
+Revert withdraws it: `engine_unit_editor_live_edit`; quitting or leaving the
+project before that Stop asks about it as about any unsaved change:
+`engine_unit_editor_quit_play`) and multi
 edit, cameras, command history
 (bounded by a 256 MiB byte budget, not a count, as Unreal's undo buffer is, so
 any number of edits stays undoable until the commands held pass it; then the

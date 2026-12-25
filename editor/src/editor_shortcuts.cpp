@@ -5,7 +5,9 @@
 // press; only undo and redo repeat while held, as in those editors. While
 // the game has the keyboard only the play controls and Take Screenshot fire,
 // and the entity edits fire only while the Scene view or the Entities panel
-// is the panel last focused, as Unity routes them to the focused window.
+// is the panel last focused, as Unity routes them to the focused window. A
+// field being typed in keeps what types or edits its text; any other command
+// ends the edit first, so what was typed is in the document it acts on.
 
 #include "editor_shortcuts.h"
 
@@ -34,6 +36,8 @@
 #include <array>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
+#include <utility>
 
 namespace engine::editor {
 
@@ -471,7 +475,7 @@ bool run_file_action(EditorAction action) noexcept {
   case EditorAction::Exit:
     // The same guard a window close runs: play stops first, and a dirty
     // document asks before anything is lost.
-    if (editor_handle_quit_request()) {
+    if (editor_may_quit()) {
       core::request_platform_quit();
     }
     return true;
@@ -788,20 +792,6 @@ EditorAction shortcut_capture_target() noexcept { return g_capturing; }
 
 void end_shortcut_capture() noexcept { g_capturing = EditorAction::Count; }
 
-bool editor_shortcuts_blocked() noexcept {
-  const ImGuiIO &io = ImGui::GetIO();
-  // A popup (a menu, a context menu, a combo, a modal) takes the keyboard
-  // while open, and the unsaved-changes prompt counts from the moment it
-  // is armed, before its modal is drawn.
-  // A chord being captured for a rebinding is not a command either, and
-  // while the Scene camera flies WASD/QE move it.
-  return io.WantTextInput || scene_document_prompt_open() ||
-         (g_capturing != EditorAction::Count) ||
-         (editor_session().sceneDrag.kind == ViewDragKind::Fly) ||
-         ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId |
-                                    ImGuiPopupFlags_AnyPopupLevel);
-}
-
 void update_focused_panel() noexcept {
   const ImGuiContext *context = ImGui::GetCurrentContext();
   if ((context == nullptr) || (context->NavWindow == nullptr)) {
@@ -833,9 +823,92 @@ bool editor_action_in_focus_scope(EditorAction action) noexcept {
   return (panel == EditorPanel::Scene) || (panel == EditorPanel::Entities);
 }
 
+namespace {
+
+/// True while no chord is a command. A popup (a menu, a context menu, a
+/// combo, a modal) takes the keyboard while open, and the unsaved-changes
+/// prompt counts from the moment it is armed, before its modal is drawn. A
+/// chord being captured for a rebinding is not one either, and while the
+/// Scene camera flies WASD/QE move it.
+bool shortcuts_blocked() noexcept {
+  return scene_document_prompt_open() || (g_capturing != EditorAction::Count) ||
+         (editor_session().sceneDrag.kind == ViewDragKind::Fly) ||
+         ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId |
+                                    ImGuiPopupFlags_AnyPopupLevel);
+}
+
+/// Whether the field being typed in has no use for `chord`: it types
+/// nothing, as a key held with Ctrl or a function key does not, and ImGui has
+/// not made its key the field's, as it does for the arrows and, with Ctrl
+/// held, for C or Z. Ctrl and Alt together are AltGr on some keyboards, which
+/// does type, but not on a Mac.
+bool field_leaves(ImGuiKeyChord chord) noexcept {
+  const auto key = static_cast<ImGuiKey>(chord & ~ImGuiMod_Mask_);
+  const bool typesWithCtrl =
+      ((chord & ImGuiMod_Alt) != 0) && !ImGui::GetIO().ConfigMacOSXBehaviors;
+  const bool typesNothing = ((key >= ImGuiKey_F1) && (key <= ImGuiKey_F24)) ||
+                            (((chord & ImGuiMod_Ctrl) != 0) && !typesWithCtrl);
+  return typesNothing && ImGui::TestKeyOwner(key, ImGuiKeyOwner_NoOwner);
+}
+
+/// The action whose chord was pressed this frame while a field was being
+/// typed in, unless the chord is the field's; Count for none. An edit of the
+/// scene's entities does not count: a chord aimed at the text should not
+/// duplicate or delete one. An action that is not enabled counts, as what was
+/// typed can be what enables it: Save has nothing to save until then.
+EditorAction action_over_typing() noexcept {
+  for (const EditorShortcut &row : g_rows) {
+    if (row.sceneEditing) {
+      continue;
+    }
+    for (const ImGuiKeyChord chord : {row.chord, row.alternate}) {
+      if (chord_pressed(chord, false) && field_leaves(chord)) {
+        return row.action;
+      }
+    }
+  }
+  return EditorAction::Count;
+}
+
+/// Leaves the field being typed in for the action that waits for it, and
+/// runs the action a frame later: the field hands over what was typed when
+/// it is drawn in between. One frame is all it waits, so a field that takes
+/// the keyboard back cannot keep the window from closing.
+void run_waiting_action() noexcept {
+  EditorSession &session = editor_session();
+  if (session.actionAfterTyping == EditorAction::Count) {
+    return;
+  }
+  if (ImGui::GetIO().WantTextInput && !session.typingEnded) {
+    ImGui::ClearActiveID();
+    session.typingEnded = true;
+    return;
+  }
+  session.typingEnded = false;
+  static_cast<void>(run_editor_action(
+      std::exchange(session.actionAfterTyping, EditorAction::Count)));
+}
+
+} // namespace
+
+bool run_after_typing(EditorAction action) noexcept {
+  if ((ImGui::GetCurrentContext() == nullptr) ||
+      !ImGui::GetIO().WantTextInput) {
+    return false;
+  }
+  editor_session().actionAfterTyping = action;
+  return true;
+}
+
 void dispatch_editor_shortcuts() noexcept {
   update_focused_panel();
-  if (editor_shortcuts_blocked()) {
+  const bool typing = ImGui::GetIO().WantTextInput;
+  EditorAction &waiting = editor_session().actionAfterTyping;
+  if (typing && (waiting == EditorAction::Count) && !shortcuts_blocked()) {
+    waiting = action_over_typing();
+  }
+  run_waiting_action();
+  if (typing || shortcuts_blocked()) {
     return;
   }
   // While the game has the keyboard its keys are the game's (W is a move,
