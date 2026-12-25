@@ -3,9 +3,10 @@
 // shadows, ambient occlusion, bloom, auto exposure and temporal AA, shown in
 // the Game view and the editor's Scene view, give each of those passes a time
 // in both views and leave none without a name; the frame stats' scene and
-// tonemap times are measurements and not the zeros they used to be; the
-// gpu_times command returns the frame's and lists the passes'; and with the
-// cvar off again nothing is timed. Vulkan and Direct3D must measure; a backend that cannot must say so
+// tonemap times are measurements and not the zeros they used to be, of the
+// Scene view too while the Game view is hidden; the gpu_times command returns
+// the frame's and lists the passes'; and with the cvar off again nothing is
+// timed. Vulkan and Direct3D must measure; a backend that cannot must say so
 // itself, and is then named. How long anything took is printed and never
 // judged.
 
@@ -128,6 +129,30 @@ int check_stats() noexcept {
   return 0;
 }
 
+/// With the Game view behind another panel the stats go on, and are the Scene
+/// view's: the frame opens fewer passes, and those that are left are timed.
+int check_scene_view_alone(engine::EnginePipeline &pipeline) noexcept {
+  const std::uint32_t both =
+      renderer::renderer_get_last_frame_stats().framePasses;
+  engine::tests::detail::g_gameViewHidden = true;
+  // Past the frames in flight, so the newest measured is one without it.
+  const bool ran = engine::tests::settle_frames(pipeline, 12);
+  engine::tests::detail::g_gameViewHidden = false;
+  if (!ran) {
+    return 26;
+  }
+  const std::uint32_t alone =
+      renderer::renderer_get_last_frame_stats().framePasses;
+  std::printf("%u passes with both views, %u with the Scene view alone\n",
+              both, alone);
+  if ((alone == 0U) || (alone >= both)) {
+    std::fprintf(stderr, "FAIL: the stats stand still while the Game view is "
+                         "hidden\n");
+    return 27;
+  }
+  return check_stats();
+}
+
 /// gpu_times tells an agent the same: the frame's time, and a line a pass.
 int check_command(const renderer::GpuTimes &times) noexcept {
   core::ConsoleResult result{};
@@ -186,7 +211,7 @@ int check_measured(engine::EnginePipeline &pipeline) noexcept {
     int result = check_rows(times);
     result = (result != 0) ? result : check_stats();
     result = (result != 0) ? result : check_command(times);
-    return result;
+    return (result != 0) ? result : check_scene_view_alone(pipeline);
   }
   if ((times.state != renderer::GpuTimesState::Unsupported) ||
       must_measure(device)) {

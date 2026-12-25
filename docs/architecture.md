@@ -1027,7 +1027,9 @@ view, which is shown nowhere and the runtime's pipeline warm-up draws into,
 each with its own camera, size, pass resources, history and cascade atlas,
 sharing programs, the spot and point shadow maps and environment maps; one the
 device has no room to make targets for draws nothing until it has:
-`engine_integration_render_views_isolation_gpu`), pass
+`engine_integration_render_views_isolation_gpu`; the frame's stats count the
+Game view's draws, or the Scene view's while the Game view draws none:
+`engine_integration_pipeline_render_views`), pass
 resources (a view's
 own targets and the view-sized resolves its passes make take their textures
 from the view (`view_textures.h`), which hands a target one it already holds

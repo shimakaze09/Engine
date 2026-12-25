@@ -1,4 +1,6 @@
-// What the renderer counted and timed in one frame.
+// What the renderer counted and timed in one frame: the draws and passes of
+// the view that is shown, the Game view or, while that draws no scene, the
+// Scene view; and what the device holds and did for all views together.
 #pragma once
 
 #include <cstdint>

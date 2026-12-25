@@ -5,9 +5,12 @@
 // Camera renders the game (#796): with none the Game view renders nothing
 // while the Scene view goes on, and a Camera added while stopped shows in
 // the Game view at once. Before this the editor had one viewport that
-// changed owner on Play.
+// changed owner on Play. The frame's stats are of the view that is shown,
+// so the Profiler and the stats overlay do not stand still behind the Scene
+// view's tab (#1023).
 
 #include "command_buffer_test_hooks.h"
+#include "engine/content/asset_metadata.h"
 #include "engine/core/cvar.h"
 #include "engine/engine.h"
 #include "engine/math/quat.h"
@@ -117,6 +120,49 @@ void check_views(engine::tests::TestContext &t,
   t.check(same_point(scene.position, kEditorEye), state);
 }
 
+/// Adds a cube at `position`; false when any step fails.
+bool add_cube(engine::runtime::World &world,
+              const engine::math::Vec3 &position) noexcept {
+  engine::runtime::Transform transform{};
+  transform.position = position;
+  const engine::runtime::Entity entity = world.create_scene_object(transform);
+  engine::runtime::MeshComponent mesh{};
+  mesh.meshAssetId =
+      engine::content::make_asset_id_from_path("builtin://cube");
+  return (entity != engine::runtime::kInvalidEntity) &&
+         world.add_mesh_component(entity, mesh);
+}
+
+/// The draws the stats count once the views are shown as asked.
+std::uint32_t draws_showing(engine::tests::TestContext &t,
+                            engine::EnginePipeline &pipeline, bool game,
+                            bool scene) noexcept {
+  g_gameShown = game;
+  g_sceneShown = scene;
+  for (int frame = 0; frame < 3; ++frame) {
+    t.check(pipeline.execute_frame(), "frames with the views shown as asked");
+  }
+  return engine::renderer::renderer_get_last_frame_stats().drawCalls;
+}
+
+/// The stats are the Game view's while it draws, else the Scene view's. A
+/// cube behind the scene's Camera and before the editor's tells them apart.
+void check_stats_follow_the_view(engine::tests::TestContext &t,
+                                 engine::EnginePipeline &pipeline) noexcept {
+  t.check(add_cube(*g_world, engine::math::Vec3(0.0F, 0.0F, -30.0F)),
+          "a cube only the editor's camera sees");
+  const std::uint32_t game = draws_showing(t, pipeline, true, false);
+  const std::uint32_t both = draws_showing(t, pipeline, true, true);
+  const std::uint32_t scene = draws_showing(t, pipeline, false, true);
+  const std::uint32_t none = draws_showing(t, pipeline, false, false);
+  t.check((game > 0U) && (both == game),
+          "with both views shown the stats are the Game view's");
+  t.check(scene > game, "with the Scene view alone they are its own");
+  t.check(none == 0U, "with neither shown nothing is drawn");
+  t.check(draws_showing(t, pipeline, true, true) == game,
+          "the Game view shown again reports again");
+}
+
 } // namespace
 
 int main() {
@@ -207,6 +253,8 @@ int main() {
             "a hidden Game view renders nothing");
     g_gameShown = true;
     g_playing = false;
+
+    check_stats_follow_the_view(t, pipeline);
 
     // --- No Camera: the Game view renders nothing, the Scene view goes on.
     t.check(g_world->remove_camera_component(owner), "the Camera is removed");

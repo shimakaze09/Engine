@@ -259,6 +259,24 @@ void record_device_frame_stats(const RenderDevice *dev,
   }
 }
 
+/// Whether the frame's stats are `view`'s: the Game view's, or the Scene
+/// view's in a frame whose Game view, flushed before it, drew no scene.
+bool reports_frame(const BackendState &backend, RenderViewId view) noexcept {
+  constexpr std::size_t kGame = render_view_index(RenderViewId::Game);
+  return (view == RenderViewId::Game) ||
+         ((view == RenderViewId::Scene) && !backend.views[kGame].hasImage);
+}
+
+/// Makes `counted`, what `view`'s flush counted, the frame's stats, with the
+/// GPU time of that view's passes and what `dev` holds and did.
+void publish_frame_stats(const RenderDevice *dev, RenderViewId view,
+                         const RendererFrameStats &counted) noexcept {
+  RendererFrameStats stats = counted;
+  record_gpu_pass_timings(view, stats);
+  record_device_frame_stats(dev, stats);
+  renderer_context().lastFrameStats = stats;
+}
+
 /// Builds the backend, then its frame pass set, once each, before its
 /// first view draws. The pass table is fixed at build time, so a pass
 /// reading what no earlier pass writes is a programming error reported
@@ -411,7 +429,7 @@ ViewSize view_size(const RenderViewDesc &view) noexcept {
 
 /// The Game view's frame when it draws nothing: the back buffer follows
 /// the window and is cleared, and the view holds no image. What the editor's
-/// UI costs is still timed.
+/// UI costs is still timed and counted.
 void clear_for_ui(std::size_t viewIndex) noexcept {
   const RenderDevice *dev = render_device();
   device_begin_frame(dev);
@@ -420,15 +438,18 @@ void clear_for_ui(std::size_t viewIndex) noexcept {
   if (dev != nullptr) {
     clear_back_buffer(dev);
   }
+  publish_frame_stats(dev, RenderViewId::Game, RendererFrameStats{});
 }
 
 /// Ends the flush of a view that draws no scene this frame: it holds no
-/// image, and the Game view leaves the back buffer clear.
+/// image, and the Game view leaves the back buffer clear and the frame's
+/// stats without a draw, until a view flushed after it reports its own.
 void draw_no_scene(BackendState &backend, const RenderDevice *dev,
                    bool gameView) noexcept {
   backend.view().hasImage = false;
   if (gameView) {
     clear_back_buffer(dev);
+    publish_frame_stats(dev, RenderViewId::Game, RendererFrameStats{});
   }
 }
 
@@ -452,9 +473,9 @@ void flush_renderer_view(const RenderViewDesc &view,
   if (viewIndex >= kMaxRenderViews) {
     return;
   }
-  // The Game view owns the frame: its flush runs first and does the
-  // once-per-frame work, clears and presents the back buffer, and reports
-  // the frame stats. Any other view renders into its own targets only.
+  // The Game view owns the frame: its flush runs first, does the
+  // once-per-frame work, and clears and presents the back buffer. Any other
+  // view renders into its own targets only.
   const bool gameView = (view.id == RenderViewId::Game);
   // A Game view that draws no scene and prepares nothing only clears the
   // back buffer for the editor's UI: the backend's programs, targets and
@@ -585,12 +606,8 @@ void flush_renderer_view(const RenderViewDesc &view,
 
   ctx.viewDesc = &view;
   run_frame_pass_set(backend.framePasses, ctx);
-
-  frameStats = ctx.frameStats;
-  record_gpu_pass_timings(view.id, frameStats);
-  record_device_frame_stats(dev, frameStats);
-  if (gameView) {
-    renderer_context().lastFrameStats = frameStats;
+  if (reports_frame(backend, view.id)) {
+    publish_frame_stats(dev, view.id, ctx.frameStats);
   }
 }
 

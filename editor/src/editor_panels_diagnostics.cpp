@@ -514,8 +514,8 @@ void draw_in_game_stats_overlay(const core::EngineStats &stats) noexcept {
       ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
       ImGuiWindowFlags_NoNav;
 
-  // The stats are the Game view's frame, so they anchor inside its image
-  // when it is shown, else inside the Scene view's.
+  // The stats are of the view that is shown, the Game view when both are,
+  // so they anchor inside its image.
   ImVec2 overlayPos(editor_px(12.0F), editor_px(44.0F));
   const EditorSession &session = editor_session();
   if (session.gameViewShown && (session.gameViewScreenSize.x > 0.0F) &&
